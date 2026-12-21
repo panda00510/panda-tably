@@ -1,0 +1,40 @@
+// 账单的界面 / server action 之间传递的数据（可序列化，不含数据库依赖，客户端组件可以直接导入）。
+import type { Floor, UnservedBatch } from "@/modules/branch-tables";
+import type { BillLine, BillStatus, PaymentMethod } from "./schema";
+import type { BillCharge, OrderType } from "./tax";
+
+export type BillView = {
+  id: number;
+  status: BillStatus;
+  orderType: OrderType;
+  tableCode: string;
+  lines: BillLine[];
+  subtotalCents: number;
+  charges: BillCharge[];
+  totalCents: number;
+  paymentMethod: PaymentMethod | null;
+  /** 付款时间（毫秒时间戳），未付为 null。 */
+  paidAt: number | null;
+};
+
+export type BillError = "missingRules" | "notFound" | "badState" | "invalid";
+
+export type BillLoadResult = { ok: true; bill: BillView } | { ok: false; error: BillError };
+/**
+ * 付款结果。成功和 stale 都带回最新桌态，界面直接覆盖看板；
+ * stale = 看账单期间桌上又下了单，合计变了：账单已刷新、没付款，让员工看过新合计再确认。
+ */
+export type BillPayResult =
+  | { ok: true; bill: BillView; floor: Floor }
+  | { ok: false; error: "stale"; bill: BillView; floor: Floor }
+  /** 厨房还有没出的单（D16）：没付款，界面列出它们，员工确认后带 confirmUnserved 再付一次。 */
+  | { ok: false; error: "unserved"; unserved: UnservedBatch[]; floor: Floor }
+  | { ok: false; error: BillError; floor: Floor };
+
+export type BillActions = {
+  load: (sessionId: number) => Promise<BillLoadResult>;
+  pay: (sessionId: number, method: PaymentMethod, expectedTotalCents: number, confirmUnserved?: boolean) => Promise<BillPayResult>;
+};
+
+export type TaxRuleDraft = { name: string; rateBp: number; cascading: boolean };
+export type SaveTaxRulesResult = { ok: true } | { ok: false; error: "invalid" };

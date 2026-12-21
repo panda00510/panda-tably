@@ -1,0 +1,81 @@
+// qr-ordering 模块的逻辑出口：桌台会话（M4.2）、共享购物车和下单批次（M4.3）。
+export { floorActionError, runFloorAction } from "./api";
+export {
+  BlockNotUsableError,
+  clearSession,
+  closeSession,
+  extendSession,
+  getFloor,
+  listLiveSessions,
+  lockSession,
+  moveSession,
+  openTable,
+  openTableInput,
+  setTableActiveGuarded,
+  SessionNotFoundError,
+  SessionStateError,
+  TableBookedError,
+  TableInUseError,
+  type TableSession,
+} from "./service";
+export { SESSION_STATUSES, type SessionStatus } from "./schema";
+export {
+  addCartLine,
+  addLineInput,
+  CartFullError,
+  changeCartLineQuantity,
+  getCart,
+  getOpenSession,
+  getOrderingSessionByToken,
+  ItemUnavailableError,
+  listOrders,
+  MAX_CART_LINES,
+  SessionClosedError,
+  setCartLineQuantity,
+  submitCart,
+  type Cart,
+  type CartLineView,
+  type SubmitResult,
+} from "./cart";
+export type { OptionSelection, OrderedOption } from "./schema";
+// 出单列表（M4.5）。
+export { listKitchenTickets, listUnservedBatches, markBatchServed, undoBatchServed, type KitchenOpResult } from "./kitchen";
+export {
+  LATE_AFTER_MINUTES,
+  RECENT_SERVED_MINUTES,
+  WARN_AFTER_MINUTES,
+  type KitchenActionResult,
+  type KitchenFailReason,
+  type KitchenLine,
+  type KitchenState,
+  type KitchenTicket,
+} from "./kitchen-types";
+// 食客扫码点单（M4.4）：公开入口，用 token 重新解析会话、限流、翻译业务错误。界面在 ./components。
+export {
+  getGuestMenu,
+  getGuestState,
+  guestAddLine,
+  guestLimit,
+  guestPoll,
+  guestChangeQuantity,
+  guestSetQuantity,
+  guestSubmit,
+  isGuestToken,
+  withGuestSession,
+  type GuestLimitKind,
+} from "./guest";
+export type {
+  AddLineInput,
+  GuestAddResult,
+  GuestCart,
+  GuestCategory,
+  GuestDish,
+  GuestFailure,
+  GuestOrder,
+  GuestSetQuantityResult,
+  GuestState,
+  GuestSubmitResult,
+  SubmitInput,
+} from "./guest-types";
+// 经营统计（M5.2）：开台数与到店人数按门店 / 日。
+export { getSessionStatsByBranchDay, type DailySessions } from "./stats";

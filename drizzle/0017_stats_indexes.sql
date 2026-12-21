@@ -1,0 +1,2 @@
+CREATE INDEX "bills_branch_paid_idx" ON "bills" USING btree ("branch_id","paid_at") WHERE "bills"."status" = 'paid';--> statement-breakpoint
+CREATE INDEX "table_sessions_branch_opened_idx" ON "table_sessions" USING btree ("branch_id","opened_at");

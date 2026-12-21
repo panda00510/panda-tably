@@ -1,0 +1,16 @@
+# 密钥、依赖、构建产物、本机文件都不进构建上下文（.env 里的密钥绝不能被 COPY 进镜像）。
+.env*
+node_modules
+.next
+.vitest
+.git
+.claude
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
+docker
+compose*.yaml
+Dockerfile
+.dockerignore
+*.md
+backups

@@ -1,0 +1,313 @@
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { LocalizedText } from "@/i18n/localized-text";
+import { db } from "@/lib/db";
+import { CURRENT_BRAND_ID } from "@/lib/db/columns";
+import { isUniqueViolation } from "@/lib/db/errors";
+import { getTableByToken, type Executor } from "@/modules/branch-tables";
+import { getBranchMenu, getItem, priceSelection, type BranchMenuItem } from "@/modules/hq-menu";
+import { cartChanges, cartLines, orderBatches, orderLines, tableSessions, type OptionSelection, type OrderedOption } from "./schema";
+
+// 共享购物车 + 下单批次（M4.3）。同桌所有人共用一个购物车，挂在开着的会话下。
+// 防覆盖：按行增减，不整车覆盖；会话上的 cart_version 每次改动 +1，提交时对不上就退回最新购物车让食客再确认。
+// 防重复下单：同一会话的改动和提交都先锁会话行串行执行；提交还带幂等键。
+// 价格只在服务端按当时的菜单算，不信任前端。
+
+export const MAX_CART_LINES = 50;
+
+const idempotencyKey = z.string().trim().min(8).max(64);
+
+export const addLineInput = z.object({
+  itemId: z.int().positive(),
+  options: z.record(z.string().max(32), z.array(z.string().max(32)).max(30)).default({}),
+  quantity: z.int().min(1).max(20).default(1),
+  note: z
+    .string()
+    .trim()
+    .max(140)
+    .transform((v) => v || null)
+    .nullable()
+    .default(null),
+  clientKey: idempotencyKey,
+});
+
+/** 会话不存在、不是这家店的，或已经关台：不能再点单。 */
+export class SessionClosedError extends Error {
+  constructor(id: number) {
+    super(`Table session ${id} is not open for ordering`);
+  }
+}
+/** 这道菜现在点不了：已下架、售罄、归档，或选项不合规则。 */
+export class ItemUnavailableError extends Error {
+  constructor(
+    readonly itemId: number,
+    readonly reason: "unavailable" | "soldOut" | "badOptions",
+  ) {
+    super(`Item ${itemId} cannot be ordered (${reason})`);
+  }
+}
+export class CartFullError extends Error {
+  constructor() {
+    super(`Cart already has ${MAX_CART_LINES} lines`);
+  }
+}
+
+export type CartLineView = {
+  id: number;
+  itemId: number;
+  name: LocalizedText;
+  options: OrderedOption[];
+  quantity: number;
+  note: string | null;
+  /** 现在的单价（含选项加价）；点不了时为 null。 */
+  unitPriceCents: number | null;
+  /** 点不了的原因；null 表示可以下单。售罄后行不会被自动删掉，由食客自己决定删还是等。 */
+  problem: ItemUnavailableError["reason"] | null;
+};
+export type Cart = { sessionId: number; version: number; lines: CartLineView[]; subtotalCents: number };
+
+type MenuIndex = Map<number, BranchMenuItem>;
+
+async function menuIndex(branchId: number): Promise<MenuIndex> {
+  const menu = await getBranchMenu(branchId, { forGuests: true });
+  return new Map(menu.flatMap((c) => c.items.map((i) => [i.id, i] as const)));
+}
+
+/** 用当前菜单给一行定价；点不了返回原因。 */
+function priceLine(menu: MenuIndex, itemId: number, selected: OptionSelection) {
+  const item = menu.get(itemId);
+  if (!item) return { problem: "unavailable" as const, item: null };
+  const picked = priceSelection(item.optionGroups, selected);
+  if (!picked.ok) return { problem: "badOptions" as const, item };
+  if (item.soldOut) return { problem: "soldOut" as const, item };
+  return { problem: null, item, unitPriceCents: item.effectivePriceCents + picked.deltaCents };
+}
+
+function describeOptions(item: BranchMenuItem | null, selected: OptionSelection): OrderedOption[] {
+  if (!item) return [];
+  return item.optionGroups.flatMap((g) =>
+    (selected[g.id] ?? []).flatMap((id) => {
+      const o = g.options.find((x) => x.id === id);
+      return o ? [{ group: g.name, option: o.name, priceDeltaCents: o.priceDeltaCents }] : [];
+    }),
+  );
+}
+
+/** 开着的会话（锁住）。改购物车、提交都先拿这把锁，同一桌的操作因此串行。 */
+async function lockOpenSession(tx: Executor, sessionId: number) {
+  const [row] = await tx
+    .select()
+    .from(tableSessions)
+    .where(and(eq(tableSessions.brandId, CURRENT_BRAND_ID), eq(tableSessions.id, sessionId)))
+    .for("update");
+  if (!row || row.status !== "open") throw new SessionClosedError(sessionId);
+  return row;
+}
+
+async function bumpVersion(tx: Executor, sessionId: number) {
+  await tx
+    .update(tableSessions)
+    .set({ cartVersion: sql`${tableSessions.cartVersion} + 1` })
+    .where(eq(tableSessions.id, sessionId));
+}
+
+/** 扫码进来：按桌上二维码找开着的会话。桌没开台、已关台、码已失效都返回 null（食客页提示「请找服务员开台」）。 */
+export async function getOrderingSessionByToken(token: string) {
+  const table = await getTableByToken(token);
+  if (!table) return null;
+  const session = await getOpenSession(table.id);
+  return session ? { session, table } : null;
+}
+
+/** 这张桌开着（用餐中）的会话；没有返回 null。 */
+export async function getOpenSession(tableId: number) {
+  const [row] = await db
+    .select()
+    .from(tableSessions)
+    .where(and(eq(tableSessions.brandId, CURRENT_BRAND_ID), eq(tableSessions.tableId, tableId), eq(tableSessions.status, "open")));
+  return row ?? null;
+}
+
+/** 读购物车：每行按当前菜单定价并标出点不了的原因。小计只算能下单的行。 */
+export async function getCart(sessionId: number): Promise<Cart> {
+  const [session] = await db
+    .select()
+    .from(tableSessions)
+    .where(and(eq(tableSessions.brandId, CURRENT_BRAND_ID), eq(tableSessions.id, sessionId)));
+  if (!session) throw new SessionClosedError(sessionId);
+  const [rows, menu] = await Promise.all([
+    db.select().from(cartLines).where(eq(cartLines.sessionId, sessionId)).orderBy(asc(cartLines.id)),
+    menuIndex(session.branchId),
+  ]);
+  // 不在本店菜单上的菜（下架、归档）也要显示菜名，食客才知道删哪一行。
+  const missing = [...new Set(rows.filter((r) => !menu.has(r.itemId)).map((r) => r.itemId))];
+  const names = new Map((await Promise.all(missing.map(getItem))).flatMap((i) => (i ? [[i.id, i.name] as const] : [])));
+  const lines = rows.map((r): CartLineView => {
+    const priced = priceLine(menu, r.itemId, r.options);
+    return {
+      id: r.id,
+      itemId: r.itemId,
+      name: priced.item?.name ?? names.get(r.itemId) ?? {},
+      options: describeOptions(priced.item, r.options),
+      quantity: r.quantity,
+      note: r.note,
+      unitPriceCents: priced.problem ? null : priced.unitPriceCents!,
+      problem: priced.problem,
+    };
+  });
+  const subtotalCents = lines.reduce((sum, l) => sum + (l.unitPriceCents ?? 0) * l.quantity, 0);
+  return { sessionId, version: session.cartVersion, lines, subtotalCents };
+}
+
+/**
+ * 加一行。加的那一刻就校验：菜在本店菜单上、没售罄、选项合规则。
+ * 幂等：同一个 clientKey 重试不会加出第二行（直接返回当前购物车）。
+ */
+export async function addCartLine(sessionId: number, input: z.input<typeof addLineInput>): Promise<Cart> {
+  const data = addLineInput.parse(input);
+  try {
+    await db.transaction(async (tx) => {
+      const session = await lockOpenSession(tx, sessionId);
+      const priced = priceLine(await menuIndex(session.branchId), data.itemId, data.options);
+      if (priced.problem) throw new ItemUnavailableError(data.itemId, priced.problem);
+      const [counted] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(cartLines)
+        .where(eq(cartLines.sessionId, sessionId));
+      if (counted!.count >= MAX_CART_LINES) throw new CartFullError();
+      await tx.insert(cartLines).values({
+        brandId: CURRENT_BRAND_ID,
+        sessionId,
+        itemId: data.itemId,
+        options: data.options,
+        quantity: data.quantity,
+        note: data.note,
+        clientKey: data.clientKey,
+      });
+      await bumpVersion(tx, sessionId);
+    });
+  } catch (e) {
+    if (!isUniqueViolation(e)) throw e; // 同一 clientKey 已经加过：当成功处理
+  }
+  return getCart(sessionId);
+}
+
+/** 改数量（0 = 删除）。设成目标值而不是 +1/-1，重试和乱序到达都不会算错；行已被别人删掉时什么也不做。 */
+export async function setCartLineQuantity(sessionId: number, lineId: number, quantity: number): Promise<Cart> {
+  const qty = z.int().min(0).max(20).parse(quantity);
+  await db.transaction(async (tx) => {
+    await lockOpenSession(tx, sessionId);
+    const where = and(eq(cartLines.sessionId, sessionId), eq(cartLines.id, lineId));
+    const changed =
+      qty === 0
+        ? await tx.delete(cartLines).where(where).returning({ id: cartLines.id })
+        : await tx.update(cartLines).set({ quantity: qty }).where(where).returning({ id: cartLines.id });
+    if (changed.length > 0) await bumpVersion(tx, sessionId);
+  });
+  return getCart(sessionId);
+}
+
+/**
+ * 按增量改数量（+1 / -1）：同桌两部手机同时给同一行点「+」，两次都算上（1 → 3），不会互相覆盖。
+ * 结果夹在 0–20 之间，减到 0 即删除；行已被别人删掉时什么也不做。
+ * 增量不是幂等的，所以每次带 changeKey：同一个 key 重试只生效一次。
+ */
+export async function changeCartLineQuantity(sessionId: number, lineId: number, delta: number, changeKey: string): Promise<Cart> {
+  const d = z.int().min(-20).max(20).refine((v) => v !== 0).parse(delta);
+  const key = idempotencyKey.parse(changeKey);
+  await db.transaction(async (tx) => {
+    await lockOpenSession(tx, sessionId);
+    const fresh = await tx.insert(cartChanges).values({ sessionId, changeKey: key }).onConflictDoNothing().returning({ key: cartChanges.changeKey });
+    if (fresh.length === 0) return; // 这次增减已经执行过（重试）
+    const where = and(eq(cartLines.sessionId, sessionId), eq(cartLines.id, lineId));
+    const [line] = await tx.select({ quantity: cartLines.quantity }).from(cartLines).where(where);
+    if (!line) return;
+    const next = Math.min(20, line.quantity + d);
+    if (next <= 0) await tx.delete(cartLines).where(where);
+    else if (next !== line.quantity) await tx.update(cartLines).set({ quantity: next }).where(where);
+    else return;
+    await bumpVersion(tx, sessionId);
+  });
+  return getCart(sessionId);
+}
+
+export type SubmitResult =
+  | { ok: true; batchId: number; seq: number; replayed: boolean; cart: Cart }
+  /** 购物车在你看到之后被同桌改过：看最新的再确认。 */
+  | { ok: false; reason: "stale"; cart: Cart }
+  | { ok: false; reason: "empty"; cart: Cart }
+  /** 有行点不了（售罄等）：列出这些行，让食客删掉或等一等，不替他自动删。 */
+  | { ok: false; reason: "unavailable"; lineIds: number[]; cart: Cart };
+
+/**
+ * 提交购物车 → 一个下单批次。整个过程锁住会话行：
+ * - 两部手机同时提交：先到的生成批次并清空购物车、版本 +1；后到的版本对不上，拿到 stale。恰好一个批次。
+ * - 同一次提交重试（同一幂等键）：返回已生成的那一批（replayed），不会再下一次。
+ * - 提交时用当时的菜单重新校验每一行并定价，结果存成多语言快照。
+ */
+export async function submitCart(sessionId: number, input: { expectedVersion: number; idempotencyKey: string }): Promise<SubmitResult> {
+  const key = idempotencyKey.parse(input.idempotencyKey);
+  const expectedVersion = z.int().min(0).parse(input.expectedVersion);
+  const result = await db.transaction(async (tx) => {
+    const session = await lockOpenSession(tx, sessionId);
+    const [prior] = await tx
+      .select()
+      .from(orderBatches)
+      .where(and(eq(orderBatches.sessionId, sessionId), eq(orderBatches.idempotencyKey, key)));
+    if (prior) return { ok: true as const, batchId: prior.id, seq: prior.seq, replayed: true };
+    if (session.cartVersion !== expectedVersion) return { ok: false as const, reason: "stale" as const };
+
+    const rows = await tx.select().from(cartLines).where(eq(cartLines.sessionId, sessionId)).orderBy(asc(cartLines.id));
+    if (rows.length === 0) return { ok: false as const, reason: "empty" as const };
+    const menu = await menuIndex(session.branchId);
+    const priced = rows.map((r) => ({ row: r, ...priceLine(menu, r.itemId, r.options) }));
+    const bad = priced.filter((p) => p.problem).map((p) => p.row.id);
+    if (bad.length > 0) return { ok: false as const, reason: "unavailable" as const, lineIds: bad };
+
+    const lines = priced.map((p) => ({
+      itemId: p.row.itemId,
+      name: p.item!.name,
+      options: describeOptions(p.item, p.row.options),
+      unitPriceCents: p.unitPriceCents!,
+      quantity: p.row.quantity,
+      lineTotalCents: p.unitPriceCents! * p.row.quantity,
+      note: p.row.note,
+    }));
+    const [nextSeq] = await tx
+      .select({ next: sql<number>`coalesce(max(${orderBatches.seq}), 0)::int + 1` })
+      .from(orderBatches)
+      .where(eq(orderBatches.sessionId, sessionId));
+    const [batch] = await tx
+      .insert(orderBatches)
+      .values({
+        brandId: CURRENT_BRAND_ID,
+        branchId: session.branchId,
+        sessionId,
+        seq: nextSeq!.next,
+        idempotencyKey: key,
+        subtotalCents: lines.reduce((s, l) => s + l.lineTotalCents, 0),
+      })
+      .returning();
+    await tx.insert(orderLines).values(lines.map((l) => ({ ...l, brandId: CURRENT_BRAND_ID, batchId: batch!.id })));
+    await tx.delete(cartLines).where(inArray(cartLines.id, rows.map((r) => r.id)));
+    await bumpVersion(tx, sessionId);
+    return { ok: true as const, batchId: batch!.id, seq: batch!.seq, replayed: false };
+  });
+  return { ...result, cart: await getCart(sessionId) };
+}
+
+/** 一个会话下过的所有批次和行（快照），按下单先后排。给食客「已点」列表、M4.5 出单和 M4.6 结账用。 */
+export async function listOrders(sessionId: number, exec: Executor = db) {
+  const batches = await exec
+    .select()
+    .from(orderBatches)
+    .where(and(eq(orderBatches.brandId, CURRENT_BRAND_ID), eq(orderBatches.sessionId, sessionId)))
+    .orderBy(asc(orderBatches.seq));
+  if (batches.length === 0) return [];
+  const lines = await exec
+    .select()
+    .from(orderLines)
+    .where(inArray(orderLines.batchId, batches.map((b) => b.id)))
+    .orderBy(asc(orderLines.id));
+  return batches.map((b) => ({ ...b, lines: lines.filter((l) => l.batchId === b.id) }));
+}

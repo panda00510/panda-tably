@@ -1,0 +1,453 @@
+import type { LocalizedText } from "@/i18n/localized-text";
+import type { CartLineView } from "../cart";
+import type { OrderedOption } from "../schema";
+import {
+  checkSelection,
+  type AddLineInput,
+  type GuestAddResult,
+  type GuestDish,
+  type GuestOrder,
+  type GuestSetQuantityResult,
+  type GuestState,
+  type GuestSubmitResult,
+  type SubmitInput,
+} from "../guest-types";
+
+// 食客点单页的客户端状态机（和 React 无关，可单测）。
+// 原则：
+//  1. 乐观显示：点一下马上变（overlay / pending），服务端回来后用服务端的购物车覆盖。
+//  2. 改动串行发送。+/- 发的是「增量」（同桌多人同时点 + 会累加，不互相覆盖），连点会合并成一次增量；
+//     删除一行（setLineQuantity 0）发的是目标值。
+//  3. 轮询结果在有改动在途、或轮询发出后又有改动完成时一律丢弃，所以不会把没发完的乐观改动刷掉。
+//  4. 网络抖动自动重试 2 次：加行带 clientKey、增量带 changeKey、提交带幂等键，重试都是安全的。
+
+export type GuestActions = {
+  add(token: string, input: AddLineInput): Promise<GuestAddResult>;
+  setQuantity(token: string, lineId: number, quantity: number): Promise<GuestSetQuantityResult>;
+  changeQuantity(token: string, lineId: number, delta: number, changeKey: string): Promise<GuestSetQuantityResult>;
+  submit(token: string, input: SubmitInput): Promise<GuestSubmitResult>;
+};
+export type PollResult = { status: "ok"; state: GuestState } | { status: "closed" | "limited" | "error" };
+
+export type DisplayLine = CartLineView & {
+  /** 还没被服务端确认的行（选项菜加入中）：不能改数量。 */
+  pending: boolean;
+  /** 提交被拒时，服务端指出的有问题的行。 */
+  flagged: boolean;
+};
+
+export type NoticeKind = "sold_out" | "unavailable" | "bad_options" | "cart_full" | "rate_limited" | "invalid" | "network";
+export type Notice = { id: number; kind: NoticeKind; seconds?: number };
+
+export type SubmitPhase =
+  | { phase: "idle" | "sending" | "stale" | "empty" }
+  | { phase: "sent"; seq: number }
+  | { phase: "lines_unavailable" }
+  | { phase: "error"; kind: "network" | "rate_limited" | "invalid"; seconds?: number };
+
+export type GuestView = {
+  lines: DisplayLine[];
+  /** 能下单的菜品件数（不含售罄 / 下架的行）。 */
+  count: number;
+  problemCount: number;
+  subtotalCents: number;
+  orders: GuestOrder[];
+  /** 每个菜品在购物车里的件数（含乐观改动）。 */
+  qtyByItem: Record<number, number>;
+  /** 菜品 id → 是否售罄（来自最新一次同步）。 */
+  soldOut: Record<number, boolean>;
+  closed: boolean;
+  offline: boolean;
+  busy: boolean;
+  notice: Notice | null;
+  submit: SubmitPhase;
+};
+
+type Pending = {
+  tempId: number;
+  clientKey: string;
+  itemId: number;
+  name: LocalizedText;
+  selection: Record<string, string[]>;
+  options: OrderedOption[];
+  unitPriceCents: number;
+  quantity: number;
+  /** 免选项的菜：卡片上的 +/- 会继续改它的数量。 */
+  simple: boolean;
+  sentQuantity: number | null;
+};
+
+type Deps = {
+  token: string;
+  initial: GuestState;
+  actions: GuestActions;
+  fetchState: () => Promise<PollResult>;
+  newKey: () => string;
+  sleep?: (ms: number) => Promise<void>;
+};
+
+const MAX_QTY = 20;
+const RETRY_DELAYS = [400, 1200];
+const clamp = (n: number) => Math.min(MAX_QTY, Math.max(0, n));
+
+export function describeSelection(dish: Pick<GuestDish, "optionGroups">, selection: Record<string, string[]>): OrderedOption[] {
+  return dish.optionGroups.flatMap((g) =>
+    (selection[g.id] ?? []).flatMap((id) => {
+      const o = g.options.find((x) => x.id === id);
+      return o ? [{ group: g.name, option: o.name, priceDeltaCents: o.priceDeltaCents }] : [];
+    }),
+  );
+}
+
+export class GuestStore {
+  private server: GuestState;
+  private overlay = new Map<number, { qty: number; seq: number }>();
+  /** 每行还没被服务端确认的增量：unsent 还没发，sent 在途。显示数量 = 服务端数量 + 两者。 */
+  private deltas = new Map<number, { unsent: number; sent: number }>();
+  private adds: Pending[] = [];
+  private flagged = new Set<number>();
+  private inflight = 0;
+  private epoch = 0;
+  private seq = 0;
+  private tempIds = 0;
+  private noticeId = 0;
+  private tail: Promise<unknown> = Promise.resolve();
+  private polling = false;
+  private failures = 0;
+  private closed = false;
+  private offline = false;
+  private notice: Notice | null = null;
+  private submitPhase: SubmitPhase = { phase: "idle" };
+  private attempt: { version: number; key: string } | null = null;
+  private snapshot: GuestView;
+  private listeners = new Set<() => void>();
+
+  constructor(private deps: Deps) {
+    this.server = deps.initial;
+    this.snapshot = this.build();
+  }
+
+  subscribe = (cb: () => void) => {
+    this.listeners.add(cb);
+    return () => void this.listeners.delete(cb);
+  };
+  getSnapshot = () => this.snapshot;
+
+  // ---------- 意图 ----------
+
+  /** 从选项弹层加一行（选项菜）。乐观地先显示成「加入中」的行。 */
+  addWithOptions(dish: GuestDish, selection: Record<string, string[]>, quantity: number) {
+    const priced = checkSelection(dish.optionGroups, selection);
+    if (!priced.ok || this.closed) return;
+    this.resetSubmit();
+    const p = this.pending(dish, selection, clamp(quantity), false, priced.deltaCents);
+    this.adds.push(p);
+    this.emit();
+    this.enqueue(() => this.sendAdd(p));
+  }
+
+  /** 卡片上的 +/-（免选项的菜）：改最后一行的数量，没有就新加一行。 */
+  bumpSimple(dish: GuestDish, delta: 1 | -1) {
+    if (this.closed) return;
+    this.resetSubmit();
+    const pending = this.adds.find((a) => a.simple && a.itemId === dish.id);
+    if (pending) {
+      pending.quantity = clamp(pending.quantity + delta);
+      if (pending.quantity === 0 && pending.sentQuantity === null) this.adds.splice(this.adds.indexOf(pending), 1);
+      this.emit();
+      return;
+    }
+    const primary = this.build().lines.findLast((l) => l.itemId === dish.id && !l.pending && l.options.length === 0 && !l.problem);
+    if (primary) return this.changeLine(primary.id, delta);
+    if (delta < 0) return;
+    const p = this.pending(dish, {}, 1, true, 0);
+    this.adds.push(p);
+    this.emit();
+    this.enqueue(() => this.sendAdd(p));
+  }
+
+  /** 购物车里给某一行 +1 / -1（减到 0 即删除）。发增量，同桌多人同时点会累加。 */
+  changeLine(lineId: number, delta: 1 | -1) {
+    const line = this.snapshot.lines.find((l) => l.id === lineId);
+    if (!line || line.pending || this.closed) return;
+    if (clamp(line.quantity + delta) === line.quantity) return;
+    this.resetSubmit();
+    const entry = this.deltas.get(lineId) ?? { unsent: 0, sent: 0 };
+    entry.unsent += delta;
+    this.deltas.set(lineId, entry);
+    this.emit();
+    this.enqueue(() => this.sendDelta(lineId));
+  }
+
+  /** 购物车里把某一行设成指定数量（0 = 删除）。 */
+  setLineQuantity(lineId: number, quantity: number) {
+    const line = this.snapshot.lines.find((l) => l.id === lineId);
+    if (!line || line.pending || this.closed) return;
+    const qty = clamp(quantity);
+    if (qty === line.quantity) return;
+    this.resetSubmit();
+    const seq = ++this.seq;
+    this.overlay.set(lineId, { qty, seq });
+    this.emit();
+    this.enqueue(() => this.sendQuantity(lineId));
+  }
+
+  async submit() {
+    if (this.inflight > 0 || this.closed) return;
+    const version = this.server.cart.version;
+    // 同一份购物车（同一个版本）的重试用同一个幂等键；购物车变了才换新键。
+    if (this.attempt?.version !== version) this.attempt = { version, key: this.deps.newKey() };
+    const input = { expectedVersion: version, idempotencyKey: this.attempt.key };
+    this.submitPhase = { phase: "sending" };
+    this.flagged = new Set();
+    this.emit();
+    await this.enqueue(async () => {
+      let r: GuestSubmitResult;
+      try {
+        r = await this.retrying(() => this.deps.actions.submit(this.deps.token, input));
+      } catch {
+        this.submitPhase = { phase: "error", kind: "network" };
+        return;
+      }
+      if (r.ok) {
+        this.server = { ...this.server, cart: r.cart, orders: r.orders };
+        this.attempt = null;
+        this.submitPhase = { phase: "sent", seq: r.seq };
+      } else if (r.reason === "stale" || r.reason === "empty") {
+        this.server = { ...this.server, cart: r.cart };
+        this.submitPhase = { phase: r.reason };
+      } else if (r.reason === "lines_unavailable") {
+        this.server = { ...this.server, cart: r.cart };
+        this.flagged = new Set(r.lineIds);
+        this.submitPhase = { phase: "lines_unavailable" };
+      } else if (r.reason === "closed") {
+        this.closed = true;
+      } else {
+        this.submitPhase = { phase: "error", kind: r.reason, seconds: r.reason === "rate_limited" ? r.retryAfterSeconds : undefined };
+      }
+    });
+  }
+
+  resetSubmit() {
+    if (this.submitPhase.phase === "idle" || this.submitPhase.phase === "sending") return;
+    this.submitPhase = { phase: "idle" };
+    this.flagged = new Set();
+    this.emit();
+  }
+
+  /** 轮询：只在没有改动在途时采纳结果。 */
+  async poll() {
+    if (this.closed || this.polling) return;
+    this.polling = true;
+    const startedAt = this.epoch;
+    const r = await this.deps.fetchState().catch((): PollResult => ({ status: "error" }));
+    this.polling = false;
+    if (r.status === "closed") {
+      this.closed = true;
+    } else if (r.status === "error") {
+      this.failures++;
+      this.offline = this.failures >= 2;
+    } else if (r.status === "ok") {
+      this.failures = 0;
+      this.offline = false;
+      if (this.inflight === 0 && this.epoch === startedAt) this.server = r.state;
+    }
+    this.emit();
+  }
+
+  // ---------- 内部 ----------
+
+  private pending(dish: GuestDish, selection: Record<string, string[]>, quantity: number, simple: boolean, delta: number): Pending {
+    return {
+      tempId: -++this.tempIds,
+      clientKey: this.deps.newKey(),
+      itemId: dish.id,
+      name: dish.name,
+      selection,
+      options: describeSelection(dish, selection),
+      unitPriceCents: dish.priceCents + delta,
+      quantity,
+      simple,
+      sentQuantity: null,
+    };
+  }
+
+  private emit() {
+    this.snapshot = this.build();
+    for (const cb of this.listeners) cb();
+  }
+
+  /** 改动串行发送；在途期间 busy，轮询结果作废。 */
+  private enqueue<T>(op: () => Promise<T>): Promise<T> {
+    this.inflight++;
+    this.epoch++;
+    this.emit();
+    const result = this.tail.then(op);
+    this.tail = result.then(
+      () => undefined,
+      () => undefined,
+    ).then(() => {
+      this.inflight--;
+      this.epoch++;
+      this.emit();
+    });
+    return result;
+  }
+
+  private async retrying<T>(fn: () => Promise<T>): Promise<T> {
+    for (let i = 0; ; i++) {
+      try {
+        return await fn();
+      } catch (e) {
+        if (i >= RETRY_DELAYS.length) throw e;
+        await (this.deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(RETRY_DELAYS[i]!);
+      }
+    }
+  }
+
+  private fail(kind: NoticeKind, seconds?: number) {
+    this.notice = { id: ++this.noticeId, kind, seconds };
+  }
+
+  private async sendAdd(p: Pending) {
+    // 还没发出去就被减到 0：不用发。
+    if (p.quantity === 0) return void this.drop(p);
+    p.sentQuantity = p.quantity;
+    let r: GuestAddResult;
+    try {
+      r = await this.retrying(() => this.deps.actions.add(this.deps.token, { itemId: p.itemId, options: p.selection, quantity: p.sentQuantity!, clientKey: p.clientKey }));
+    } catch {
+      this.drop(p);
+      this.fail("network");
+      void this.requestResync();
+      return;
+    }
+    if (r.ok) {
+      this.server = { ...this.server, cart: r.cart };
+      // 等待期间卡片上又点了 +/-：新行已经在了，把差额当成对它的数量修改接着发。
+      if (p.simple && p.quantity !== p.sentQuantity) {
+        const line = r.cart.lines.findLast((l) => l.itemId === p.itemId && l.options.length === 0);
+        if (line) {
+          const entry = this.deltas.get(line.id) ?? { unsent: 0, sent: 0 };
+          entry.unsent += p.quantity - p.sentQuantity!;
+          this.deltas.set(line.id, entry);
+          void this.enqueue(() => this.sendDelta(line.id));
+        }
+      }
+      this.drop(p);
+      return;
+    }
+    this.drop(p);
+    if (r.reason === "closed") this.closed = true;
+    else if (r.reason === "unavailable") {
+      this.fail(r.why === "soldOut" ? "sold_out" : r.why === "badOptions" ? "bad_options" : "unavailable");
+      void this.requestResync();
+    } else if (r.reason === "cart_full") this.fail("cart_full");
+    else if (r.reason === "rate_limited") this.fail("rate_limited", r.retryAfterSeconds);
+    else this.fail("invalid");
+  }
+
+  private drop(p: Pending) {
+    const i = this.adds.indexOf(p);
+    if (i >= 0) this.adds.splice(i, 1);
+  }
+
+  private async sendQuantity(lineId: number) {
+    const target = this.overlay.get(lineId);
+    if (!target) return;
+    const settle = () => {
+      if (this.overlay.get(lineId)?.seq === target.seq) this.overlay.delete(lineId);
+    };
+    const current = this.server.cart.lines.find((l) => l.id === lineId);
+    if (!current || current.quantity === target.qty) return settle(); // 行已被别人删掉 / 前一次已经改到了
+    let r: GuestSetQuantityResult;
+    try {
+      r = await this.retrying(() => this.deps.actions.setQuantity(this.deps.token, lineId, target.qty));
+    } catch {
+      settle();
+      this.fail("network");
+      void this.requestResync();
+      return;
+    }
+    settle();
+    if (r.ok) this.server = { ...this.server, cart: r.cart };
+    else if (r.reason === "closed") this.closed = true;
+    else if (r.reason === "rate_limited") this.fail("rate_limited", r.retryAfterSeconds);
+    else this.fail("invalid");
+  }
+
+  private async sendDelta(lineId: number) {
+    const entry = this.deltas.get(lineId);
+    if (!entry || entry.unsent === 0) return; // 连点已经合并进前一次发送
+    const delta = entry.unsent;
+    entry.unsent = 0;
+    entry.sent += delta;
+    const key = this.deps.newKey(); // 这一次增量的 key：重试复用，服务端只算一次
+    const done = () => {
+      entry.sent -= delta;
+      if (entry.unsent === 0 && entry.sent === 0) this.deltas.delete(lineId);
+    };
+    let r: GuestSetQuantityResult;
+    try {
+      r = await this.retrying(() => this.deps.actions.changeQuantity(this.deps.token, lineId, delta, key));
+    } catch {
+      done();
+      this.fail("network");
+      void this.requestResync();
+      return;
+    }
+    done();
+    if (r.ok) this.server = { ...this.server, cart: r.cart };
+    else if (r.reason === "closed") this.closed = true;
+    else if (r.reason === "rate_limited") this.fail("rate_limited", r.retryAfterSeconds);
+    else this.fail("invalid");
+  }
+
+  /** 失败后马上对一次账（不等下一个 4 秒）。 */
+  private async requestResync() {
+    await this.tail;
+    await this.poll();
+  }
+
+  private build(): GuestView {
+    const lines: DisplayLine[] = [];
+    for (const l of this.server.cart.lines) {
+      const o = this.overlay.get(l.id);
+      const d = this.deltas.get(l.id);
+      const quantity = clamp((o ? o.qty : l.quantity) + (d ? d.unsent + d.sent : 0));
+      if (quantity > 0) lines.push({ ...l, quantity, pending: false, flagged: this.flagged.has(l.id) });
+    }
+    for (const p of this.adds) {
+      if (p.quantity > 0)
+        lines.push({
+          id: p.tempId,
+          itemId: p.itemId,
+          name: p.name,
+          options: p.options,
+          quantity: p.quantity,
+          note: null,
+          unitPriceCents: p.unitPriceCents,
+          problem: null,
+          pending: true,
+          flagged: false,
+        });
+    }
+    const orderable = lines.filter((l) => !l.problem);
+    const qtyByItem: Record<number, number> = {};
+    for (const l of orderable) qtyByItem[l.itemId] = (qtyByItem[l.itemId] ?? 0) + l.quantity;
+    return {
+      lines,
+      count: orderable.reduce((n, l) => n + l.quantity, 0),
+      problemCount: lines.length - orderable.length,
+      subtotalCents: orderable.reduce((n, l) => n + (l.unitPriceCents ?? 0) * l.quantity, 0),
+      orders: this.server.orders,
+      qtyByItem,
+      soldOut: Object.fromEntries(this.server.availability.map(([id, s]) => [id, s === 1])),
+      closed: this.closed,
+      offline: this.offline,
+      busy: this.inflight > 0,
+      notice: this.notice,
+      submit: this.submitPhase,
+    };
+  }
+}

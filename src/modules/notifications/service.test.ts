@@ -1,0 +1,182 @@
+import { eq, like } from "drizzle-orm";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { db, pool } from "@/lib/db";
+import { PermanentDeliveryError, type OutboundMessage, type WhatsAppAdapter } from "./adapter";
+import { notificationOutbox } from "./schema";
+import { backoffMs, enqueueNotification, MAX_ATTEMPTS, processDueNotifications, recordProviderStatus } from "./service";
+import { logAdapter } from "./adapter";
+
+// 测试库在各测试文件间共享：dedupe key 带随机前缀，worker 只处理自己前缀的行，清理也只删自己的行。
+// 收件号码也不和别的文件共用（订座 action 的测试按 +6591234567 清理发件箱，会把这里的行一起删掉）。
+const prefix = `t${Math.random().toString(36).slice(2, 8)}:`;
+let n = 0;
+const params = { guestName: "Alex", branchName: "Chinatown", startAt: "2026-12-18T11:00:00.000Z", timeZone: "Asia/Singapore", partySize: 2, publicCode: "0123456789abcdef01234567" };
+const enqueue = (over: { locale?: string; recipient?: string } = {}) => {
+  const dedupeKey = `${prefix}${++n}`;
+  return enqueueNotification(
+    { channel: "whatsapp", recipient: "+6590000101", template: "reservation_confirmed", locale: "en", params, dedupeKey, ...over },
+    db,
+  ).then(() => dedupeKey);
+};
+const row = async (dedupeKey: string) => (await db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, dedupeKey)))[0]!;
+const later = () => new Date(Date.now() + 60_000); // 比数据库的 now() 晚，保证行已到期
+const okAdapter = (sent: OutboundMessage[] = []): WhatsAppAdapter => ({
+  async send(m) {
+    sent.push(m);
+    return { providerMessageId: `msg-${m.idempotencyKey}` };
+  },
+});
+
+beforeEach(async () => {
+  await db.delete(notificationOutbox).where(like(notificationOutbox.dedupeKey, `${prefix}%`));
+});
+afterAll(async () => {
+  await db.delete(notificationOutbox).where(like(notificationOutbox.dedupeKey, `${prefix}%`));
+  await pool.end();
+});
+
+describe("enqueueNotification", () => {
+  test("is part of the caller's transaction: rollback leaves nothing, commit keeps it", async () => {
+    const rolledBack = `${prefix}rb`;
+    await expect(
+      db.transaction(async (tx) => {
+        await enqueueNotification({ channel: "whatsapp", recipient: "+6590000101", template: "reservation_confirmed", locale: "zh", params, dedupeKey: rolledBack }, tx);
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    expect(await db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, rolledBack))).toHaveLength(0);
+
+    const key = await enqueue({ locale: "zh" });
+    expect(await row(key)).toMatchObject({ status: "pending", attempts: 0, locale: "zh", brandId: 1, recipient: "+6590000101" });
+  });
+
+  test("the same dedupe key is queued once", async () => {
+    const key = await enqueue();
+    const again = await enqueueNotification(
+      { channel: "whatsapp", recipient: "+6590000101", template: "reservation_confirmed", locale: "en", params, dedupeKey: key },
+      db,
+    );
+    expect(again).toBe(false);
+    expect(await db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, key))).toHaveLength(1);
+  });
+
+  test("rejects a recipient that is not E.164 (and so would never deliver)", async () => {
+    await expect(enqueue({ recipient: "91234567" })).rejects.toThrow();
+  });
+});
+
+describe("processDueNotifications", () => {
+  test("delivers, renders the template in the reservation's locale, and records the provider message id", async () => {
+    const en = await enqueue({ locale: "en" });
+    const zh = await enqueue({ locale: "zh" });
+    const sent: OutboundMessage[] = [];
+    const result = await processDueNotifications({ adapter: okAdapter(sent), now: later(), dedupeKeyPrefix: prefix });
+    expect(result).toEqual({ sent: 2, retried: 0, dead: 0 });
+    expect(sent.find((m) => m.idempotencyKey === en)?.text).toContain("confirmed");
+    expect(sent.find((m) => m.idempotencyKey === zh)?.text).toContain("订座已确认");
+    expect(await row(en)).toMatchObject({ status: "sent", attempts: 1, providerMessageId: `msg-${en}`, lastError: null });
+    expect((await row(en)).sentAt).toBeInstanceOf(Date);
+    // 已发送的不会再被拿到
+    expect(await processDueNotifications({ adapter: okAdapter(sent), now: later(), dedupeKeyPrefix: prefix })).toEqual({ sent: 0, retried: 0, dead: 0 });
+  });
+
+  test("a failure backs off exponentially, is not retried before it is due, and dies after MAX_ATTEMPTS", async () => {
+    const key = await enqueue();
+    const failing: WhatsAppAdapter = { send: async () => Promise.reject(new Error("provider 503")) };
+    let now = later();
+
+    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
+      expect(await processDueNotifications({ adapter: failing, now, dedupeKeyPrefix: prefix })).toEqual({ sent: 0, retried: 1, dead: 0 });
+      const r = await row(key);
+      expect(r).toMatchObject({ status: "pending", attempts: attempt, lastError: "provider 503" });
+      expect(r.nextAttemptAt.getTime()).toBe(now.getTime() + backoffMs(attempt));
+      // 还没到点：不处理
+      expect(await processDueNotifications({ adapter: failing, now: new Date(now.getTime() + backoffMs(attempt) - 1), dedupeKeyPrefix: prefix })).toEqual({ sent: 0, retried: 0, dead: 0 });
+      now = new Date(now.getTime() + backoffMs(attempt));
+    }
+    expect(await processDueNotifications({ adapter: failing, now, dedupeKeyPrefix: prefix })).toEqual({ sent: 0, retried: 0, dead: 1 });
+    expect(await row(key)).toMatchObject({ status: "dead", attempts: MAX_ATTEMPTS });
+    // dead 不会再被拿到
+    expect(await processDueNotifications({ adapter: failing, now: new Date(now.getTime() + 24 * 3_600_000), dedupeKeyPrefix: prefix })).toEqual({ sent: 0, retried: 0, dead: 0 });
+  });
+
+  test("a permanent failure goes straight to dead; a later success after a retry clears the error", async () => {
+    const perm = await enqueue();
+    await processDueNotifications({ adapter: { send: async () => Promise.reject(new PermanentDeliveryError("no WhatsApp account")) }, now: later(), dedupeKeyPrefix: prefix });
+    expect(await row(perm)).toMatchObject({ status: "dead", attempts: 1, lastError: "no WhatsApp account" });
+
+    const flaky = await enqueue();
+    let calls = 0;
+    const adapter: WhatsAppAdapter = {
+      async send(m) {
+        if (++calls === 1) throw new Error("timeout");
+        return { providerMessageId: `ok-${m.idempotencyKey}` };
+      },
+    };
+    const now = later();
+    await processDueNotifications({ adapter, now, dedupeKeyPrefix: prefix });
+    await processDueNotifications({ adapter, now: new Date(now.getTime() + backoffMs(1)), dedupeKeyPrefix: prefix });
+    expect(await row(flaky)).toMatchObject({ status: "sent", attempts: 2, lastError: null });
+  });
+
+  test("an adapter that hangs is cut off by the send timeout and retried", async () => {
+    const key = await enqueue();
+    const hanging: WhatsAppAdapter = { send: () => new Promise(() => {}) };
+    expect(await processDueNotifications({ adapter: hanging, now: later(), dedupeKeyPrefix: prefix, sendTimeoutMs: 50 })).toEqual({ sent: 0, retried: 1, dead: 0 });
+    expect((await row(key)).lastError).toMatch(/timed out/);
+  });
+
+  test("several workers running at once never deliver the same row twice (FOR UPDATE SKIP LOCKED)", async () => {
+    const keys = await Promise.all(Array.from({ length: 12 }, () => enqueue()));
+    const sent: string[] = [];
+    const slow: WhatsAppAdapter = {
+      async send(m) {
+        await new Promise((r) => setTimeout(r, 40)); // 让几个 worker 的事务充分重叠
+        sent.push(m.idempotencyKey);
+        return { providerMessageId: `p-${m.idempotencyKey}` };
+      },
+    };
+    const now = later();
+    const results = await Promise.all(Array.from({ length: 4 }, () => processDueNotifications({ adapter: slow, now, limit: 5, dedupeKeyPrefix: prefix })));
+
+    expect(sent).toHaveLength(12); // 没有重复投递……
+    expect(new Set(sent)).toEqual(new Set(keys)); // ……也没有漏
+    expect(results.reduce((a, r) => a + r.sent, 0)).toBe(12);
+    expect(results.filter((r) => r.sent > 0).length).toBeGreaterThan(1); // 确实是多个 worker 分着做的
+    for (const k of keys) expect((await row(k)).attempts).toBe(1);
+  });
+
+  test("the default log adapter is a no-op that does not print the phone number or the message body", async () => {
+    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const key = await enqueue();
+      expect(await processDueNotifications({ adapter: logAdapter, now: later(), dedupeKeyPrefix: prefix })).toEqual({ sent: 1, retried: 0, dead: 0 });
+      const printed = spy.mock.calls.flat().join(" ");
+      expect(printed).toContain("***0101");
+      expect(printed).not.toContain("+6590000101");
+      expect(printed).not.toContain("Alex");
+      expect((await row(key)).providerMessageId).toMatch(/^log-/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("recordProviderStatus", () => {
+  test("records the callback status against the delivered message; unknown ids are reported as not found", async () => {
+    const key = await enqueue();
+    await processDueNotifications({ adapter: okAdapter(), now: later(), dedupeKeyPrefix: prefix });
+    expect(await recordProviderStatus(`msg-${key}`, "delivered")).toBe(true);
+    expect((await row(key)).providerStatus).toBe("delivered");
+    expect(await recordProviderStatus(`msg-${key}`, "read")).toBe(true);
+    expect((await row(key)).providerStatus).toBe("read");
+    expect(await recordProviderStatus("nope", "read")).toBe(false);
+  });
+});
+
+describe("backoffMs", () => {
+  test("doubles from one minute and is capped at one hour", () => {
+    expect([1, 2, 3, 4].map(backoffMs)).toEqual([60_000, 120_000, 240_000, 480_000]);
+    expect(backoffMs(20)).toBe(3_600_000);
+  });
+});

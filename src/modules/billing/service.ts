@@ -1,0 +1,125 @@
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { CURRENT_BRAND_ID } from "@/lib/db/columns";
+import { getTable, type Executor } from "@/modules/branch-tables";
+import { closeSession, listOrders, lockSession, SessionStateError, type TableSession } from "@/modules/qr-ordering";
+import { bills, PAYMENT_METHODS, type BillLine } from "./schema";
+import { calculateBill, type OrderType } from "./tax";
+import { getTaxRules } from "./tax-rules";
+
+export type Bill = typeof bills.$inferSelect;
+
+const inBranch = (branchId: number) => and(eq(bills.brandId, CURRENT_BRAND_ID), eq(bills.branchId, branchId));
+const ofSession = (branchId: number, sessionId: number) => and(inBranch(branchId), eq(bills.sessionId, sessionId));
+
+async function findBill(exec: Executor, branchId: number, sessionId: number): Promise<Bill | null> {
+  const [row] = await exec.select().from(bills).where(ofSession(branchId, sessionId));
+  return row ?? null;
+}
+
+/**
+ * 按会话当前的全部下单批次重算并保存「未付」账单（调用方已锁住会话行，所以和食客提交、其他员工的生成 / 付款都串行）。
+ * 价格全来自订单行快照，税费来自当前门店规则：缺规则抛 MissingTaxRulesError，不会出一张没税的账单。
+ * 已付的账单不会走到这里（调用方先判断）。
+ */
+async function saveOpenBill(tx: Executor, s: TableSession, orderType: OrderType): Promise<Bill> {
+  const [orders, rules, table] = await Promise.all([listOrders(s.id, tx), getTaxRules(s.branchId, orderType, tx), getTable(s.branchId, s.tableId)]);
+  const lines: BillLine[] = orders.flatMap((b) =>
+    b.lines.map((l) => ({
+      batchSeq: b.seq,
+      name: l.name,
+      options: l.options,
+      unitPriceCents: l.unitPriceCents,
+      quantity: l.quantity,
+      lineTotalCents: l.lineTotalCents,
+      note: l.note,
+    })),
+  );
+  const totals = calculateBill(
+    lines.reduce((n, l) => n + l.lineTotalCents, 0),
+    rules,
+  );
+  const values = {
+    orderType,
+    tableCode: table?.code ?? String(s.tableId),
+    lines,
+    subtotalCents: totals.subtotalCents,
+    charges: totals.charges,
+    totalCents: totals.totalCents,
+  };
+  const [row] = await tx
+    .insert(bills)
+    .values({ branchId: s.branchId, sessionId: s.id, ...values })
+    .onConflictDoUpdate({ target: bills.sessionId, set: { ...values, updatedAt: new Date() }, setWhere: eq(bills.status, "open") })
+    .returning();
+  // 没返回行 = 冲突的那张已经是已付（setWhere 不成立）：按理调用方已排除，兜底取出原账单，绝不覆盖。
+  return row ?? (await findBill(tx, s.branchId, s.id))!;
+}
+
+/**
+ * 生成 / 刷新账单：一个会话只有一张（session_id 唯一）。
+ * - 付款前每次调用都按当前所有批次重算，新加的菜会进来；多个员工同时点只会得到同一张账单（会话行锁串行 + 唯一索引兜底）。
+ * - 已付的账单冻结，原样返回（即使会话已清台）。
+ * - 会话已清台且没有账单 → SessionStateError；会话不在本店 → SessionNotFoundError；缺税费规则 → MissingTaxRulesError。
+ * - orderType 默认沿用已有账单的类型，第一次生成默认堂食（本期扫码点单都是堂食，外带下单入口还没有）。
+ */
+export async function generateBill(branchId: number, sessionId: number, orderType?: OrderType): Promise<Bill> {
+  return db.transaction(async (tx) => {
+    const s = await lockSession(tx, branchId, sessionId);
+    const existing = await findBill(tx, branchId, sessionId);
+    if (existing?.status === "paid") return existing;
+    if (s.status === "cleared") throw new SessionStateError(s.id, s.status);
+    return saveOpenBill(tx, s, orderType ?? existing?.orderType ?? "dine_in");
+  });
+}
+
+/** 只读：某会话的账单，没有返回 null。限定本店。 */
+export async function getBill(branchId: number, sessionId: number): Promise<Bill | null> {
+  return findBill(db, branchId, sessionId);
+}
+
+export const payInput = z.object({
+  method: z.enum(PAYMENT_METHODS),
+  /** 员工在界面上看到的合计；对不上说明期间有新下单，返回 stale 让员工看过新账单再确认。不传则不校验。 */
+  expectedTotalCents: z.int().min(0).optional(),
+  paidBy: z.int().positive().nullable().default(null),
+});
+
+export type PayResult = { ok: true; bill: Bill; changed: boolean } | { ok: false; reason: "stale"; bill: Bill };
+
+/**
+ * 标记已付：重算账单 → 校验合计 → 冻结为已付 → 关台（会话 open → closed，释放占用），全在一个事务里。
+ * - 先锁会话行：之后食客的提交会被拒（会话已关）或排在前面（我们就把它算进来），不会漏单。
+ * - 多个员工同时点：恰好一个 changed = true，其余拿到同一张已付账单（changed = false，付款方式以先到者为准）。
+ * - 合计对不上 expectedTotalCents → { ok: false, reason: "stale" }，账单已刷新、未付、会话仍开着。
+ * - 已付的账单重复调用幂等；会话已清台且没有账单 → SessionStateError。
+ * 关台之后「预订标为已完成」不在这里（billing 不认识预订）：app 层的结账 action 随后调 completeReservationForSession，它本身幂等。
+ */
+export async function markBillPaid(branchId: number, sessionId: number, input: z.input<typeof payInput>, now = new Date()): Promise<PayResult> {
+  const { method, expectedTotalCents, paidBy } = payInput.parse(input);
+  return db.transaction(async (tx) => {
+    const s = await lockSession(tx, branchId, sessionId);
+    const existing = await findBill(tx, branchId, sessionId);
+    if (existing?.status === "paid") return { ok: true, bill: existing, changed: false };
+    if (s.status === "cleared") throw new SessionStateError(s.id, s.status);
+    const bill = await saveOpenBill(tx, s, existing?.orderType ?? "dine_in");
+    if (expectedTotalCents !== undefined && expectedTotalCents !== bill.totalCents) return { ok: false, reason: "stale", bill };
+    const [paid] = await tx
+      .update(bills)
+      .set({ status: "paid", paymentMethod: method, paidAt: now, paidBy })
+      .where(and(eq(bills.id, bill.id), eq(bills.status, "open")))
+      .returning();
+    await closeSession(branchId, sessionId, now, tx);
+    return { ok: true, bill: paid!, changed: true };
+  });
+}
+
+/**
+ * 这个会话有没有「下过单却没付款」：有批次、且没有已付账单。看板的普通「关台」据此拦截（老板的钱不能悄悄丢）。
+ * 没点过菜的桌（空桌走了）不算。
+ */
+export async function hasUnpaidOrders(branchId: number, sessionId: number): Promise<boolean> {
+  const [orders, bill] = await Promise.all([listOrders(sessionId), getBill(branchId, sessionId)]);
+  return orders.some((b) => b.branchId === branchId) && bill?.status !== "paid";
+}

@@ -1,0 +1,241 @@
+"use client";
+
+import { Banknote, CreditCard, RefreshCw, Wallet, type LucideIcon } from "lucide-react";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { localize } from "@/i18n/localized-text";
+import type { Locale } from "@/i18n/routing";
+import { cn } from "@/lib/utils";
+import type { Floor, UnservedBatch } from "@/modules/branch-tables";
+import type { BillActions, BillError, BillView } from "../bill-types";
+import { PAYMENT_METHODS, type PaymentMethod } from "../schema";
+
+const methodIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, card: CreditCard, other: Wallet };
+
+/**
+ * 看板上「结账」面板的内容（放在 FloorSheet 的侧边面板里）：打开时现算一次账单（付款前每次都按最新下单重算），
+ * 明细 → 小计 → 每项税费（带费率）→ 合计；选付款方式后「标记已付」，成功后会话关台（桌变待清台），面板关闭。
+ * 点付款时带上界面看到的合计：期间桌上又下了单则服务端不付款，直接刷新账单并提示，员工看过新合计再确认。
+ */
+export function BillPanel({
+  sessionId,
+  tableCode,
+  actions,
+  onFloor,
+  onDismiss,
+}: {
+  sessionId: number;
+  tableCode: string;
+  actions: BillActions;
+  /** 付款后服务端带回的最新桌态，看板用它覆盖当前画面。 */
+  onFloor: (floor: Floor) => void;
+  onDismiss: () => void;
+}) {
+  const t = useTranslations("Billing");
+  const locale = useLocale() as Locale;
+  const format = useFormatter();
+  const money = (cents: number) => format.number(cents / 100, "price");
+  const percent = (bp: number) => format.number(bp / 10_000, { style: "percent", maximumFractionDigits: 2 });
+
+  const [bill, setBill] = useState<BillView | null>(null);
+  const [error, setError] = useState<BillError | "failed" | null>(null);
+  const [method, setMethod] = useState<PaymentMethod | null>(null);
+  const [paying, setPaying] = useState(false);
+  const [stale, setStale] = useState(false);
+  // 厨房还有没出的单（D16）：服务端拒绝付款并给出列表；员工看过后点「仍然付款」才带 confirmUnserved 再付一次。
+  const [unserved, setUnserved] = useState<UnservedBatch[] | null>(null);
+
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    actions
+      .load(sessionId)
+      .catch(() => null)
+      .then((r) => {
+        if (!alive) return;
+        if (!r) setError("failed");
+        else if (r.ok) setBill(r.bill);
+        else setError(r.error);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [actions, sessionId, attempt]);
+  const retry = () => {
+    setError(null);
+    setAttempt((a) => a + 1);
+  };
+
+  const pay = async () => {
+    if (!bill || !method) return;
+    setPaying(true);
+    const r = await actions.pay(sessionId, method, bill.totalCents, unserved !== null).catch(() => null);
+    setPaying(false);
+    if (!r) return void toast.error(t("failed"));
+    onFloor(r.floor);
+    if (!r.ok && r.error === "unserved") return setUnserved(r.unserved);
+    if (r.ok) {
+      toast.success(t("paidToast", { code: tableCode, amount: money(r.bill.totalCents) }));
+      return onDismiss();
+    }
+    if (r.error === "stale") {
+      setBill(r.bill);
+      return setStale(true);
+    }
+    setError(r.error);
+  };
+
+  const rounds = bill ? [...new Set(bill.lines.map((l) => l.batchSeq))] : [];
+  const paid = bill?.status === "paid";
+
+  return (
+    <>
+      <SheetHeader className="pr-12">
+        <SheetTitle>{t("title", { code: tableCode })}</SheetTitle>
+        <SheetDescription>{t("description")}</SheetDescription>
+      </SheetHeader>
+
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-2">
+        {error && (
+          <div role="alert" className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+            <p>{t(`errors.${error}`)}</p>
+            {(error === "failed" || error === "badState") && (
+              <Button variant="outline" className="h-10" onClick={retry}>
+                <RefreshCw aria-hidden />
+                {t("retry")}
+              </Button>
+            )}
+          </div>
+        )}
+
+        {!bill && !error && (
+          <div aria-busy className="space-y-3">
+            <Skeleton className="h-5 w-1/3" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </div>
+        )}
+
+        {bill && (
+          <>
+            {unserved && unserved.length > 0 && (
+              <div role="alert" className="space-y-2 rounded-lg border border-status-dining/50 bg-status-dining-soft p-3 text-sm text-status-dining-foreground">
+                <p className="font-medium">{t("unservedTitle", { count: unserved.length })}</p>
+                <ul className="space-y-1">
+                  {unserved.map((b) => (
+                    <li key={b.id}>
+                      <span className="font-medium">{t("round", { n: b.seq })}</span>
+                      {": "}
+                      {b.lines.map((l) => `${l.quantity}× ${localize(l.name, locale)}`).join(", ")}
+                    </li>
+                  ))}
+                </ul>
+                <p>{t("unservedHint")}</p>
+              </div>
+            )}
+
+            {stale && (
+              <p role="alert" className="rounded-lg border border-status-dining/50 bg-status-dining-soft p-3 text-sm text-status-dining-foreground">
+                {t("stale", { amount: money(bill.totalCents) })}
+              </p>
+            )}
+
+            {bill.lines.length === 0 ? (
+              <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{t("empty")}</p>
+            ) : (
+              rounds.map((round) => (
+                <section key={round} aria-label={t("round", { n: round })} className="space-y-2">
+                  <h3 className="text-xs font-medium text-muted-foreground">{t("round", { n: round })}</h3>
+                  <ul className="divide-y rounded-lg border bg-card">
+                    {bill.lines
+                      .filter((l) => l.batchSeq === round)
+                      .map((l, i) => (
+                        <li key={i} className="flex items-start justify-between gap-3 px-3 py-2.5 text-sm">
+                          <div className="min-w-0">
+                            <p className="font-medium">
+                              <span className="tabular-nums">{l.quantity} ×</span> {localize(l.name, locale)}
+                            </p>
+                            {l.options.length > 0 && (
+                              <p className="text-xs text-muted-foreground">{l.options.map((o) => localize(o.option, locale)).join(", ")}</p>
+                            )}
+                            {l.note && <p className="text-xs text-muted-foreground">{l.note}</p>}
+                          </div>
+                          <span className="shrink-0 tabular-nums">{money(l.lineTotalCents)}</span>
+                        </li>
+                      ))}
+                  </ul>
+                </section>
+              ))
+            )}
+
+            <dl className="space-y-1.5 border-t pt-3 text-sm tabular-nums">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">{t("subtotal")}</dt>
+                <dd>{money(bill.subtotalCents)}</dd>
+              </div>
+              {bill.charges.map((c, i) => (
+                <div key={i} className="flex justify-between gap-3">
+                  <dt className="min-w-0 truncate text-muted-foreground">
+                    {c.name} ({percent(c.rateBp)})
+                  </dt>
+                  <dd>{money(c.amountCents)}</dd>
+                </div>
+              ))}
+              <div className="flex items-baseline justify-between gap-3 border-t pt-2 text-lg font-semibold">
+                <dt>{t("total")}</dt>
+                <dd data-testid="bill-total">{money(bill.totalCents)}</dd>
+              </div>
+            </dl>
+
+            {paid ? (
+              <p className="rounded-lg bg-muted px-3 py-2 text-sm">
+                {t("paidInfo", { method: t(`methods.${bill.paymentMethod ?? "other"}`), time: bill.paidAt ? format.dateTime(new Date(bill.paidAt), "time") : "" })}
+              </p>
+            ) : (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">{t("payWith")}</legend>
+                <div role="radiogroup" aria-label={t("payWith")} className="grid grid-cols-3 gap-2">
+                  {PAYMENT_METHODS.map((m) => {
+                    const Icon = methodIcon[m];
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        role="radio"
+                        aria-checked={method === m}
+                        onClick={() => setMethod(m)}
+                        className={cn(
+                          "flex h-14 flex-col items-center justify-center gap-1 rounded-lg border text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                          method === m ? "border-primary bg-brand-soft text-foreground ring-1 ring-primary" : "bg-card text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <Icon aria-hidden className="size-4" />
+                        {t(`methods.${m}`)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
+          </>
+        )}
+      </div>
+
+      <SheetFooter>
+        {bill && !paid && (
+          <Button type="button" className="h-11" disabled={!method || paying} onClick={() => void pay()}>
+            {unserved !== null ? t("payAnyway", { amount: money(bill.totalCents) }) : bill.lines.length === 0 ? t("payEmpty") : t("markPaid", { amount: money(bill.totalCents) })}
+          </Button>
+        )}
+        <Button type="button" variant="ghost" className="h-11" onClick={onDismiss}>
+          {t("back")}
+        </Button>
+      </SheetFooter>
+    </>
+  );
+}

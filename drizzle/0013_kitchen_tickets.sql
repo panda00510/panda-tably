@@ -1,0 +1,3 @@
+ALTER TABLE "order_batches" ADD COLUMN "served_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "order_batches_open_idx" ON "order_batches" USING btree ("branch_id","created_at") WHERE "order_batches"."status" = 'submitted';--> statement-breakpoint
+ALTER TABLE "order_batches" ADD CONSTRAINT "order_batches_served_at_match" CHECK (("order_batches"."status" = 'served') = ("order_batches"."served_at" IS NOT NULL));

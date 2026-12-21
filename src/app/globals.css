@@ -1,0 +1,322 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans), "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-mono: var(--font-geist-mono);
+  --font-display: "Iowan Old Style", "New York", "Palatino Linotype", "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-soft: var(--brand-soft);
+  --color-status-free: var(--status-free);
+  --color-status-free-soft: var(--status-free-soft);
+  --color-status-free-foreground: var(--status-free-foreground);
+  --color-status-reserved: var(--status-reserved);
+  --color-status-reserved-soft: var(--status-reserved-soft);
+  --color-status-reserved-foreground: var(--status-reserved-foreground);
+  --color-status-dining: var(--status-dining);
+  --color-status-dining-soft: var(--status-dining-soft);
+  --color-status-dining-foreground: var(--status-dining-foreground);
+  --color-status-cleaning: var(--status-cleaning);
+  --color-status-cleaning-soft: var(--status-cleaning-soft);
+  --color-status-cleaning-foreground: var(--status-cleaning-foreground);
+  /* 阴影带一点品牌色相，而不是通用的纯黑半透明。float 专给底部悬浮购物车等浮层。 */
+  --shadow-xs: 0 1px 2px oklch(0.3 0.03 155 / 0.05);
+  --shadow-sm: 0 2px 6px -1px oklch(0.3 0.03 155 / 0.07), 0 1px 2px -1px oklch(0.3 0.03 155 / 0.04);
+  --shadow-md: 0 8px 20px -4px oklch(0.3 0.03 155 / 0.1), 0 3px 6px -3px oklch(0.3 0.03 155 / 0.05);
+  --shadow-lg: 0 16px 36px -8px oklch(0.3 0.04 155 / 0.14), 0 6px 12px -6px oklch(0.3 0.04 155 / 0.07);
+  --shadow-float: 0 14px 36px -8px oklch(0.3 0.05 155 / 0.28), 0 4px 10px -4px oklch(0.3 0.04 155 / 0.12);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/*
+ * Design tokens —— 组件里只能用这里定义的语义类（bg-primary、text-muted-foreground、bg-status-dining-soft…），
+ * 禁止硬编码色值（ESLint 会拦）。改品牌色只改 --brand 一处。
+ * 文字/背景配对的对比度由 src/app/tokens.test.ts 同时校验亮色（:root）与暗色（.dark）两套主题（WCAG AA ≥ 4.5:1）。
+ */
+:root {
+  /* 品牌色：深班兰绿（Botanical Pandan）——温润克制，兼具新加坡餐饮辨识度与现代工具质感。 */
+  --brand: oklch(0.5 0.115 156);
+  --brand-foreground: oklch(0.99 0.004 156);
+  --brand-soft: oklch(0.958 0.032 156); /* 品牌浅底：「营业中」等正向状态，上面放 text-brand */
+
+  /* 中性色：温润瓷白画布 + 纯白浮起卡片，让页面自带自然层次而非扁平白纸。 */
+  --background: oklch(0.988 0.004 115);
+  --foreground: oklch(0.155 0.005 150);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.155 0.005 150);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.155 0.005 150);
+  --primary: var(--brand);
+  --primary-foreground: var(--brand-foreground);
+  --secondary: oklch(0.955 0.005 135);
+  --secondary-foreground: oklch(0.2 0.005 150);
+  --muted: oklch(0.955 0.005 135);
+  --muted-foreground: oklch(0.46 0.006 140);
+  --accent: oklch(0.955 0.012 152);
+  --accent-foreground: oklch(0.2 0.005 150);
+  --destructive: oklch(0.54 0.2 26);
+  --border: oklch(0.905 0.006 140);
+  --input: oklch(0.865 0.007 140);
+  --ring: var(--brand);
+
+  /* 桌态：「有颜色 = 有事发生」。空桌只用中性描边；绿色留给品牌，避免和主按钮混淆。
+     每个状态三档：实色（圆点、描边）、soft（徽章底）、foreground（徽章文字）。永远配文字标签，不单靠颜色。 */
+  --status-free: oklch(0.68 0 0);
+  --status-free-soft: oklch(1 0 0);
+  --status-free-foreground: oklch(0.38 0 0);
+  --status-reserved: oklch(0.58 0.155 255);
+  --status-reserved-soft: oklch(0.958 0.019 255);
+  --status-reserved-foreground: oklch(0.41 0.145 258);
+  --status-dining: oklch(0.74 0.155 70);
+  --status-dining-soft: oklch(0.962 0.032 82);
+  --status-dining-foreground: oklch(0.45 0.105 55);
+  --status-cleaning: oklch(0.58 0.155 300);
+  --status-cleaning-soft: oklch(0.958 0.022 300);
+  --status-cleaning-foreground: oklch(0.42 0.145 300);
+
+  --chart-1: var(--brand);
+  --chart-2: var(--status-reserved);
+  --chart-3: var(--status-dining);
+  --chart-4: var(--status-cleaning);
+  --chart-5: oklch(0.68 0 0);
+
+  /* 趋势图按门店分色（M6.6）：8 个分类色，顺序固定（颜色跟着门店走，不跟排名）。dataviz 调色板，已用校验脚本对白色卡片面验证（相邻色盲 ΔE ≥ 11.8；浅色下 4 个色对比度不足 3:1，靠图例 / 提示框 / 表格视图补偿）。 */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --series-other: var(--chart-5);
+
+  --radius: 0.75rem;
+
+  --sidebar: oklch(0.978 0.005 140);
+  --sidebar-foreground: oklch(0.155 0.005 150);
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: var(--brand-foreground);
+  --sidebar-accent: oklch(0.942 0.016 155);
+  --sidebar-accent-foreground: oklch(0.18 0.01 155);
+  --sidebar-border: oklch(0.905 0.006 140);
+  --sidebar-ring: var(--brand);
+}
+
+.dark {
+  /* 暗色品牌色：清透柔光班兰绿，在深邃暖炭底上具备极佳可读性与低眩光体验（适合晚市前厅与厨显平板）。 */
+  --brand: oklch(0.74 0.125 156);
+  --brand-foreground: oklch(0.15 0.02 156);
+  --brand-soft: oklch(0.24 0.035 156);
+
+  --background: oklch(0.155 0.006 155);
+  --foreground: oklch(0.955 0.005 140);
+  --card: oklch(0.195 0.007 155);
+  --card-foreground: oklch(0.955 0.005 140);
+  --popover: oklch(0.215 0.008 155);
+  --popover-foreground: oklch(0.955 0.005 140);
+  --primary: var(--brand);
+  --primary-foreground: var(--brand-foreground);
+  --secondary: oklch(0.245 0.008 155);
+  --secondary-foreground: oklch(0.93 0.005 140);
+  --muted: oklch(0.235 0.007 155);
+  --muted-foreground: oklch(0.71 0.008 145);
+  --accent: oklch(0.255 0.015 155);
+  --accent-foreground: oklch(0.95 0.005 140);
+  --destructive: oklch(0.68 0.18 25);
+  --border: oklch(0.29 0.008 155);
+  --input: oklch(0.32 0.009 155);
+  --ring: var(--brand);
+
+  --status-free: oklch(0.62 0 0);
+  --status-free-soft: oklch(0.22 0.006 155);
+  --status-free-foreground: oklch(0.84 0.005 140);
+  --status-reserved: oklch(0.7 0.13 255);
+  --status-reserved-soft: oklch(0.24 0.04 255);
+  --status-reserved-foreground: oklch(0.84 0.065 255);
+  --status-dining: oklch(0.78 0.13 75);
+  --status-dining-soft: oklch(0.25 0.04 70);
+  --status-dining-foreground: oklch(0.87 0.08 80);
+  --status-cleaning: oklch(0.72 0.13 300);
+  --status-cleaning-soft: oklch(0.24 0.04 300);
+  --status-cleaning-foreground: oklch(0.86 0.08 300);
+
+  --chart-1: var(--brand);
+  --chart-2: var(--status-reserved);
+  --chart-3: var(--status-dining);
+  --chart-4: var(--status-cleaning);
+  --chart-5: oklch(0.62 0 0);
+
+  /* 趋势图按门店分色（M6.6）：8 个分类色，顺序固定（颜色跟着门店走，不跟排名）。暗色档为同 8 色在暗面上的步进，对卡片暗面验证通过（相邻色盲 ΔE ≥ 10.1，对比度均 ≥ 3:1）。 */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+  --series-other: var(--chart-5);
+
+  --sidebar: oklch(0.135 0.006 155);
+  --sidebar-foreground: oklch(0.955 0.005 140);
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: var(--brand-foreground);
+  --sidebar-accent: oklch(0.225 0.018 156);
+  --sidebar-accent-foreground: oklch(0.96 0.005 140);
+  --sidebar-border: oklch(0.26 0.008 155);
+  --sidebar-ring: var(--brand);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground selection:bg-brand-soft selection:text-brand;
+  }
+  html {
+    @apply font-sans;
+    scroll-behavior: smooth;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+/* 现代微交互与氛围层：全部引用语义 token，无硬编码色值。 */
+@keyframes pop-bump {
+  0% {
+    transform: scale(0.86);
+  }
+  55% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes subtle-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@layer utilities {
+  .animate-pop-bump {
+    animation: pop-bump 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .animate-subtle-float {
+    animation: subtle-float 4.5s ease-in-out infinite;
+  }
+  .animate-fade-up {
+    animation: fade-up 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .animate-fade-up-delay-1 {
+    animation: fade-up 460ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+  }
+  .animate-fade-up-delay-2 {
+    animation: fade-up 460ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+  }
+  .bg-ambient-pandan {
+    background-image:
+      radial-gradient(65% 48% at 50% -5%, color-mix(in oklch, var(--brand-soft) 98%, transparent) 0%, transparent 72%),
+      radial-gradient(40% 35% at 88% 12%, color-mix(in oklch, var(--brand-soft) 72%, transparent) 0%, transparent 68%),
+      radial-gradient(35% 30% at 10% 18%, color-mix(in oklch, var(--status-dining-soft) 55%, transparent) 0%, transparent 70%);
+  }
+  .bg-ambient-hero {
+    background-image:
+      radial-gradient(75% 55% at 20% -5%, color-mix(in oklch, var(--brand-soft) 100%, transparent) 0%, transparent 65%),
+      radial-gradient(55% 45% at 92% 10%, color-mix(in oklch, var(--brand-soft) 90%, transparent) 0%, transparent 62%),
+      radial-gradient(45% 40% at 70% 88%, color-mix(in oklch, var(--status-dining-soft) 60%, transparent) 0%, transparent 68%);
+  }
+  .bg-brand-banner {
+    background-color: var(--primary);
+    background-image:
+      radial-gradient(70% 120% at 100% 0%, color-mix(in oklch, var(--primary-foreground) 18%, transparent) 0%, transparent 65%),
+      radial-gradient(50% 90% at 0% 100%, color-mix(in oklch, var(--foreground) 16%, transparent) 0%, transparent 65%);
+  }
+  .bg-dot-grid {
+    background-image: radial-gradient(color-mix(in oklch, var(--border) 95%, transparent) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .bg-dot-grid-inverse {
+    background-image: radial-gradient(color-mix(in oklch, var(--primary-foreground) 22%, transparent) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .card-surface {
+    @apply rounded-2xl border bg-card shadow-xs;
+  }
+  .card-interactive {
+    @apply rounded-2xl border bg-card shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md active:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .animate-pop-bump,
+    .animate-subtle-float,
+    .animate-fade-up,
+    .animate-fade-up-delay-1,
+    .animate-fade-up-delay-2 {
+      animation: none;
+    }
+  }
+}

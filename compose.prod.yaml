@@ -1,0 +1,58 @@
+# 生产部署示例：应用 + 通知 worker + PostgreSQL，单机 Docker Compose。只是示例文件，不会被任何脚本自动执行。
+# 用法（在服务器上，详见 README「部署」一节）：
+#   cp .env.example .env.prod   # 然后按注释填好（至少 POSTGRES_PASSWORD、APP_URL）；.env.prod 不进版本库
+#   docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
+# 启动顺序：db 健康 → migrate 跑完迁移并退出 → app 和 worker 才启动。
+# 应用只监听本机 127.0.0.1:3000，前面要放一个负责 HTTPS 的反向代理（Caddy / nginx），数据库端口不对外发布。
+name: panda-tably
+
+x-runtime-env: &runtime-env
+  env_file: .env.prod
+  environment:
+    # 覆盖 .env.prod 里可能存在的本地开发连接串：容器内用服务名 db 连库。POSTGRES_PASSWORD 请用 openssl rand -hex 24 生成（只含十六进制字符，放进连接串不用转义）。
+    DATABASE_URL: postgres://panda:${POSTGRES_PASSWORD:?在 .env.prod 里设置 POSTGRES_PASSWORD}@db:5432/panda_tably
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: panda
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?在 .env.prod 里设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: panda_tably
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U panda -d panda_tably"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *runtime-env
+    build: { context: ., target: tools }
+    command: ["node_modules/.bin/drizzle-kit", "migrate"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    <<: *runtime-env
+    build: { context: ., target: app }
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *runtime-env
+    build: { context: ., target: tools }
+    restart: unless-stopped
+    # 收到停止信号后会处理完当前一批再退出（一批最多 20 条，每条发送最多等 15 秒），给足时间。
+    stop_grace_period: 60s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  pgdata:

@@ -1,0 +1,123 @@
+"use server";
+
+import type { FloorActionResult, UnservedBatch } from "@/modules/branch-tables";
+import { hasRole, requireBranchAccess } from "@/modules/auth";
+import { billError, generateBill, hasUnpaidOrders, markBillPaid, toBillView, type BillLoadResult, type BillPayResult, type PaymentMethod } from "@/modules/billing";
+import { clearSession, closeSession, extendSession, listUnservedBatches, moveSession, openTable, runFloorAction } from "@/modules/qr-ordering";
+import { completeReservationForSession, getStaffFloor, seatReservation } from "@/modules/reservation";
+
+// 桌态看板的操作。server action 可被任何页面调用，所以每个都自己查权限：
+// 开台、换桌、关台、清台都是现场操作，本店所有员工都能做（和估清一样），别家门店的员工不行。
+// 入参来自浏览器，不可信：数值由 service 里的 zod 校验，openedBy 一律取登录的员工，不信任传来的值。
+// 桌态一律用 reservation 模块的 getStaffFloor 读：比 qr-ordering 的 getFloor 多带「下一个订座」的客人姓名和人数。
+
+export async function openTableAction(branchId: number, tableId: number, input: { partySize: number | null; durationMinutes: number }) {
+  const staff = await requireBranchAccess(branchId);
+  return runFloorAction(branchId, () => openTable(branchId, { ...input, tableId, openedBy: staff.id }), getStaffFloor);
+}
+
+/** 预订入座：采用预订已有的占用开台。被拒时（太早、桌上还有人……）按桌态看板的错误格式返回。 */
+export async function seatReservationAction(branchId: number, reservationId: number): Promise<FloorActionResult> {
+  const staff = await requireBranchAccess(branchId);
+  const out: { rejected?: Awaited<ReturnType<typeof seatReservation>> } = {};
+  const result = await runFloorAction(
+    branchId,
+    async () => {
+      const r = await seatReservation(branchId, reservationId, { openedBy: staff.id });
+      if (!r.ok) out.rejected = r;
+    },
+    getStaffFloor,
+  );
+  const r = out.rejected;
+  if (!r || r.ok) return result;
+  const floor = result.floor;
+  if (r.reason === "table_in_use") return { ok: false, error: "inUse", inUse: r.state, floor };
+  return { ok: false, error: "reservation", reason: r.reason, startsAt: r.reason === "too_early" ? r.opensAt.getTime() : null, floor };
+}
+
+export async function moveSessionAction(branchId: number, sessionId: number, toTableId: number) {
+  await requireBranchAccess(branchId);
+  return runFloorAction(branchId, () => moveSession(branchId, sessionId, toTableId), getStaffFloor);
+}
+
+/**
+ * 不结账直接关台。下过单却没付款的桌被拦下（返回 unpaid，界面引导去结账）；
+ * 只有经理及以上能带 force 强制关台（吃霸王餐被发现、老板免单等）。没点过菜的桌谁都能关。
+ * 关台和「预订标为已完成」只有这一条路径：和结账（payBillAction）都先关台、再调 completeReservationForSession。
+ */
+export async function closeSessionAction(branchId: number, sessionId: number, force = false, confirmUnserved = false) {
+  const staff = await requireBranchAccess(branchId);
+  let unpaid = false;
+  let unserved: UnservedBatch[] = [];
+  const result = await runFloorAction(
+    branchId,
+    async () => {
+      if ((await hasUnpaidOrders(branchId, sessionId)) && !(force && hasRole(staff, "branch_manager"))) {
+        unpaid = true;
+        return;
+      }
+      // D16：厨房还有没出的单，先让员工看清列表、确认后再关（confirmUnserved）。
+      if (!confirmUnserved) {
+        unserved = await listUnservedBatches(branchId, sessionId);
+        if (unserved.length > 0) return;
+      }
+      await closeSession(branchId, sessionId);
+      await completeReservationForSession(branchId, sessionId);
+    },
+    getStaffFloor,
+  );
+  if (unpaid) return { ok: false as const, error: "unpaid" as const, floor: result.floor };
+  if (unserved.length > 0) return { ok: false as const, error: "unserved" as const, unserved, floor: result.floor };
+  return result;
+}
+
+/** 延长用餐 30 分钟（D9）。后面有订座挡着时返回 booked（带冲突订座的开始时间），占用不变。 */
+export async function extendSessionAction(branchId: number, sessionId: number) {
+  await requireBranchAccess(branchId);
+  return runFloorAction(branchId, () => extendSession(branchId, sessionId), getStaffFloor);
+}
+
+/** 打开结账面板：按这桌当前所有下单重新生成（未付）账单。 */
+export async function loadBillAction(branchId: number, sessionId: number): Promise<BillLoadResult> {
+  await requireBranchAccess(branchId);
+  try {
+    return { ok: true, bill: toBillView(await generateBill(branchId, sessionId)) };
+  } catch (e) {
+    return { ok: false, error: billError(e) };
+  }
+}
+
+/**
+ * 标记已付：账单冻结 + 关台（同一个事务，billing 里），随后把入座的预订标为已完成。
+ * 预订这一步在事务外且幂等：就算它失败，员工再点一次「标记已付」（已付账单幂等返回）会补上。
+ */
+export async function payBillAction(
+  branchId: number,
+  sessionId: number,
+  method: PaymentMethod,
+  expectedTotalCents: number,
+  confirmUnserved = false,
+): Promise<BillPayResult> {
+  const staff = await requireBranchAccess(branchId);
+  // D16：厨房还有没出的单，先把列表带回去让员工确认；确认后（confirmUnserved）再付款关台。
+  if (!confirmUnserved) {
+    const unserved = await listUnservedBatches(branchId, sessionId);
+    if (unserved.length > 0) return { ok: false, error: "unserved", unserved, floor: await getStaffFloor(branchId) };
+  }
+  let outcome: { bill: ReturnType<typeof toBillView>; stale: boolean } | { error: ReturnType<typeof billError> };
+  try {
+    const r = await markBillPaid(branchId, sessionId, { method, expectedTotalCents, paidBy: staff.id });
+    if (r.ok) await completeReservationForSession(branchId, sessionId);
+    outcome = { bill: toBillView(r.bill), stale: !r.ok };
+  } catch (e) {
+    outcome = { error: billError(e) };
+  }
+  const floor = await getStaffFloor(branchId);
+  if ("error" in outcome) return { ok: false, error: outcome.error, floor };
+  return outcome.stale ? { ok: false, error: "stale", bill: outcome.bill, floor } : { ok: true, bill: outcome.bill, floor };
+}
+
+export async function clearSessionAction(branchId: number, sessionId: number) {
+  await requireBranchAccess(branchId);
+  return runFloorAction(branchId, () => clearSession(branchId, sessionId), getStaffFloor);
+}
