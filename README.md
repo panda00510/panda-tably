@@ -128,7 +128,7 @@ pnpm db:migrate
   # 分店经理 / 员工：另加 STAFF_ROLE=branch_manager|branch_staff 和 STAFF_BRANCH_SLUG=<门店 slug>（先在总部后台建好门店）
   ```
 
-  容器部署里：`docker compose -f compose.prod.yaml --env-file .env.prod run --rm -e STAFF_EMAIL=… -e STAFF_NAME=… -e STAFF_PASSWORD worker node --import tsx scripts/create-staff.mts`。
+  容器部署见「部署」→「首次部署」第 5 步。
 - 之后的员工账号在后台界面里管：总部管理员打开「员工账号」（`/hq/staff`）可以新建、改角色 / 门店、停用 / 启用、重置密码；分店经理在本店的「员工账号」（设置里）管理本店员工，只能管 `branch_staff`，不能建经理、不能管别的门店。停用账号和重置密码都会让对方当前的登录立刻失效。不能停用或降级自己，也不能让系统里一个启用的总部管理员都不剩。没有「忘记密码」自助流程：忘了就请管理员重置。命令行建号仍然可用，作为界面进不去时的后手。
 - 门店、桌台、菜单、税费规则、营业时段都在后台界面里配置。
 
@@ -194,36 +194,122 @@ pnpm worker
 
 ## 部署（自托管 Docker）
 
-目标：一台装了 Docker 的 Linux 服务器 + 一个域名。仓库里的 `Dockerfile` 和 `compose.prod.yaml` 是示例，**不会被任何脚本自动执行**。
+目标：一台装了 Docker 的 Linux 服务器（Docker Engine 25 以上，带 `docker compose` 插件；另需 git、openssl）+ 一个域名。下面整套步骤在 Mac 上实际演练过（`compose.prod.yaml`、`Dockerfile`、`docker/backup.sh`）；**没有**在真的 Linux 服务器和真域名上跑过。
 
-1. 域名解析到服务器；服务器装 Docker，前面放一个负责 HTTPS 的反向代理（下面以 Caddy 为例）。
-2. 获取代码，复制环境变量文件并填写：
+`compose.prod.yaml` 起五个服务：`db`（PostgreSQL 18）、`migrate`（迁移，跑完就退出）、`app`（网站，只监听 `127.0.0.1:3000`）、`worker`（通知）、`backup`（每天备份）。项目名固定是 `panda-tably-prod`，和本地开发库（`panda-tably`）分开。
 
-   ```bash
-   cp .env.example .env.prod
-   # 至少设置：POSTGRES_PASSWORD（openssl rand -hex 24）、APP_URL（https://你的域名）
-   # 要真发 WhatsApp 再设置 WHATSAPP_*（见 .env.example）；.env.prod 不进版本库
-   ```
+### 首次部署
 
-3. 构建并启动（顺序：数据库健康 → 迁移 → app + worker）：
+1. 把域名的 DNS 指到服务器，放行 80 和 443 端口。
+2. 拿代码，写环境变量文件（域名换成自己的）：
 
    ```bash
-   docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
-   docker compose -f compose.prod.yaml logs -f migrate app worker   # 看迁移和启动日志
+   git clone <仓库地址> /srv/panda-tably && cd /srv/panda-tably   # /srv 要有写权限
+   cp .env.example .env.prod && chmod 600 .env.prod
+   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env.prod
+   echo "APP_URL=https://book.example.com" >> .env.prod
    ```
 
-4. 建第一个管理员（见上）。
-5. 反向代理示例（Caddy，自动 HTTPS；要求把真实客户端 IP 放进 `X-Forwarded-For`，应用的登录和订座限流靠它）：
+   `.env.prod` 里有密钥，不进版本库；另存一份到安全的地方。要真发 WhatsApp 再填 `WHATSAPP_*`（见 `.env.example`）。
+   **数据库密码只在第一次启动时写进数据库**，之后改 `.env.prod` 里的 `POSTGRES_PASSWORD` 不会改数据库密码，只会让迁移报 `password authentication failed`。
+3. 本节后面的命令都用 `dc` 这个简写，**每次新开终端先执行一次**：
+
+   ```bash
+   cd /srv/panda-tably
+   alias dc='docker compose -f compose.prod.yaml --env-file .env.prod'
+   ```
+
+4. 构建并启动：
+
+   ```bash
+   dc up -d --build --wait
+   dc ps          # app、worker、db、backup 都应是 healthy
+   curl http://127.0.0.1:3000/api/health     # {"status":"ok"}
+   ```
+
+   失败时看 `dc logs migrate app worker`：缺变量、变量非法、数据库密码不对都会写明原因。
+5. 建第一个总部管理员（之后的账号在后台界面里管）。密码 10 位以上，输入时不显示：
+
+   ```bash
+   read -rs STAFF_PASSWORD && export STAFF_PASSWORD
+   dc run --rm -e STAFF_EMAIL=owner@example.com -e STAFF_NAME="老板" -e STAFF_PASSWORD worker node --import tsx scripts/create-staff.mts
+   unset STAFF_PASSWORD
+   ```
+
+6. HTTPS 反向代理。按 [Caddy 官方说明](https://caddyserver.com/docs/install)把 Caddy 装在**服务器本机**（不是容器里），`/etc/caddy/Caddyfile` 写成：
 
    ```
    book.example.com {
+       encode zstd gzip
        reverse_proxy 127.0.0.1:3000
    }
    ```
 
-6. 验证：`curl https://你的域名/api/health` 返回 `{"status":"ok"}`；用管理员登录 `/login`；响应头里有 `Content-Security-Policy`、`X-Frame-Options`。
+   然后 `sudo systemctl reload caddy`，证书自动申请和续期。应用的登录、订座限流靠 `X-Forwarded-For` 里的客户端 IP：Caddy 默认会写入真实地址并丢掉客户端伪造的，不要加 `trusted_proxies`。
+7. 验证：`curl https://book.example.com/api/health` 返回 `{"status":"ok"}`；浏览器打开 `/login` 用管理员登录，在后台建门店、桌台、菜单、税费和营业时段。
+8. 把备份复制到这台机器之外（见下面「备份」）。**这一步不做，等于没有备份。**
 
-**更新版本**：拉新代码 → `docker compose -f compose.prod.yaml --env-file .env.prod up -d --build`（`migrate` 会先跑，再换 app 和 worker）。
+容器日志每个服务最多保留 5 × 10 MB；容器崩溃或服务器重启后会自动起来（前提是 Docker 开机自启：`sudo systemctl enable docker`）。
+
+### 备份
+
+`backup` 服务每天 19:00 UTC（新加坡凌晨 3 点，`BACKUP_HOUR_UTC` 可改）把数据库备到 `/srv/panda-tably/backups/`，保留最近 14 份（`BACKUP_KEEP`，手动备的也算在内）；首次启动和停机错过时会立刻补一份。要换目录在 `.env.prod` 里设 `BACKUP_DIR=/绝对路径`。备份文件属于 root、只有 root 能读（里面有客人手机号和员工密码哈希）。超过 25 小时没有新备份，`dc ps` 里 `backup` 会变成 `unhealthy`，原因看 `dc logs backup`。
+
+```bash
+dc run --rm backup once        # 现在备一份
+sudo ls -lh backups            # 看有哪些
+```
+
+**异地副本**要自己配，例如 `sudo crontab -e` 里每小时同步一次（先给 root 配好到备份机的 SSH 密钥；不要加 `--delete`）：
+
+```cron
+15 * * * * rsync -a /srv/panda-tably/backups/ user@backup-host:panda-tably-backups/
+```
+
+### 升级
+
+```bash
+dc run --rm backup once
+git rev-parse --short HEAD     # 记下当前版本号，回滚要用
+git pull
+dc build                       # 网站照常运行
+dc run --rm migrate            # 失败就停在这里：迁移整体撤销，网站还在跑旧版本
+dc up -d --wait                # 换上新版本，中断几秒
+```
+
+不要直接用 `dc up -d --build` 升级：迁移一旦失败，旧的网站和 worker 已经被换下，网站会停着。
+
+### 回滚
+
+```bash
+git checkout <升级前记下的版本号>
+dc up -d --build --wait
+```
+
+迁移只往前走，回滚代码**不会**撤销数据库改动；旧代码通常能在新表结构上运行，但不保证。跑不起来、或者数据被改坏了，就按下面恢复升级前那份备份（备份之后的订座和账单会丢）。以后再升级先 `git switch main`。
+
+### 恢复
+
+恢复总是先进一个**新库**并逐表列出行数，确认后再改名换上；原来的库改名保留，不删。
+
+```bash
+dc stop app worker backup                      # 停止写入
+dc run --rm backup restore                     # 不带文件名：列出现有备份
+dc run --rm backup restore panda_tably_20260101T190000Z.dump panda_tably_new
+# 核对打印出来的行数，没问题再换上（panda_tably_before_restore 已存在的话换个名字）
+dc exec -T db psql -U panda -d postgres -c 'alter database panda_tably rename to panda_tably_before_restore' -c 'alter database panda_tably_new rename to panda_tably'
+dc up -d --wait                                # 备份比代码旧时，迁移会自动补上
+```
+
+**换了一台新服务器**：按「首次部署」做到第 3 步 → 把备份文件放进 `backups/` → `dc up -d --wait db` → 上面从 `dc run --rm backup restore` 开始的步骤 → 第 6、7 步。
+
+**恢复演练**（每季度一次，不影响正在运行的网站）：`dc run --rm backup restore <最新的文件> drill_check`，看行数，做完 `dc exec -T db dropdb -U panda drill_check`。最好再把备份拷到另一台机器上按「换了一台新服务器」完整做一遍，记下耗时。
+
+### 以前用旧项目名 `panda-tably` 部署过
+
+早先的 `compose.prod.yaml` 项目名是 `panda-tably`（已知没有人部署过）。换名后直接启动会得到一个**空库**，旧数据还在 `panda-tably_pgdata` 卷里。要么以后每条命令都加 `-p panda-tably` 继续用旧名；要么搬过去：先用旧版本备份，`docker compose -p panda-tably -f compose.prod.yaml --env-file .env.prod down`（**不要加 `-v`**），再按「换了一台新服务器」恢复。开发机上的 `panda-tably` 是本地开发库，别动。
+
+### 其他部署方式
 
 **Windows 服务器**：见 `deploy/windows/README.md`（NSSM 注册服务、更新脚本、Caddy、备份任务；脚本没有在 Windows 上实机验证过，该文档末尾有验收清单）。
 
@@ -239,7 +325,9 @@ pnpm worker
 
 ### 备份与恢复演练
 
-订座和账单都在 PostgreSQL 里，**数据库就是全部家当**（代码在版本库、密钥在环境变量文件，丢了能重来；数据丢了就没了）。`compose.prod.yaml` 只有一个数据卷 `pgdata`，坏盘、误删、勒索软件都会一起带走，所以必须有独立于它的备份。
+Docker 部署看上面的「备份」和「恢复」，本节其余内容针对不用 Docker 的部署（直接装 Node 和 PostgreSQL，含 Windows）和本机。
+
+订座和账单都在 PostgreSQL 里，**数据库就是全部家当**（代码在版本库、密钥在环境变量文件，丢了能重来；数据丢了就没了）。数据库所在的盘坏了、误删、勒索软件都会一起带走它，所以必须有独立于它的备份。
 
 **备什么**：只备数据库 `panda_tably`（所有业务表和迁移记录）。另外自己留一份环境变量文件（`.env.prod` / `.env.production`）的离线副本——里面有数据库密码和 WhatsApp 凭据，但**不要**放进备份目录或版本库。
 
@@ -257,24 +345,9 @@ pnpm worker
   0 3 * * * cd /srv/panda-tably && /usr/bin/env pnpm -s backup --dir /var/backups/panda-tably >> /var/log/panda-tably-backup.log 2>&1
   ```
 
-- **Linux + `compose.prod.yaml`（容器里的 pg_dump，不需要在宿主机装 pg 客户端）**：
+**怎么恢复**：先停应用和 worker（避免恢复期间有新写入），新建一个**空库**恢复进去，确认没问题后让 `DATABASE_URL` 指向它。
 
-  ```cron
-  0 3 * * * cd /srv/panda-tably && docker compose -f compose.prod.yaml --env-file .env.prod exec -T db pg_dump -U panda -Fc --no-owner --no-acl panda_tably > /var/backups/panda-tably/panda_tably_$(date -u +\%Y\%m\%dT\%H\%M\%SZ).dump && find /var/backups/panda-tably -name 'panda_tably_*.dump' -mtime +14 -delete
-  ```
-
-  （cron 里 `%` 要写成 `\%`；这种写法没有「写完才改名」的保护，且按天数而不是份数清理，磁盘满了会留下半截文件——所以备份目录最好偶尔看一眼。）
-
-**怎么恢复**：先停应用和 worker（避免恢复期间有新写入），再恢复到**空库**，确认没问题后切换：
-
-```bash
-# 容器里的库：新建空库 → 恢复 → 检查 → （确认无误后）改回正式库名或让 DATABASE_URL 指向它
-docker compose -f compose.prod.yaml --env-file .env.prod exec -T db createdb -U panda panda_tably_restored
-docker compose -f compose.prod.yaml --env-file .env.prod exec -T db pg_restore -U panda -d panda_tably_restored --no-owner --no-acl --exit-on-error < backups/panda_tably_20261221T030000Z.dump
-# 直接覆盖正式库（会丢掉备份之后的数据，慎用）：把上一行的库名换成 panda_tably，并加 --clean --if-exists
-```
-
-装了 PostgreSQL 客户端的机器（含 Windows）同理：`pg_restore --no-owner --no-acl --exit-on-error -h 127.0.0.1 -U panda -d <空库> <文件>`；Windows 版本见 `deploy/windows/README.md`「回滚」。恢复后再 `pnpm db:migrate`（备份比当前代码旧时补上新迁移），启动应用，打开 `/api/health` 和后台确认数据都在。
+在装了 PostgreSQL 客户端的机器上（含 Windows）：`pg_restore --no-owner --no-acl --exit-on-error -h 127.0.0.1 -U panda -d <空库> <文件>`；Windows 版本见 `deploy/windows/README.md`「回滚」。恢复后再 `pnpm db:migrate`（备份比当前代码旧时补上新迁移），启动应用，打开 `/api/health` 和后台确认数据都在。
 
 **恢复演练（备份没验证过就等于没有）**：
 
