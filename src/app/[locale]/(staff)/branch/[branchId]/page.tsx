@@ -12,7 +12,21 @@ import { getBookingRules, getStaffFloor } from "@/modules/reservation";
 import { dismissSetupAction } from "../../_setup/actions";
 import { loadChecklist } from "../../_setup/load";
 import { BranchFloor } from "./branch-floor";
-import { clearSessionAction, closeSessionAction, extendSessionAction, loadBillAction, moveSessionAction, openTableAction, payBillAction, resolveRequestAction, seatReservationAction } from "./actions";
+import {
+  cancelDishAction,
+  clearSessionAction,
+  closeSessionAction,
+  extendSessionAction,
+  loadBillAction,
+  loadOrdersAction,
+  loadStaffMenuAction,
+  moveSessionAction,
+  openTableAction,
+  payBillAction,
+  resolveRequestAction,
+  seatReservationAction,
+  submitStaffOrderAction,
+} from "./actions";
 
 export default function BranchPage({ params }: PageProps<"/[locale]/branch/[branchId]">) {
   return (
@@ -57,7 +71,9 @@ async function Branch({ params }: Pick<PageProps<"/[locale]/branch/[branchId]">,
         defaultDurationMinutes={rules.durationMinutes}
         setupHref={hasRole(staff, "branch_manager") ? `/branch/${id}/settings/tables` : undefined}
         canCloseUnpaid={hasRole(staff, "branch_manager")}
-        billActions={{ load: loadBillAction.bind(null, id), pay: payBillAction.bind(null, id) }}
+        billActions={{ load: loadBillAction.bind(null, id), pay: payBillAction.bind(null, id), close: closeSessionAction.bind(null, id) }}
+        orderActions={{ load: loadOrdersAction.bind(null, id), cancel: cancelDishAction.bind(null, id) }}
+        addActions={{ menu: loadStaffMenuAction.bind(null, id), submit: submitStaffOrderAction.bind(null, id) }}
         actions={{
           open: openTableAction.bind(null, id),
           seat: seatReservationAction.bind(null, id),

@@ -15,7 +15,7 @@ export {
 } from "./tax";
 export { BILL_STATUSES, PAYMENT_METHODS, type BillLine, type BillStatus, type PaymentMethod } from "./schema";
 export { DEFAULT_TAX_RULES, getTaxRules, listTaxRules, MissingTaxRulesError, replaceTaxRules, seedDefaultTaxRules } from "./tax-rules";
-export { closeWithoutPayment, generateBill, getBill, hasUnpaidOrders, markBillPaid, payInput, type Bill, type PayResult } from "./service";
+export { cancelDish, closeWithoutPayment, generateBill, getBill, hasUnpaidOrders, markBillPaid, payInput, type Bill, type PayResult } from "./service";
 export type { PaymentProvider } from "./payment";
 export { seedTaxRules } from "./seed";
 export { billError, toBillView } from "./api";

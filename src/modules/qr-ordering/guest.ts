@@ -85,13 +85,22 @@ export async function getGuestMenu(branchId: number): Promise<GuestCategory[]> {
 
 const toGuestCart = ({ version, lines, subtotalCents }: Cart): GuestCart => ({ version, lines, subtotalCents });
 
+// 份数和金额都按退菜之后的算（D34）；退掉的份数另给，客人页面显示「已取消」。原因和谁退的不给客人。
 const toGuestOrders = (orders: Awaited<ReturnType<typeof listOrders>>): GuestOrder[] =>
   orders.map((o) => ({
     seq: o.seq,
     createdAt: o.createdAt.getTime(),
-    status: o.status,
-    subtotalCents: o.subtotalCents,
-    lines: o.lines.map((l) => ({ name: l.name, options: l.options, quantity: l.quantity, lineTotalCents: l.lineTotalCents, note: l.note, served: l.servedAt !== null })),
+    status: o.lines.every((l) => l.remaining === 0) ? "cancelled" : o.status,
+    subtotalCents: o.remainingSubtotalCents,
+    lines: o.lines.map((l) => ({
+      name: l.name,
+      options: l.options,
+      quantity: l.remaining,
+      cancelled: l.cancelled,
+      lineTotalCents: l.unitPriceCents * l.remaining,
+      note: l.note,
+      served: l.servedAt !== null,
+    })),
   }));
 
 /** 轮询用：购物车 + 已点 + 每道菜的售罄情况，一次读齐。 */

@@ -26,25 +26,28 @@ export function DishSheet({
   open,
   onOpenChange,
   onAdd,
+  addLabel,
 }: {
   dish: GuestDish | null;
   soldOut: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAdd: AddDish;
+  /** 「加入」按钮上的字；不传是客人页的「加入购物车」。员工代点传自己的。 */
+  addLabel?: string;
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" showCloseButton={false} className="max-h-[92dvh] gap-0 overflow-hidden rounded-t-3xl p-0 sm:mx-auto sm:max-w-lg">
         <CloseSheetButton />
         {/* 内容用 key 重置：每次打开都是干净的选择。 */}
-        {dish && <DishForm key={dish.id} dish={dish} soldOut={soldOut} onAdd={onAdd} />}
+        {dish && <DishForm key={dish.id} dish={dish} soldOut={soldOut} onAdd={onAdd} addLabel={addLabel} />}
       </SheetContent>
     </Sheet>
   );
 }
 
-function DishForm({ dish, soldOut, onAdd }: { dish: GuestDish; soldOut: boolean; onAdd: AddDish }) {
+function DishForm({ dish, soldOut, onAdd, addLabel }: { dish: GuestDish; soldOut: boolean; onAdd: AddDish; addLabel?: string }) {
   const t = useTranslations("Guest");
   const td = useTranslations("DishTags");
   const locale = useLocale();
@@ -219,7 +222,7 @@ function DishForm({ dish, soldOut, onAdd }: { dish: GuestDish; soldOut: boolean;
             onClick={() => onAdd(dish, selection, quantity, note)}
             className="h-12 flex-1 justify-between rounded-xl px-4 text-base shadow-sm transition-all active:scale-[0.98]"
           >
-            <span>{soldOut ? t("soldOut") : t("addToCart")}</span>
+            <span>{soldOut ? t("soldOut") : (addLabel ?? t("addToCart"))}</span>
             <span className="tabular-nums">{money(unit * quantity)}</span>
           </Button>
         </div>

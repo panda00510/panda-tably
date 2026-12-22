@@ -4,6 +4,7 @@ import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import type { FloorRequest } from "@/modules/branch-tables";
 import { lockOpenSession } from "./cart";
 import type { GuestRequest, ServiceKind } from "./guest-types";
+import { stillOrdered } from "./lines";
 import { orderBatches, orderLines, serviceRequests } from "./schema";
 
 // 桌边请求（D31）：加水、需要帮忙、买单。发起和关台都先锁会话行，所以关台时不会漏下一条没清掉的请求；
@@ -74,7 +75,7 @@ export async function listFloorRequests(branchId: number): Promise<Map<number, F
             .select({ sessionId: orderBatches.sessionId, n: count() })
             .from(orderLines)
             .innerJoin(orderBatches, eq(orderBatches.id, orderLines.batchId))
-            .where(and(inArray(orderBatches.sessionId, billing), isNull(orderLines.servedAt)))
+            .where(and(inArray(orderBatches.sessionId, billing), isNull(orderLines.servedAt), stillOrdered))
             .groupBy(orderBatches.sessionId)
         ).map((r) => [r.sessionId, r.n]),
   );

@@ -4,7 +4,7 @@ import { requireBranchAccess } from "@/modules/auth";
 import { getBranch } from "@/modules/branches";
 import { listKitchenTickets } from "@/modules/qr-ordering";
 import { KitchenBoard, KitchenSkeleton } from "@/modules/qr-ordering/components";
-import { markServedAction, serveLineAction, undoLineAction, undoServedAction } from "./actions";
+import { acknowledgeCancelAction, markServedAction, serveLineAction, undoLineAction, undoServedAction } from "./actions";
 
 export default function KitchenPage({ params }: PageProps<"/[locale]/branch/[branchId]/kitchen">) {
   return (
@@ -35,6 +35,7 @@ async function Kitchen({ params }: Pick<PageProps<"/[locale]/branch/[branchId]/k
           undo: undoServedAction.bind(null, id),
           serveLine: serveLineAction.bind(null, id),
           undoLine: undoLineAction.bind(null, id),
+          acknowledge: acknowledgeCancelAction.bind(null, id),
         }}
       />
     </div>

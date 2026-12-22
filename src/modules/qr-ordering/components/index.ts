@@ -6,3 +6,5 @@ export type { GuestActions } from "./guest-store";
 export { KitchenBoard } from "./kitchen-board";
 export { KitchenSkeleton } from "./kitchen-skeleton";
 export type { KitchenActions } from "../kitchen-types";
+export { TableOrders, type TableOrdersActions } from "./table-orders";
+export { StaffOrderPicker, type StaffOrderActions } from "./staff-order";

@@ -845,7 +845,10 @@
     "panHint": "左右滑动看完整区域。",
     "done": "已处理",
     "doneLabel": "{code} 标为已处理",
-    "attentionRest": "另 {count} 项"
+    "attentionRest": "另 {count} 项",
+    "orders": "已点的菜",
+    "back": "返回",
+    "addDishes": "加菜"
   },
   "Booking": {
     "title": "在线订座",
@@ -1095,7 +1098,8 @@
     "status": {
       "submitted": "已送厨房",
       "served": "已上菜",
-      "partial": "已上 {done}/{total}"
+      "partial": "已上 {done}/{total}",
+      "cancelled": "已取消"
     },
     "notice": {
       "sold_out": "这道菜刚刚售罄了。",
@@ -1171,7 +1175,9 @@
       "title": "谢谢光临",
       "body": "这一桌已经结束用餐。还想点菜的话，请告诉服务员。",
       "paid": "已付"
-    }
+    },
+    "lineCancelled": "已取消",
+    "lineCancelledSome": "已取消 {count} 份"
   },
   "Reservations": {
     "title": "订座管理",
@@ -1379,7 +1385,8 @@
     "failed": "{code} 桌的单没更新成功。请检查网络后重试。",
     "errors": {
       "gone": "{code} 桌的这张单已不在列表里。",
-      "closed": "{code} 桌已关台，这张单不能再放回待出。"
+      "closed": "{code} 桌已关台，这张单不能再放回待出。",
+      "cancelled": "{code} 桌：这道菜刚被退掉了，不用做。"
     },
     "sound": {
       "on": "提示音：开",
@@ -1397,13 +1404,18 @@
       "awake": "屏幕保持常亮",
       "noWakeLock": "这台设备可能会自动息屏，请在系统里关掉自动锁屏。"
     },
-    "serveLineWith": "{quantity}× {name} {details}，标记已出"
+    "serveLineWith": "{quantity}× {name} {details}，标记已出",
+    "cancelled": "已取消 {quantity}× {name}",
+    "cancelledTag": "已取消",
+    "cancelledSome": "已取消 {count} 份",
+    "acknowledge": "知道了",
+    "acknowledgeLabel": "知道了：{name} 已取消"
   },
   "Billing": {
     "title": "账单 · {code}",
     "description": "这桌点过的全部菜品，含服务费和消费税。",
     "round": "第 {n} 次下单",
-    "empty": "这桌还没有点过菜。",
+    "empty": "这桌没有要收费的菜。",
     "subtotal": "小计",
     "total": "合计",
     "payWith": "付款方式",
@@ -1413,7 +1425,6 @@
       "other": "其他"
     },
     "markPaid": "标记已付 · {amount}",
-    "payEmpty": "关台（无需付款）",
     "back": "返回",
     "retry": "重试",
     "stale": "你查看账单期间，这桌又下了新单，合计已更新为 {amount}。请核对账单后再次标记已付。",
@@ -1426,11 +1437,17 @@
       "missingRules": "本店还没有设置税费规则，无法生成账单。经理可在设置里的「税费」页配置。",
       "notFound": "这桌的用餐记录已不存在，看板已更新。",
       "badState": "这桌已经清台，不能再结账了。",
-      "invalid": "请求有误，请重新打开账单再试。"
+      "invalid": "请求有误，请重新打开账单再试。",
+      "nothingDue": "应收 $0：请选「不用收款，关台」。"
     },
     "unservedTitle": "还有 {count} 张单没出",
     "unservedHint": "请和厨房确认。仍可以收款并关台。",
-    "payAnyway": "收款 {amount} 并关台"
+    "payAnyway": "收款 {amount} 并关台",
+    "closeFree": "不用收款，关台",
+    "nothingDue": "这桌应收 $0，不用收款。",
+    "closedFreeToast": "{code} 桌已关台，没有收款",
+    "notClosedToast": "{code} 桌没有关台，请重新打开账单。",
+    "changed": "这桌刚有变化，请再看一下账单。"
   },
   "TaxRules": {
     "title": "税费",
@@ -1764,6 +1781,74 @@
         "title": "桌台二维码",
         "body": "打印出来，每张桌贴一个。"
       }
+    }
+  },
+  "CancelReason": {
+    "changed_mind": "客人改主意",
+    "wrong_order": "点错了",
+    "sold_out": "售罄",
+    "dish_problem": "菜有问题",
+    "other": "其他"
+  },
+  "TableOrders": {
+    "title": "{code} 桌已点的菜",
+    "description": "结账前可以在这里退菜。",
+    "round": "第 {n} 次下单",
+    "byStaff": "员工代点",
+    "note": "备注：{note}",
+    "served": "已上菜",
+    "cooking": "厨房制作中",
+    "empty": "这桌还没下过单。",
+    "cancel": "退菜",
+    "cancelLabel": "退菜 {name}",
+    "howMany": "退几份",
+    "fewer": "少一份",
+    "more": "多一份",
+    "reason": "退菜原因",
+    "noteOptional": "备注（选填）",
+    "noteRequired": "备注（必填）",
+    "keep": "不退了",
+    "confirm": "确认退 {quantity} 份",
+    "cancelledCount": "已取消 {count} 份",
+    "cancelledToast": "已退 {quantity} 份",
+    "needsManager": "已经上菜，退菜请找经理。",
+    "loadFailed": "没能读出下单记录。",
+    "retry": "重试",
+    "errors": {
+      "network": "没提交上，检查网络后再点一次。",
+      "changed": "这道菜刚被别人改过，看清楚再操作。",
+      "closed": "这桌已结账或已关台，没有退菜。",
+      "needs_manager": "厨房刚把它出了，要经理才能退。",
+      "not_found": "这桌已经没有这道菜了。",
+      "invalid": "请选原因（选「其他」要写备注）。"
+    }
+  },
+  "StaffOrder": {
+    "title": "给 {code} 桌点菜",
+    "description": "直接送厨房，不动客人的购物车。",
+    "search": "搜索菜品",
+    "all": "全部",
+    "noMatch": "没有匹配的菜。",
+    "menuEmpty": "本店还没有在售菜品。",
+    "thisOrder": "这一单",
+    "count": "{count} 份",
+    "none": "点菜品加进来。",
+    "gone": "菜单上已经没有这道菜",
+    "noteFor": "给 {name} 加备注",
+    "addToOrder": "加到这一单",
+    "fixBlocked": "请删掉或换掉标红的菜。",
+    "back": "返回",
+    "review": "看已选（{count}）",
+    "keepPicking": "回菜单",
+    "sent": "{code} 桌：{count} 份已送厨房",
+    "loadFailed": "没能读出菜单。",
+    "retry": "重试",
+    "errors": {
+      "network": "没发出去，已选的菜还在，再点一次。",
+      "unavailable": "有菜现在点不了，这一单没有下。",
+      "closed": "这桌已结账或已关台。",
+      "not_found": "这桌的就餐记录不存在了。",
+      "invalid": "检查一下份数和备注后再试。"
     }
   }
 }

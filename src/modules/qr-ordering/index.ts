@@ -39,7 +39,11 @@ export {
 } from "./cart";
 export type { OptionSelection, OrderedOption } from "./schema";
 // 出单列表（M4.5）。
-export { listKitchenTickets, listUnservedBatches, markBatchServed, markLineServed, undoBatchServed, undoLineServed, type KitchenOpResult } from "./kitchen";
+export { acknowledgeCancellations, listKitchenTickets, listUnservedBatches, markBatchServed, markLineServed, undoBatchServed, undoLineServed, type KitchenOpResult } from "./kitchen";
+// 退菜（D34）。写记录必须和未付账单在同一事务里重算，所以对外的入口是 billing 的 cancelDish。
+export { cancelInput, cancelOrderLine, type CancelActor, type CancelLineResult } from "./cancel";
+export { CANCEL_NOTE_MAX, CANCEL_REASONS, type CancelDishResult, type CancelFailReason, type CancelInput, type CancelReason, type StaffOrder, type StaffOrderLine, type StaffOrdersView } from "./cancel-types";
+export { listStaffOrders } from "./staff-orders";
 export {
   LATE_AFTER_MINUTES,
   RECENT_SERVED_MINUTES,
@@ -84,3 +88,6 @@ export type {
 export { resolveRequest, setServiceRequest } from "./requests";
 // 经营统计（M5.2）：开台数与到店人数按门店 / 日。
 export { getSessionStatsByBranchDay, type DailySessions } from "./stats";
+// 员工代点（D35）。
+export { staffOrderInput, submitStaffOrder } from "./staff-order";
+export type { StaffOrderInput, StaffOrderItem, StaffOrderResult } from "./staff-order-types";

@@ -29,9 +29,11 @@ export type GuestCart = { version: number; lines: CartLineView[]; subtotalCents:
 export type GuestOrder = {
   seq: number;
   createdAt: number;
-  status: "submitted" | "served";
+  /** cancelled：这一批全退了。 */
+  status: "submitted" | "served" | "cancelled";
   subtotalCents: number;
-  lines: { name: LocalizedText; options: OrderedOption[]; quantity: number; lineTotalCents: number; note: string | null; /** 这道菜上了没有（D32）。 */ served: boolean }[];
+  /** quantity / lineTotalCents 是退菜之后剩下的；cancelled 是退掉的份数（D34）；served：这道菜上了没有（D32）。 */
+  lines: { name: LocalizedText; options: OrderedOption[]; quantity: number; cancelled: number; lineTotalCents: number; note: string | null; served: boolean }[];
 };
 
 /** 每道菜现在是否售罄、现价：[菜品 id, 1 = 售罄, 价格（分）]。菜品集合变了（上下架）客户端就重新取一遍菜单。 */

@@ -146,10 +146,16 @@ const ENTRIES: Record<string, Entry> = {
   [`${BRANCH}/actions#payBillAction`]:          { level: "branch", args: (f) => [f.a.id, f.a.sessionId, "cash", 0, true], foreign: [bSession(["cash", 0, true]), bSession(["cash", 0, false])] },
   [`${BRANCH}/actions#clearSessionAction`]:     { level: "branch", args: (f) => [f.a.id, f.a.sessionId], foreign: [bSession()] },
   [`${BRANCH}/actions#resolveRequestAction`]:   { level: "branch", args: (f) => [f.a.id, f.a.requestId], foreign: [bId((b) => b.requestId)] },
+  [`${BRANCH}/actions#loadOrdersAction`]:       { level: "branch", args: (f) => [f.a.id, f.a.sessionId], foreign: [bSession()] },
+  // 已出的菜普通员工退不了（要经理）：和「谁进得去」无关，在 orders-actions.test.ts 测。
+  [`${BRANCH}/actions#cancelDishAction`]:       { level: "branch", args: (f) => [f.a.id, f.a.sessionId, cancel(f, f.a)], foreign: [(f) => [f.a.id, f.b.sessionId, cancel(f, f.b)], (f) => [f.a.id, f.a.sessionId, cancel(f, f.b)]] },
+  [`${BRANCH}/actions#loadStaffMenuAction`]:    { level: "branch", args: (f) => [f.a.id] },
+  [`${BRANCH}/actions#submitStaffOrderAction`]: { level: "branch", args: (f) => [f.a.id, f.a.sessionId, staffOrder(f)], foreign: [bSession([{ items: [{ itemId: 1, options: {}, quantity: 1 }], idempotencyKey: "mx-foreign-order" }])] },
   [`${BRANCH}/kitchen/actions#markServedAction`]: { level: "branch", args: (f) => [f.a.id, f.a.batchId], foreign: [bId((b) => b.batchId)] },
   [`${BRANCH}/kitchen/actions#undoServedAction`]: { level: "branch", args: (f) => [f.a.id, f.a.batchId], foreign: [bId((b) => b.batchId)] },
   [`${BRANCH}/kitchen/actions#serveLineAction`]:  { level: "branch", args: (f) => [f.a.id, f.a.orderLineId], foreign: [bId((b) => b.orderLineId)] },
   [`${BRANCH}/kitchen/actions#undoLineAction`]:   { level: "branch", args: (f) => [f.a.id, f.a.orderLineId], foreign: [bId((b) => b.orderLineId)] },
+  [`${BRANCH}/kitchen/actions#acknowledgeCancelAction`]: { level: "branch", args: (f) => [f.a.id, f.a.orderLineId, 2_147_483_647], foreign: [bId((b) => b.orderLineId, [2_147_483_647])] },
   [`${BRANCH}/menu/actions#setSoldOutAction`]:    { level: "branch", args: (f) => [f.a.id, f.itemId, true] },
   [`${BRANCH}/menu/actions#setOnMenuAction`]:     { level: "branchManager", args: (f) => [f.a.id, f.itemId, false] },
 
@@ -205,6 +211,9 @@ const ENTRIES: Record<string, Entry> = {
   "modules/auth/staff-actions#setStaffActiveAction":     { level: "staffAdmin", args: (f) => [f.victimId, true], foreign: [(f) => [f.otherStaffId, false]] },
   "modules/auth/staff-actions#resetStaffPasswordAction": { level: "staffAdmin", args: (f) => [f.victimId, "matrix-new-password"], foreign: [(f) => [f.otherStaffId, "matrix-new-password"]] },
 };
+
+const cancel = (f: Fixtures, side: Side) => ({ lineId: side.orderLineId, quantity: 1, expectedRemaining: 1, reason: "changed_mind", note: "n", requestKey: `mx-cancel-${f.suffix}` });
+const staffOrder = (f: Fixtures) => ({ items: [{ itemId: f.itemId, options: {}, quantity: 1, note: "n" }], idempotencyKey: `mx-staff-${f.a.id}` });
 
 const newStaff = (f: Fixtures, branchId: number, tag: string) => ({ email: `mx-${tag}-${f.suffix}@matrix.test`, name: "New", password: "matrix-password", role: "branch_staff", branchId, locale: "en" });
 

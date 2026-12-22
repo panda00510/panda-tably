@@ -9,7 +9,7 @@ import { createArea, createTable } from "@/modules/branch-tables";
 import { createCategory, createItem, updateItem } from "@/modules/hq-menu";
 import { addCartLine, clearSession, closeSession, listLiveSessions, openTable, SessionClosedError, SessionNotFoundError, SessionStateError, submitCart } from "@/modules/qr-ordering";
 import { bills, taxRules } from "./schema";
-import { calculateBill, DEFAULT_TAX_RULES, generateBill, getBill, getTaxRules, hasUnpaidOrders, listTaxRules, markBillPaid, MissingTaxRulesError, replaceTaxRules, seedDefaultTaxRules } from "./index";
+import { calculateBill, closeWithoutPayment, DEFAULT_TAX_RULES, generateBill, getBill, getTaxRules, hasUnpaidOrders, listTaxRules, markBillPaid, MissingTaxRulesError, replaceTaxRules, seedDefaultTaxRules } from "./index";
 
 // 测试库在各测试文件间共享：只建、只删自己的数据。
 const suffix = Math.random().toString(36).slice(2, 8);
@@ -250,10 +250,13 @@ describe("markBillPaid", () => {
     expect(again).toMatchObject({ ok: true, changed: true });
   });
 
-  test("an empty table can be 'paid' for zero (closes and frees the table)", async () => {
+  // D36 起 $0 不再记成「已付」：应收为零时只能走不收款关台。
+  test("an empty table can't be 'paid' for zero: nothing is recorded, it closes without payment", async () => {
     const { branchId, area } = await newBranch();
     const { session } = await seat(branchId, area.id);
-    expect(await markBillPaid(branchId, session.id, { method: "other" })).toMatchObject({ ok: true, bill: { totalCents: 0, paymentMethod: "other" } });
+    expect(await markBillPaid(branchId, session.id, { method: "other" })).toMatchObject({ ok: false, reason: "nothing_due", bill: { status: "open", totalCents: 0 } });
+    expect(await statusOf(session.id)).toBe("open");
+    expect(await closeWithoutPayment(branchId, session.id)).toBe(true);
     expect(await statusOf(session.id)).toBe("closed");
   });
 

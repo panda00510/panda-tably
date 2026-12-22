@@ -20,6 +20,7 @@ const methodIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, card: Cr
  * 看板上「结账」面板的内容（放在 FloorSheet 的侧边面板里）：打开时现算一次账单（付款前每次都按最新下单重算），
  * 明细 → 小计 → 每项税费（带费率）→ 合计；选付款方式后「标记已付」，成功后会话关台（桌变待清台），面板关闭。
  * 点付款时带上界面看到的合计：期间桌上又下了单则服务端不付款，直接刷新账单并提示，员工看过新合计再确认。
+ * 应收 $0（没点菜或全退了，D36）：不列付款方式，只给「不用收款，关台」。
  */
 export function BillPanel({
   sessionId,
@@ -78,6 +79,29 @@ export function BillPanel({
     };
   }, []);
 
+  const closeFree = async () => {
+    setPaying(true);
+    const r = await actions.close(sessionId, false, unserved !== null).catch(() => null);
+    setPaying(false);
+    if (!r) return void toast.error(t("failed"));
+    onFloor(r.floor);
+    // 和付款一样：面板在途中被关掉（返回键、关闭按钮），没关成不能悄无声息，也不能关掉后来打开的面板。
+    if (!mounted.current) {
+      if (r.ok) toast.success(t("closedFreeToast", { code: tableCode }));
+      else toast.error(t("notClosedToast", { code: tableCode }));
+      return;
+    }
+    if (r.ok) {
+      toast.success(t("closedFreeToast", { code: tableCode }));
+      return onDismiss();
+    }
+    if (r.error === "unserved") return setUnserved(r.unserved ?? []);
+    // 期间桌上又下了单（unpaid）或状态变了：重新读账单。
+    toast.error(t("changed"));
+    setUnserved(null);
+    retry();
+  };
+
   const pay = async () => {
     if (!bill || !method) return;
     setPaying(true);
@@ -106,6 +130,7 @@ export function BillPanel({
 
   const rounds = bill ? [...new Set(bill.lines.map((l) => l.batchSeq))] : [];
   const paid = bill?.status === "paid";
+  const free = bill !== null && !paid && bill.totalCents === 0;
 
   return (
     <>
@@ -207,7 +232,9 @@ export function BillPanel({
               </div>
             </dl>
 
-            {paid ? (
+            {free ? (
+              <p className="rounded-lg bg-muted px-3 py-2 text-sm">{t("nothingDue")}</p>
+            ) : paid ? (
               <p className="rounded-lg bg-muted px-3 py-2 text-sm">
                 {t("paidInfo", { method: t(`methods.${bill.paymentMethod ?? "other"}`), time: bill.paidAt ? format.dateTime(new Date(bill.paidAt), "time") : "" })}
               </p>
@@ -242,10 +269,17 @@ export function BillPanel({
       </div>
 
       <SheetFooter>
-        {bill && !paid && (
-          <Button type="button" className="h-11" disabled={!method || paying} onClick={() => void pay()}>
-            {unserved !== null ? t("payAnyway", { amount: money(bill.totalCents) }) : bill.lines.length === 0 ? t("payEmpty") : t("markPaid", { amount: money(bill.totalCents) })}
+        {free ? (
+          <Button type="button" className="h-11" disabled={paying} onClick={() => void closeFree()}>
+            {t("closeFree")}
           </Button>
+        ) : (
+          bill &&
+          !paid && (
+            <Button type="button" className="h-11" disabled={!method || paying} onClick={() => void pay()}>
+              {unserved !== null ? t("payAnyway", { amount: money(bill.totalCents) }) : t("markPaid", { amount: money(bill.totalCents) })}
+            </Button>
+          )
         )}
         <Button type="button" variant="ghost" className="h-11" onClick={onDismiss}>
           {t("back")}

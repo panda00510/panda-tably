@@ -3,10 +3,10 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { getTable, type Executor } from "@/modules/branch-tables";
-import { closeSession, listOrders, lockSession, SessionStateError, type TableSession } from "@/modules/qr-ordering";
+import { cancelInput, cancelOrderLine, closeSession, listOrders, lockSession, SessionStateError, type CancelActor, type CancelLineResult, type TableSession } from "@/modules/qr-ordering";
 import { bills, PAYMENT_METHODS, type BillLine } from "./schema";
 import { calculateBill, type OrderType } from "./tax";
-import { getTaxRules } from "./tax-rules";
+import { getTaxRules, MissingTaxRulesError } from "./tax-rules";
 
 export type Bill = typeof bills.$inferSelect;
 
@@ -28,16 +28,19 @@ async function saveOpenBill(tx: Executor, s: TableSession, orderType: OrderType)
   const orders = await listOrders(s.id, tx);
   const rules = await getTaxRules(s.branchId, orderType, tx);
   const table = await getTable(s.branchId, s.tableId, tx);
+  // 退掉的份数不算钱（D34）；整行退光的不上账单。
   const lines: BillLine[] = orders.flatMap((b) =>
-    b.lines.map((l) => ({
-      batchSeq: b.seq,
-      name: l.name,
-      options: l.options,
-      unitPriceCents: l.unitPriceCents,
-      quantity: l.quantity,
-      lineTotalCents: l.lineTotalCents,
-      note: l.note,
-    })),
+    b.lines
+      .filter((l) => l.remaining > 0)
+      .map((l) => ({
+        batchSeq: b.seq,
+        name: l.name,
+        options: l.options,
+        unitPriceCents: l.unitPriceCents,
+        quantity: l.remaining,
+        lineTotalCents: l.unitPriceCents * l.remaining,
+        note: l.note,
+      })),
   );
   const totals = calculateBill(
     lines.reduce((n, l) => n + l.lineTotalCents, 0),
@@ -77,6 +80,24 @@ export async function generateBill(branchId: number, sessionId: number, orderTyp
   });
 }
 
+/**
+ * 退菜（D34）：写退菜记录，已经生成的未付账单在同一事务里重算。
+ * 只有没结账、没关台的桌能退；和结账抢同一把会话行锁：先退则结账的合计对不上（stale），先结账则这里返回 closed。
+ */
+export async function cancelDish(branchId: number, sessionId: number, input: z.input<typeof cancelInput>, actor: CancelActor, now = new Date()): Promise<CancelLineResult> {
+  return db.transaction(async (tx) => {
+    const r = await cancelOrderLine(tx, branchId, sessionId, input, actor, now);
+    if (!r.ok || r.replayed) return r;
+    const bill = await findBill(tx, branchId, sessionId);
+    // 税费规则被清空时退菜照样成立（账单下次打开会报缺规则）；缺规则是在任何写入之前抛的。
+    if (bill?.status === "open")
+      await saveOpenBill(tx, r.session, bill.orderType).catch((e) => {
+        if (!(e instanceof MissingTaxRulesError)) throw e;
+      });
+    return r;
+  });
+}
+
 /** 只读：某会话的账单，没有返回 null。限定本店。 */
 export async function getBill(branchId: number, sessionId: number): Promise<Bill | null> {
   return findBill(db, branchId, sessionId);
@@ -89,13 +110,15 @@ export const payInput = z.object({
   paidBy: z.int().positive().nullable().default(null),
 });
 
-export type PayResult = { ok: true; bill: Bill; changed: boolean } | { ok: false; reason: "stale"; bill: Bill };
+/** nothing_due：应收 $0（没点菜或全退了，D36），不产生已付账单，走不收款关台。 */
+export type PayResult = { ok: true; bill: Bill; changed: boolean } | { ok: false; reason: "stale" | "nothing_due"; bill: Bill };
 
 /**
  * 标记已付：重算账单 → 校验合计 → 冻结为已付 → 关台（会话 open → closed，释放占用），全在一个事务里。
  * - 先锁会话行：之后食客的提交会被拒（会话已关）或排在前面（我们就把它算进来），不会漏单。
  * - 多个员工同时点：恰好一个 changed = true，其余拿到同一张已付账单（changed = false，付款方式以先到者为准）。
  * - 合计对不上 expectedTotalCents → { ok: false, reason: "stale" }，账单已刷新、未付、会话仍开着。
+ * - 应收 $0 → { ok: false, reason: "nothing_due" }（D36）：不记付款方式、不进营业额。
  * - 已付的账单重复调用幂等；会话已清台且没有账单 → SessionStateError。
  * 关台之后「预订标为已完成」不在这里（billing 不认识预订）：app 层的结账 action 随后调 completeReservationForSession，它本身幂等。
  */
@@ -108,6 +131,7 @@ export async function markBillPaid(branchId: number, sessionId: number, input: z
     if (s.status === "cleared") throw new SessionStateError(s.id, s.status);
     const bill = await saveOpenBill(tx, s, existing?.orderType ?? "dine_in");
     if (expectedTotalCents !== undefined && expectedTotalCents !== bill.totalCents) return { ok: false, reason: "stale", bill };
+    if (bill.totalCents === 0) return { ok: false, reason: "nothing_due", bill };
     const [paid] = await tx
       .update(bills)
       .set({ status: "paid", paymentMethod: method, paidAt: now, paidBy })
@@ -119,12 +143,12 @@ export async function markBillPaid(branchId: number, sessionId: number, input: z
 }
 
 /**
- * 这个会话有没有「下过单却没付款」：有批次、且没有已付账单。看板的普通「关台」据此拦截（老板的钱不能悄悄丢）。
- * 没点过菜的桌（空桌走了）不算。
+ * 这个会话有没有「欠着钱」：剩下的菜金额大于 0、且没有已付账单。看板的普通「关台」据此拦截（老板的钱不能悄悄丢）。
+ * 没点过菜的桌、菜全退了的桌不欠钱（D36）。
  */
 export async function hasUnpaidOrders(branchId: number, sessionId: number, exec: Executor = db): Promise<boolean> {
   const orders = await listOrders(sessionId, exec);
-  return orders.some((b) => b.branchId === branchId) && (await findBill(exec, branchId, sessionId))?.status !== "paid";
+  return orders.some((b) => b.branchId === branchId && b.remainingSubtotalCents > 0) && (await findBill(exec, branchId, sessionId))?.status !== "paid";
 }
 
 /**

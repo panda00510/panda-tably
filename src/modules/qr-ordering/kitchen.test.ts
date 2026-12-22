@@ -294,7 +294,7 @@ describe("per-dish done (D32)", () => {
 });
 
 describe("optimistic helpers", () => {
-  const line = (id: number, servedAt: number | null = null) => ({ id, name: { en: "x" }, options: [], quantity: 1, note: null, servedAt });
+  const line = (id: number, servedAt: number | null = null) => ({ id, name: { en: "x" }, options: [], quantity: 1, cancelled: 0, unseen: null, note: null, servedAt });
   const ticket = (id: number, createdAt: number) => ({ id, seq: 1, tableId: 1, tableCode: `T${id}`, createdAt, servedAt: null, lines: [line(id * 10), line(id * 10 + 1)] });
   const state = { now: 1000, open: [ticket(1, 100), ticket(2, 200), ticket(3, 300)], served: [] };
 

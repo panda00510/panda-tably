@@ -6,6 +6,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { GuestQuote } from "../guest-types";
 import { useMoney } from "./use-money";
 
+const ZERO: GuestQuote = { subtotalCents: 0, charges: [], totalCents: 0 };
+
 /**
  * 问服务端「这个小计含税费多少」（和结账同一套规则，界面不自己算税）。
  * undefined = 还在问（网络不好就过 3 秒再问），null = 门店没配税费。小计变了、旧答案立刻作废，不会新旧数字混在一起。
@@ -31,6 +33,8 @@ export function useQuote(token: string, cents: number): GuestQuote | null | unde
       clearTimeout(timer);
     };
   }, [token, cents, attempt]);
+  // 全退光了（D34）：不用问，就是 0。
+  if (cents === 0) return ZERO;
   return result?.cents === cents ? result.quote : undefined;
 }
 

@@ -110,6 +110,18 @@ export function describeSelection(dish: Pick<GuestDish, "optionGroups">, selecti
   );
 }
 
+/** 网络失败时按 RETRY_DELAYS 再试（请求带幂等键，重试不会重复）。员工代点也用它。 */
+export async function retrying<T>(fn: () => Promise<T>, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= RETRY_DELAYS.length) throw e;
+      await sleep(RETRY_DELAYS[i]!);
+    }
+  }
+}
+
 export class GuestStore {
   private server: GuestState;
   private overlay = new Map<number, { qty: number; seq: number }>();
@@ -337,15 +349,8 @@ export class GuestStore {
     return result;
   }
 
-  private async retrying<T>(fn: () => Promise<T>): Promise<T> {
-    for (let i = 0; ; i++) {
-      try {
-        return await fn();
-      } catch (e) {
-        if (i >= RETRY_DELAYS.length) throw e;
-        await (this.deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(RETRY_DELAYS[i]!);
-      }
-    }
+  private retrying<T>(fn: () => Promise<T>): Promise<T> {
+    return retrying(fn, this.deps.sleep);
   }
 
   private fail(kind: NoticeKind, seconds?: number) {
