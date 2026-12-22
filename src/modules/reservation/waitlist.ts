@@ -1,5 +1,5 @@
 // 现场候位（D33）。个人数据：手机号只在「等待中」保留，营业日过去后姓名和备注也清掉（purge）。
-import { and, asc, eq, inArray, isNotNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, eq, isNotNull, lt, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { ANONYMISED_NAME } from "@/lib/anonymised";
 import { db } from "@/lib/db";

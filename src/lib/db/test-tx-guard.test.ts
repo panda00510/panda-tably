@@ -1,6 +1,6 @@
 // 检测器自己的测试：它要是哪天悄悄失效（换了 drizzle / pg 版本），别的测试不会发现。
 import { sql } from "drizzle-orm";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, test } from "vitest";
 import { db, pool } from "@/lib/db";
 
 afterAll(() => pool.end());
