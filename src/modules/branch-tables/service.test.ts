@@ -538,3 +538,11 @@ describe("floor plan positions", () => {
     await expect(set("pos_x = 3, pos_y = NULL")).rejects.toMatchObject({ code: "23514" });
   });
 });
+
+describe("sort order under concurrency", () => {
+  test("areas created at the same moment get different numbers", async () => {
+    const branchId = await makeBranch();
+    const areas = await Promise.all(Array.from({ length: 6 }, (_, i) => createArea(branchId, { name: { en: `Room ${i}` } })));
+    expect(areas.map((a) => a.sortOrder).sort()).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+});

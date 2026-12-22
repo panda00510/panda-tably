@@ -4,6 +4,7 @@ import { requiredLocalizedTextInput, localizedTextInput } from "@/i18n/localized
 import { dbId, isDbId } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
+import { lockSortOrder } from "@/lib/db/sort-lock";
 import { isForeignKeyViolation } from "@/lib/db/errors";
 import { deleteImages, imageExists, listImagesOlderThan, mediaHash, mediaUrl, saveImage, type CropFocus, type SavedImage } from "@/modules/media";
 import { optionGroupsInput } from "./options";
@@ -45,12 +46,15 @@ export async function listCategories(exec: Pick<typeof db, "select"> = db): Prom
 /** 新分类排在最后。 */
 export async function createCategory(input: z.input<typeof categoryInput>): Promise<MenuCategory> {
   const data = categoryInput.parse(input);
-  const [top] = await db.select({ last: max(menuCategories.sortOrder) }).from(menuCategories).where(brandCategories);
-  const [row] = await db
-    .insert(menuCategories)
-    .values({ ...data, brandId: CURRENT_BRAND_ID, sortOrder: (top?.last ?? -1) + 1 })
-    .returning();
-  return row!;
+  return db.transaction(async (tx) => {
+    await lockSortOrder(tx, "menu");
+    const [top] = await tx.select({ last: max(menuCategories.sortOrder) }).from(menuCategories).where(brandCategories);
+    const [row] = await tx
+      .insert(menuCategories)
+      .values({ ...data, brandId: CURRENT_BRAND_ID, sortOrder: (top?.last ?? -1) + 1 })
+      .returning();
+    return row!;
+  });
 }
 
 export async function updateCategory(id: number, input: z.input<typeof categoryInput>): Promise<MenuCategory | null> {
@@ -83,6 +87,7 @@ const idList = z.array(dbId).max(500);
 export async function reorderCategories(ids: number[]) {
   const ordered = idList.parse(ids);
   await db.transaction(async (tx) => {
+    await lockSortOrder(tx, "menu");
     for (const [i, id] of ordered.entries())
       await tx.update(menuCategories).set({ sortOrder: i }).where(and(brandCategories, eq(menuCategories.id, id)));
   });
@@ -164,15 +169,18 @@ export async function createItem(input: z.input<typeof itemInput>): Promise<Menu
   const data = itemInput.parse(input);
   await assertCategory(data.categoryId);
   await assertPhoto(data.imageUrl);
-  const [top] = await db
-    .select({ last: max(menuItems.sortOrder) })
-    .from(menuItems)
-    .where(and(brandItems, eq(menuItems.categoryId, data.categoryId)));
-  const [row] = await db
-    .insert(menuItems)
-    .values({ ...data, brandId: CURRENT_BRAND_ID, sortOrder: (top?.last ?? -1) + 1 })
-    .returning();
-  return row!;
+  return db.transaction(async (tx) => {
+    await lockSortOrder(tx, "menu");
+    const [top] = await tx
+      .select({ last: max(menuItems.sortOrder) })
+      .from(menuItems)
+      .where(and(brandItems, eq(menuItems.categoryId, data.categoryId)));
+    const [row] = await tx
+      .insert(menuItems)
+      .values({ ...data, brandId: CURRENT_BRAND_ID, sortOrder: (top?.last ?? -1) + 1 })
+      .returning();
+    return row!;
+  });
 }
 
 /** 整条更新。选项保留原 id 才能让已加进购物车的选择继续有效，所以界面要把 id 原样传回。 */
@@ -220,6 +228,7 @@ export async function listItems(opts: { includeArchived?: boolean } = {}): Promi
 export async function reorderItems(categoryId: number, ids: number[]) {
   const ordered = idList.parse(ids);
   await db.transaction(async (tx) => {
+    await lockSortOrder(tx, "menu");
     for (const [i, id] of ordered.entries())
       await tx
         .update(menuItems)

@@ -5,6 +5,7 @@ import { requiredLocalizedTextInput } from "@/i18n/localized-text-input";
 import { dbId, textInput } from "@/lib/input";
 import { db, type Db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
+import { lockSortOrder } from "@/lib/db/sort-lock";
 import { isDeadlock, isExclusionViolation, isForeignKeyViolation, isUniqueViolation } from "@/lib/db/errors";
 import { findFreeSpot, isFree, type Cell } from "./layout";
 import { BLOCK_SOURCES, diningAreas, diningTables, tableBlocks, type BlockSource, type TimeRange } from "./schema";
@@ -85,15 +86,18 @@ export async function listAreas(branchId: number): Promise<DiningArea[]> {
 /** 新区域排在最后。门店不存在时由外键报错。 */
 export async function createArea(branchId: number, input: z.input<typeof areaInput>): Promise<DiningArea> {
   const data = areaInput.parse(input);
-  const [top] = await db
-    .select({ last: max(diningAreas.sortOrder) })
-    .from(diningAreas)
-    .where(and(brandAreas, eq(diningAreas.branchId, branchId)));
-  const [row] = await db
-    .insert(diningAreas)
-    .values({ ...data, brandId: CURRENT_BRAND_ID, branchId, sortOrder: (top?.last ?? -1) + 1 })
-    .returning();
-  return row!;
+  return db.transaction(async (tx) => {
+    await lockSortOrder(tx, `areas:${branchId}`);
+    const [top] = await tx
+      .select({ last: max(diningAreas.sortOrder) })
+      .from(diningAreas)
+      .where(and(brandAreas, eq(diningAreas.branchId, branchId)));
+    const [row] = await tx
+      .insert(diningAreas)
+      .values({ ...data, brandId: CURRENT_BRAND_ID, branchId, sortOrder: (top?.last ?? -1) + 1 })
+      .returning();
+    return row!;
+  });
 }
 
 export async function updateArea(branchId: number, id: number, input: z.input<typeof areaInput>): Promise<DiningArea | null> {
