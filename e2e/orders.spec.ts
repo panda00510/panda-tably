@@ -1,0 +1,114 @@
+import { expect, test } from "@playwright/test";
+import { qrTokenOf, query } from "./db";
+import { authFile } from "./env";
+import { guestPhone, tableCard } from "./helpers";
+import { localeTag, msg } from "./i18n";
+
+// M8.2（D34–D36）：员工在平板上代客点菜 → 客人和厨房看到 → 退没出的菜（厨房点「知道了」）→ 经理退已出的菜
+// → 全退光后不用收款直接关台。
+const branchId = () => Number(process.env.E2E_BRANCH_ID);
+const t = (key: string, vars?: Record<string, string | number>) => msg("en", key, vars);
+const KWAY = "Yangzhou Fried Rice";
+const RICE = "Hainanese Chicken Rice";
+
+test.use({ storageState: authFile("manager-en"), locale: localeTag.en, viewport: { width: 1024, height: 768 } });
+
+test("代点、退菜、全退后不收款关台", async ({ page: floor, context, browser }) => {
+  await floor.goto(`/branch/${branchId()}`);
+  const free = floor.getByRole("article", { name: new RegExp(`, ${t("TableStatus.free")}$`) }).first();
+  const code = (await free.getAttribute("aria-label"))!.split(",")[0]!;
+  await free.getByRole("button", { name: t("FloorBoard.open"), exact: true }).click();
+  await floor.getByRole("dialog").getByRole("button", { name: t("FloorBoard.openAction"), exact: true }).click();
+  await expect(tableCard(floor, code, "dining")).toBeVisible();
+
+  const phone = await guestPhone(browser);
+  const kitchen = await context.newPage();
+  try {
+    const guest = phone.page;
+    await guest.goto(`/t/${await qrTokenOf(branchId(), code)}`);
+
+    // ---------- 代点 ----------
+    await floor.getByRole("button", { name: t("FloorBoard.details", { code }), exact: true }).click();
+    const panel = floor.getByRole("dialog").first();
+    await panel.getByRole("button", { name: t("FloorBoard.addDishes"), exact: true }).click();
+    const kway = panel.getByRole("button", { name: new RegExp(`^${KWAY} `) });
+    await kway.click();
+    await kway.click();
+    await panel.getByRole("button", { name: new RegExp(`^${RICE} `) }).click();
+    const sheet = floor.getByRole("dialog", { name: RICE });
+    await sheet.getByText("Roasted", { exact: true }).click();
+    await sheet.getByLabel(t("Guest.noteLabel")).fill("no cucumber");
+    await sheet.getByRole("button", { name: t("StaffOrder.addToOrder") }).click();
+    await expect(sheet).toBeHidden();
+    await panel.getByRole("button", { name: t("Guest.send") }).click();
+    await expect(panel.getByText(t("TableOrders.byStaff"), { exact: true })).toBeVisible(); // 发完停在「已点的菜」
+    const [row] = await query<{ by_staff: boolean; cart: number }>(
+      `select b.placed_by is not null as by_staff, (select count(*)::int from cart_lines c where c.session_id = b.session_id) as cart
+       from order_batches b join table_sessions s on s.id = b.session_id join dining_tables d on d.id = s.table_id
+       where d.code = $1 and s.branch_id = $2 and s.status = 'open'`,
+      [code, branchId()],
+    );
+    expect(row).toEqual({ by_staff: true, cart: 0 });
+
+    await guest.getByRole("button", { name: t("Guest.viewOrdered") }).click();
+    const ordered = guest.getByRole("dialog");
+    await expect(ordered.getByText(KWAY)).toBeVisible();
+
+    // ---------- 退一份没出的：厨房和客人都看到 ----------
+    await kitchen.goto(`/branch/${branchId()}/kitchen`);
+    const ticket = kitchen.getByRole("article").filter({ has: kitchen.getByRole("heading", { name: code, exact: true }) });
+    await expect(ticket).toContainText(KWAY);
+
+    await panel.getByRole("button", { name: t("TableOrders.cancelLabel", { name: KWAY }), exact: true }).click();
+    const form = panel.getByRole("form", { name: t("TableOrders.cancelLabel", { name: KWAY }) });
+    const confirm = form.getByRole("button", { name: t("TableOrders.confirm", { quantity: 1 }), exact: true });
+    await expect(confirm).toBeDisabled(); // 没选原因
+    await form.getByText(t("CancelReason.sold_out"), { exact: true }).click();
+    await confirm.click();
+    await expect(panel.getByText(`1 cancelled · ${t("CancelReason.sold_out")}`)).toBeVisible();
+
+    const notice = ticket.getByRole("alert");
+    await expect(notice).toContainText(t("Kitchen.cancelled", { quantity: 1, name: KWAY }));
+    await expect(ordered.getByText("1 cancelled", { exact: true })).toBeVisible();
+    await notice.getByRole("button", { name: t("Kitchen.acknowledgeLabel", { name: KWAY }), exact: true }).click();
+    await expect(ticket.getByRole("alert")).toHaveCount(0);
+
+    // ---------- 经理退一道已经出了的 ----------
+    await ticket.getByRole("button", { name: new RegExp(`^1× ${RICE}.*mark served$`) }).click();
+    await expect(panel.getByText(t("TableOrders.served"), { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: t("TableOrders.cancelLabel", { name: RICE }), exact: true }).click();
+    const served = panel.getByRole("form", { name: t("TableOrders.cancelLabel", { name: RICE }) });
+    await served.getByText(t("CancelReason.dish_problem"), { exact: true }).click();
+    await served.getByRole("button", { name: t("TableOrders.confirm", { quantity: 1 }), exact: true }).click();
+    await expect(ordered.getByText(t("Guest.lineCancelled"), { exact: true })).toBeVisible();
+
+    // ---------- 全退光：厨房马上被关台也能看到最后这条 ----------
+    await panel.getByRole("button", { name: t("TableOrders.cancelLabel", { name: KWAY }), exact: true }).click();
+    const last = panel.getByRole("form", { name: t("TableOrders.cancelLabel", { name: KWAY }) });
+    await last.getByText(t("CancelReason.changed_mind"), { exact: true }).click();
+    await last.getByRole("button", { name: t("TableOrders.confirm", { quantity: 1 }), exact: true }).click();
+    await expect(ordered.getByText(t("Guest.status.cancelled"), { exact: true }).first()).toBeVisible();
+    await expect(ordered.getByTestId("guest-total")).toHaveText("$0.00");
+
+    await panel.getByRole("button", { name: t("FloorBoard.back"), exact: true }).click();
+    await panel.getByRole("button", { name: t("FloorBoard.bill"), exact: true }).click();
+    await expect(panel.getByText(t("Billing.nothingDue"), { exact: true })).toBeVisible();
+    await expect(panel.getByRole("radio")).toHaveCount(0);
+    await panel.getByRole("button", { name: t("Billing.closeFree"), exact: true }).click();
+    await expect(tableCard(floor, code, "cleaning")).toBeVisible();
+    const [paid] = await query<{ n: number }>(
+      `select count(*)::int as n from bills b join table_sessions s on s.id = b.session_id join dining_tables d on d.id = s.table_id
+       where d.code = $1 and s.branch_id = $2 and s.status = 'closed' and b.status = 'paid'`,
+      [code, branchId()],
+    );
+    expect(paid!.n).toBe(0);
+
+    await ticket.getByRole("button", { name: t("Kitchen.acknowledgeLabel", { name: KWAY }), exact: true }).click();
+    await expect(ticket).toHaveCount(0);
+    await tableCard(floor, code, "cleaning").getByRole("button", { name: t("FloorBoard.clear"), exact: true }).click();
+    await expect(tableCard(floor, code, "free")).toBeVisible();
+  } finally {
+    await phone.context.close();
+    await kitchen.close();
+  }
+});
