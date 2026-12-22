@@ -49,8 +49,9 @@ export function unlockAudio(): boolean {
       if (!Ctor) return false;
       ctx = new Ctor();
     }
-    if (ctx.state === "suspended") void ctx.resume();
-    return ctx.state === "running" || ctx.state === "suspended"; // resume 是异步的，调用成功即视为已解锁
+    // 不只看 "suspended"：iOS Safari 切后台、锁屏、来电话之后是 "interrupted"。
+    if (ctx.state !== "running") void ctx.resume().catch(() => undefined);
+    return ctx.state !== "closed"; // resume 是异步的，调用成功即视为已解锁
   } catch {
     return false;
   }
@@ -87,18 +88,23 @@ export function useChime() {
   useEffect(() => {
     onRef.current = on;
   }, [on]);
-  // 浏览器要求先有用户操作才允许出声：第一次点击 / 按键时解锁（或页面上点开关）。
+  // 浏览器要求先有用户操作才允许出声：点击 / 按键时解锁（或页面上点开关）。
+  // 不能只听第一次：iOS 会把已经解锁的声音停掉，之后的点击和切回页面都要能接回来。
   // 监听 click 而不是 pointerdown：解锁后「点一下页面启用」那行提示会消失、下面的内容整体上移，
   // 如果在按下的瞬间就移走，第一下点「已出」会落空（按下和抬起不在同一个按钮上，点击丢失）。
   useEffect(() => {
     const unlock = () => {
       if (unlockAudio()) setReady(true);
     };
-    window.addEventListener("click", unlock, { once: true });
-    window.addEventListener("keydown", unlock, { once: true });
+    // 切回页面时先试着接回来（平板放在厨房里可能很久没人碰）；还没点过（ctx 为空）就不动。
+    const back = () => !document.hidden && ctx && unlockAudio();
+    window.addEventListener("click", unlock);
+    window.addEventListener("keydown", unlock);
+    document.addEventListener("visibilitychange", back);
     return () => {
       window.removeEventListener("click", unlock);
       window.removeEventListener("keydown", unlock);
+      document.removeEventListener("visibilitychange", back);
     };
   }, []);
 
