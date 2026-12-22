@@ -329,7 +329,11 @@ test("@tablet 登录 → 开台 → 出单（全屏、提示音）→ 收款 →
   expect(frame.height - hit.height).toBeLessThanOrEqual(2);
   expect(frame.width - hit.width).toBeLessThanOrEqual(2);
 
-  await timeline.locator("[data-gap]").first().tap();
+  // 换到一周后再点空档：今天可能有提前结束的预订，它的灰块会盖住同一时段的空档（跟跑用例的钟点和顺序有关）。
+  await dateInput.fill(new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10));
+  const gap = timeline.locator("[data-gap]").first();
+  await expect.poll(async () => Number(await gap.getAttribute("data-gap"))).toBeGreaterThan(Date.now() + 5 * 86_400_000);
+  await gap.tap();
   const form = page.getByRole("dialog");
   await form.getByRole("group", { name: t("Booking.date"), exact: true }).getByRole("button").nth(7).tap();
   await form.getByRole("group", { name: t("Reservations.slotsLabel"), exact: true }).getByRole("button").first().tap();
