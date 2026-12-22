@@ -327,7 +327,7 @@ modules/<name>/
 - 登出删除会话。停用账号立刻删掉该员工的所有会话。
 - 登录失败不区分「没这个邮箱」「密码错」「账号已停用」。邮箱不存在时也跑一次完整哈希，响应时间一致，防止探测账号。
 - 限流：15 分钟内同一邮箱失败 5 次，或同一 IP 失败 20 次，暂停登录。登录成功会清空该邮箱的失败记录。
-  - 已知限制：IP 取自 `x-forwarded-for` 第一段，部署在可信反向代理之后才可靠。
+  - 已知限制：IP 取自 `x-forwarded-for` 最后一段（M8.5 起，见 §53），部署在可信反向代理之后才可靠。
 - 登录后界面切到该员工自己的语种（`staff_users.locale`）。
 - 登录后跳回 `?next=` 指定的地址，但只限站内路径，且该员工必须有权限，否则去自己的工作台。这样可以防开放重定向。
 
@@ -803,7 +803,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 | `src/app/[locale]/book/layout.tsx`、`page.tsx` | 食客外壳（品牌 + 语言切换，没有任何员工入口）与门店列表；动态数据放 `<Suspense>`，先出骨架 |
 | `src/app/[locale]/book/[slug]/page.tsx` | 取门店、订座规则、门店本地「今天」，渲染 `BookingFlow`；`await connection()` 保证不被预渲染成构建时快照 |
 | `GET /api/book/<slug>/slots?date=YYYY-MM-DD&party=N` | 返回 `{ slots: ISO[], nextDates: "YYYY-MM-DD"[] }`。只读、`no-store`、按 IP 每分钟 120 次（进程内存，尽力而为）；当天没有时段时才附带后面 14 天里最多 3 个有空位的日期（`getNextAvailableDates`）。不返回桌号 |
-| `submitBookingAction`（`book/[slug]/actions.ts`，server action） | 把表单交给 `createReservation`，客户端 IP（`src/lib/client-ip.ts`，取 `x-forwarded-for` 首项，取不到就不按 IP 限流）作为 `clientKey`。入参当不可信数据；返回值是可序列化的 `BookingResult`（时刻为 ISO 字符串），不返回预订 id |
+| `submitBookingAction`（`book/[slug]/actions.ts`，server action） | 把表单交给 `createReservation`，客户端 IP（`src/lib/client-ip.ts`，取 `x-forwarded-for` 最后一段，取不到就不按 IP 限流）作为 `clientKey`。入参当不可信数据；返回值是可序列化的 `BookingResult`（时刻为 ISO 字符串），不返回预订 id |
 | `src/modules/reservation/components/` | `BookingFlow`（客户端）、`BookingSuccess`、`booking-dates.ts`（日期条、午晚市分组、幂等键）、`booking-types.ts`；客户端组件只用相对路径导入模块内部文件，不经 `@/modules/reservation`（避免把 db 打进前端包） |
 | `reservation` 新增导出 | `getNextAvailableDates(branchId, fromDate, partySize, {limit, scanDays, now})`（`next-dates.ts`）；`src/lib/time.ts` 新增 `addDays` |
 
@@ -1392,7 +1392,7 @@ M5.3 是一轮全站打磨，没有改版。这一节记下以后新增页面要
 - 调 `nssm` 不直接用 `& nssm …`：PowerShell 5.1 和 7 往原生程序传带引号的参数行为不一样，脚本自己按 CRT 规则拼命令行再用 `Process` 启动，两个版本结果一致（也避开 nssm 重定向时输出 UTF-16 的问题）。
 - `update.ps1` 的顺序：**停服务 → 安装依赖 → 备份 → 迁移 → 构建 → 拷 `public\`、`.next\static\` → 删 `.next\standalone\.env*` → 起服务 → 健康检查**。备份排在安装依赖之后（备份脚本要用 `node_modules`）、迁移之前，且此时服务已停，备份是一致的；先停服务是因为 Windows 会锁住运行中的 node 打开的文件，构建会覆盖 `.next`。构建用占位 `DATABASE_URL`（和 Dockerfile 一样，构建期不连库），迁移和备份才读真实连接串（`node --env-file=… node_modules\drizzle-kit\bin.cjs migrate`，不是 `pnpm db:migrate`，因为后者的环境变量来自 `.env` 而不是生产环境变量文件）。健康检查要求 `/api/health` 200，并再取一个构建出来的 `_next/static/chunks/*.js` 要 200（证明静态文件真的拷对了）；删完 `.env*` 后再数一遍，仍有就中止。Windows 上 pnpm + standalone 的符号链接需要开发人员模式或管理员权限（`EPERM … symlink`），脚本在构建失败时提示。
 - 回滚没有自动化：代码回退 = 切回旧提交重跑 `update.ps1`；迁移单向，迁移已改库且不兼容时靠 `update.ps1` 更新前的备份 `pg_restore --clean --if-exists`。
-- Caddy：`Caddyfile.example`。Caddy 不配 `trusted_proxies` 时会丢掉客户端自带的 `X-Forwarded-For` 再写成真实连接地址，与 `src/lib/client-ip.ts`「信任第一段」的前提吻合。IIS + ARR 只写了参考说明（ARR 默认是追加而不是覆盖，必须用 URL Rewrite 覆盖该头）。
+- Caddy：`Caddyfile.example`。Caddy 不配 `trusted_proxies` 时会丢掉客户端自带的 `X-Forwarded-For` 再写成真实连接地址，这时头里只有一段，`src/lib/client-ip.ts` 取最后一段就是它。IIS + ARR 只写了参考说明（ARR 默认是追加而不是覆盖，必须用 URL Rewrite 覆盖该头）。
 
 **备份与恢复演练**（`scripts/backup.mts`、`scripts/restore-check.mts`；纯函数在 `src/lib/backup.ts`）
 - `pg_dump -Fc --no-owner --no-acl`，参数数组（不拼 shell 字符串）；连接信息经 `PG*` 环境变量传，不进 argv（进程列表里看得见）也不打印。`PG_BIN_DIR`、`BACKUP_DIR`、`BACKUP_KEEP`（默认 14）在 `src/lib/env.ts` 里，脚本只经 `getEnv()` 读。
@@ -1656,6 +1656,20 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 - **健康检查**：worker 每处理完一批写一次心跳文件，超过 11 分钟没写就标成 unhealthy；backup 超过 25 小时没有新备份也会。日志每个服务最多 5 × 10 MB。
 - **环境变量有误**：网站进程打印变量名后直接退出，不会带病监听。
 - **GitHub 的 `docker` 任务**：每次推送都构建镜像、起整套、检查健康、首页、登录页和 worker，再做一次备份和恢复。
+
+## 53. 权限矩阵与防御约定（M8.5 已落地）
+
+全部页面、接口、server action × 7 种调用者（未登录、停用账号、各角色、别家门店……）逐个测过，**没有发现越权**。查到并修掉的主要问题：总部看板 / 导出的超长日期范围会把进程内存撑爆（一个链接就能让整站停摆）；登录失败上限能靠并发绕过；查询失败时日志里带着桌码、手机号等参数；伪造 `X-Forwarded-For` 第一段可绕过按 IP 的限流；乱写的 id、文字、日期会变成 500。
+
+以后写代码要守的约定：
+
+1. **新页面、接口、action 必须登记**进 `src/app/access-matrix.test.ts` 的 `ENTRIES`（级别、合法参数、收对象 id 的写 `foreign`）。测试从文件系统找入口，没登记就失败。
+2. **外部输入**：id 用 `dbId`，文字用 `textInput()`，日期用 `dateInput`（`src/lib/input.ts`）；门店 id 由 `requireBranchAccess` 校验。先查范围大小，再展开成列表。
+3. **日志**：数据库错误在 `src/lib/db/scrub.ts` 统一抹掉参数和取值，保留 SQL、错误码、约束名和调用栈。不要把个人数据拼进自定义的错误信息。
+4. **客户端 IP** 取 `X-Forwarded-For` 的最后一段（离应用最近的代理写的），前提是前面只有一层可信代理；套两层时要让内层把真实 IP 覆盖进这个头。没有代理、直接暴露时按 IP 的限流可以绕过，按桌码、手机号、邮箱的限流仍有效。
+5. **排序号**的写入先拿 `lockSortOrder`（`src/lib/db/sort-lock.ts`），否则并发新建会撞号、同时拖拽会死锁。
+
+已知取舍：知道员工邮箱的人连错 5 次能把该账号锁 15 分钟；限流计数在单个进程的内存里，重启清零。
 
 ## 老板拍板记录（2026-12-16：「都按照你的建议来」）
 
