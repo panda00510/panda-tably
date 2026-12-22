@@ -1419,6 +1419,7 @@
     "stale": "More items were ordered while you were looking. The total is now {amount}. Check the bill, then mark it paid again.",
     "paidInfo": "Paid by {method} at {time}.",
     "paidToast": "{code} paid ({amount}). The table is ready to clear.",
+    "notPaidToast": "{code} was not marked paid. Open its bill and check.",
     "failed": "Couldn't reach the server. Check your connection and try again.",
     "errors": {
       "failed": "Couldn't load the bill. Check your connection and try again.",

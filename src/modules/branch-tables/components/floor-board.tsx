@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
+import { useBackClose } from "@/components/use-back-close";
 import { Link } from "@/i18n/navigation";
 import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
@@ -75,6 +76,8 @@ export function FloorBoard({
   const [floor, setFloor] = useState(initial);
   const [filter, setFilter] = useState<Filter>("all");
   const [sheet, setSheet] = useState<SheetState | null>(null);
+  // 平板的返回手势关面板，不离开桌态页。和右上角的关闭一样，不拦。
+  useBackClose(sheet !== null && floor.tables.some((x) => x.id === sheet.tableId), () => setSheet(null));
   const [busy, setBusy] = useState<number[]>([]);
   const [offline, setOffline] = useState(false);
   const [showRest, setShowRest] = useState(false);

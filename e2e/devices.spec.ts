@@ -150,6 +150,89 @@ test("@phone 扫码 → 选规格写备注 → 购物车 → 下单 → 看进�
   }
 });
 
+test("@phone 返回键关掉弹层，不留没反应的返回", async ({ page, browser, secureOrigin }) => {
+  const staff = await staffPage(browser, secureOrigin);
+  const code = await freeTableCode(staff.page);
+  await openTable(staff.page, branchId(), code);
+  const sheet = page.getByRole("dialog");
+  const menu = `/t/${await qrTokenOf(branchId(), code)}`;
+  const onMenu = () => expect(page).toHaveURL(new RegExp(`${menu}$`));
+  /** 弹层用别的办法关掉后，等它那条历史记录退完（history.back 是异步的）。 */
+  const settled = () => expect.poll(() => page.evaluate(() => window.history.state?.ptLayer ?? false)).toBe(false);
+  const openers = {
+    dish: () => button(page, t("Guest.details", { name: "Barley Water" })).tap(),
+    filter: () => button(page, t("Guest.filters.open")).tap(),
+    service: () => button(page, t("Guest.service.open")).tap(),
+    cart: () => page.getByRole("button", { name: t("Guest.viewCart") }).tap(),
+  };
+  const open = async (which: keyof typeof openers) => {
+    await openers[which]();
+    await expect(sheet).toBeVisible();
+  };
+  try {
+    await page.goto(menu);
+    await button(page, t("Guest.add", { name: "Barley Water" })).tap();
+    for (const which of ["dish", "filter", "service", "cart"] as const) {
+      await open(which);
+      await page.goBack();
+      await expect(sheet).toBeHidden();
+      await onMenu();
+    }
+
+    // 页面滚到一半时开关弹层：退掉历史记录不能让页面跳位置
+    await page.evaluate(() => window.scrollTo({ top: 250, behavior: "instant" }));
+    const before = await page.evaluate(() => window.scrollY);
+    expect(before).toBeGreaterThan(0);
+    await open("cart");
+    await button(sheet, t("Guest.close")).tap();
+    await settled();
+    await open("cart");
+    await page.goBack();
+    await expect(sheet).toBeHidden();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+
+    // 按钮、Escape、「加入购物车」关掉的也要退掉记录；关了马上再开，返回键照样关得掉。
+    await open("filter");
+    await button(sheet, t("Guest.close")).tap();
+    await expect(sheet).toBeHidden();
+    await open("service");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await open("dish");
+    await sheet.getByRole("button", { name: t("Guest.addToCart") }).tap();
+    await expect(sheet).toBeHidden();
+    await open("cart");
+    await page.goBack();
+    await expect(sheet).toBeHidden();
+    // 返回之后再前进：不重新打开，也不留记录
+    await page.goForward();
+    await settled();
+    await expect(sheet).toBeHidden();
+    await onMenu();
+
+    // 弹层开着时刷新：残留的那条自己退掉，再按一次返回就离开点单页（页面之前是空白页）
+    await open("cart");
+    await page.reload();
+    await expect(page.getByRole("button", { name: t("Guest.viewCart") })).toBeVisible();
+    await expect(sheet).toBeHidden();
+    await settled();
+    await page.goBack();
+    await expect(page).toHaveURL("about:blank");
+
+    // 弹层开着时这一餐结束了
+    await page.goto(menu);
+    await open("service");
+    await resetTable(staff.page, branchId(), code);
+    await expect(page.getByRole("heading", { name: t("Guest.ended.title") })).toBeVisible();
+    await settled();
+    await page.goBack();
+    await expect(page).toHaveURL("about:blank");
+  } finally {
+    await resetTable(staff.page, branchId(), code);
+    await staff.context.close();
+  }
+});
+
 test("@tablet 登录 → 开台 → 出单（全屏、提示音）→ 收款 → 时间轴 → 代客订座", async ({ page, browser, secureOrigin }) => {
   // 有些 iOS 浏览器没有 Fullscreen API：拿掉它，验证页面内全屏兜底。顺便记下 AudioContext 和 resume 次数。
   // 不断言「真的出声」：CI 机器没有声卡。
@@ -216,6 +299,11 @@ test("@tablet 登录 → 开台 → 出单（全屏、提示音）→ 收款 →
     await page.goto(`/branch/${branchId()}`);
     await tableCard(page, code, "dining").getByRole("button", { name: t("FloorBoard.bill"), exact: true }).tap();
     const bill = page.getByRole("dialog");
+    // 返回手势关账单面板，人还在桌态页
+    await page.goBack();
+    await expect(bill).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`/branch/${branchId()}$`));
+    await tableCard(page, code, "dining").getByRole("button", { name: t("FloorBoard.bill"), exact: true }).tap();
     await bill.getByRole("radio", { name: t("Billing.methods.cash") }).tap();
     await shot(page, "bill");
     await bill.getByRole("button", { name: new RegExp(`^${t("Billing.markPaid", { amount: "" }).trim()}`) }).tap();
