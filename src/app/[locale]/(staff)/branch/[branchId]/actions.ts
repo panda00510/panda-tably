@@ -83,7 +83,7 @@ export async function closeSessionAction(branchId: number, sessionId: number, fo
         if (unserved.length > 0) return;
       }
       // 关台时在会话行锁下再查一次：上面查完之后客人可能刚下了单。
-      if (!(await closeWithoutPayment(branchId, sessionId, { force: forced }))) {
+      if (!(await closeWithoutPayment(branchId, sessionId, { force: forced, closedBy: staff.id }))) {
         unpaid = true;
         return;
       }

@@ -117,7 +117,8 @@
     "setup": "开店清单",
     "newBranch": "新建门店",
     "newDish": "新建菜品",
-    "qrCodes": "打印二维码"
+    "qrCodes": "打印二维码",
+    "closing": "日结"
   },
   "StaffAdmin": {
     "title": "员工账号",
@@ -1849,6 +1850,125 @@
       "closed": "这桌已结账或已关台。",
       "not_found": "这桌的就餐记录不存在了。",
       "invalid": "检查一下份数和备注后再试。"
+    }
+  },
+  "Closing": {
+    "title": "日结",
+    "description": "{branch}：一个营业日收了多少钱、怎么收的。",
+    "export": "导出 CSV",
+    "print": "打印",
+    "pickDay": "选择营业日",
+    "day": "营业日",
+    "show": "查看",
+    "previousDay": "前一天",
+    "nextDay": "后一天",
+    "backToToday": "回到今天",
+    "printedAt": "打印时间 {time}",
+    "by": "操作人：{name}",
+    "beforeCharges": "菜品金额 {amount}（不含费用）",
+    "incomplete": {
+      "title": "{day} 还没结束，下面的数字还会变",
+      "none": "现在没有等着结账的桌。",
+      "open": "还有 {count} 桌没结账："
+    },
+    "empty": {
+      "title": "{day} 没有记录",
+      "body": "这个营业日没有已付账单、退菜，也没有欠款关台。"
+    },
+    "takings": {
+      "title": "营业额",
+      "bills": "{count} 张账单",
+      "average": "平均每单 {amount}",
+      "subtotal": "小计",
+      "total": "实收合计"
+    },
+    "methods": {
+      "title": "按付款方式"
+    },
+    "cash": {
+      "title": "清点现金",
+      "expected": "应有现金收款",
+      "counted": "实点现金（SGD）",
+      "matches": "和现金收款一致",
+      "over": "多出 {amount}",
+      "short": "少了 {amount}",
+      "invalid": "请输入金额，例如 120.50",
+      "notSaved": "不会保存，只出现在打印件上。备用金不要算进去。"
+    },
+    "bills": {
+      "title": "已付账单",
+      "none": "这一天没有付款的账单。",
+      "locked": "只有当前营业日的账单能更正付款方式。",
+      "table": "{code} 号桌",
+      "originally": "原为{method}",
+      "change": "更正方式",
+      "changeLabel": "更正方式：{code} 号桌，{time}",
+      "actuallyPaid": "这 {amount} 实际是怎么付的？",
+      "save": "保存",
+      "cancel": "取消",
+      "history": "{time} {name} 把{from}改为{to}",
+      "unknownStaff": "已删除的账号",
+      "changedToast": "{code} 号桌已改记为{method}",
+      "failed": "没存上。请检查网络后再试。",
+      "errors": {
+        "changed": "别人刚改过这张账单，请再看一下。",
+        "not_today": "那个营业日已经过了，不能再改付款方式。",
+        "not_found": "找不到这张账单。",
+        "invalid": "这个改动无效。"
+      }
+    },
+    "cancelled": {
+      "title": "退菜",
+      "none": "没有退菜。",
+      "total": "{count} 份，{amount}",
+      "served": "已经出了",
+      "notServed": "还没出",
+      "hint": "金额按菜价算，不含服务费和税。退掉的菜不在任何账单里。"
+    },
+    "writeOffs": {
+      "title": "欠款关台",
+      "none": "没有欠着钱就关掉的桌。",
+      "total": "{count} 桌，核销 {amount}",
+      "unrecorded": "其中 {count} 桌当时没记含费用的合计：菜品金额 {amount}。",
+      "backfilled": "关台时还没有这项记录：是谁关的、含费用的合计都没存下来。",
+      "noTotal": "合计未记录",
+      "freeCloses": "另有 {count} 桌没有要收的钱就关了（没点菜，或全退了）。"
+    },
+    "csv": {
+      "title": "日结",
+      "branch": "门店",
+      "day": "营业日",
+      "status": "状态",
+      "complete": "已结束",
+      "stillOpen": "当天尚未结束",
+      "method": "付款方式",
+      "bills": "账单数",
+      "amount": "金额（SGD）",
+      "subtotal": "小计（SGD）",
+      "total": "实收合计（SGD）",
+      "paidBills": "已付账单数",
+      "average": "平均每单（SGD）",
+      "time": "时间",
+      "table": "桌号",
+      "originalMethod": "收款时方式",
+      "charges": "服务费和税（SGD）",
+      "from": "原方式",
+      "to": "改为",
+      "by": "操作人",
+      "dish": "菜品",
+      "quantity": "份数",
+      "value": "金额不含费用（SGD）",
+      "reason": "原因",
+      "note": "备注",
+      "served": "是否已出",
+      "yes": "是",
+      "no": "否",
+      "corrections": "付款方式更正",
+      "cancelled": "退菜",
+      "writeOffs": "欠款关台",
+      "dishesValue": "菜品金额不含费用（SGD）",
+      "writtenOff": "核销金额含费用（SGD）",
+      "notRecorded": "未记录"
     }
   }
 }

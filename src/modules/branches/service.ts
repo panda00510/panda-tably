@@ -228,7 +228,7 @@ export async function getBusinessDays(branch: Branch, from: string, to: string):
 /** now 属于哪个营业日。 */
 export async function currentBusinessDate(branch: Branch, now = new Date()): Promise<string> {
   const today = zonedParts(now, branch.timezone).date;
-  const [{ from }] = (await getBusinessDays(branch, today, today)) as [BusinessDay];
+  const { from } = (await getBusinessDays(branch, today, today))[0]!;
   return now < from ? addDays(today, -1) : today;
 }
 

@@ -117,7 +117,8 @@
     "setup": "Opening checklist",
     "newBranch": "New branch",
     "newDish": "New dish",
-    "qrCodes": "Print QR codes"
+    "qrCodes": "Print QR codes",
+    "closing": "Daily closing"
   },
   "StaffAdmin": {
     "title": "Staff accounts",
@@ -1849,6 +1850,125 @@
       "closed": "This table's bill is paid or the table is closed.",
       "not_found": "This table session no longer exists.",
       "invalid": "Check the quantities and notes, then try again."
+    }
+  },
+  "Closing": {
+    "title": "Daily closing",
+    "description": "{branch}: what was taken on one business day, and how.",
+    "export": "Export CSV",
+    "print": "Print",
+    "pickDay": "Choose the business day",
+    "day": "Business day",
+    "show": "Show",
+    "previousDay": "Previous day",
+    "nextDay": "Next day",
+    "backToToday": "Today",
+    "printedAt": "Printed {time}",
+    "by": "by {name}",
+    "beforeCharges": "{amount} before charges",
+    "incomplete": {
+      "title": "{day} isn't over yet, so these figures can still change",
+      "none": "No table is waiting to pay right now.",
+      "open": "{count, plural, one {# table hasn't} other {# tables haven't}} paid yet:"
+    },
+    "empty": {
+      "title": "Nothing recorded for {day}",
+      "body": "No paid bills, cancelled dishes or unpaid tables on this business day."
+    },
+    "takings": {
+      "title": "Takings",
+      "bills": "{count, plural, one {# bill} other {# bills}}",
+      "average": "{amount} per bill",
+      "subtotal": "Subtotal",
+      "total": "Total takings"
+    },
+    "methods": {
+      "title": "By payment method"
+    },
+    "cash": {
+      "title": "Count the cash",
+      "expected": "Cash taken",
+      "counted": "Cash counted (SGD)",
+      "matches": "Matches the cash taken",
+      "over": "{amount} more than taken",
+      "short": "{amount} short",
+      "invalid": "Enter an amount like 120.50",
+      "notSaved": "Not saved. It appears on the printout only. Leave any opening float out of the count."
+    },
+    "bills": {
+      "title": "Paid bills",
+      "none": "No bill was paid on this day.",
+      "locked": "Payment methods can only be corrected on the current business day.",
+      "table": "Table {code}",
+      "originally": "originally {method}",
+      "change": "Change method",
+      "changeLabel": "Change method: table {code}, {time}",
+      "actuallyPaid": "How was {amount} actually paid?",
+      "save": "Save",
+      "cancel": "Cancel",
+      "history": "{from} → {to} by {name} at {time}",
+      "unknownStaff": "a removed account",
+      "changedToast": "Table {code} is now recorded as {method}",
+      "failed": "Couldn't save. Check the connection and try again.",
+      "errors": {
+        "changed": "Someone else just changed this bill. Check it again.",
+        "not_today": "That business day is over, so the method can't be changed.",
+        "not_found": "That bill can't be found.",
+        "invalid": "That change isn't valid."
+      }
+    },
+    "cancelled": {
+      "title": "Cancelled dishes",
+      "none": "No dish was cancelled.",
+      "total": "{count, plural, one {# dish} other {# dishes}}, {amount}",
+      "served": "already served",
+      "notServed": "not served",
+      "hint": "Menu prices before charges. Cancelled dishes are not part of any bill."
+    },
+    "writeOffs": {
+      "title": "Closed without payment",
+      "none": "No table was closed while it still owed money.",
+      "total": "{count, plural, one {# table} other {# tables}}, {amount} written off",
+      "unrecorded": "{count, plural, one {# table has} other {# tables have}} no recorded total: {amount} in dishes before charges.",
+      "backfilled": "Closed before this was recorded: who did it and the total with charges weren't saved.",
+      "noTotal": "Total not recorded",
+      "freeCloses": "{count, plural, one {# other table was} other {# other tables were}} closed with nothing to pay (no order, or everything cancelled)."
+    },
+    "csv": {
+      "title": "Daily closing",
+      "branch": "Branch",
+      "day": "Business day",
+      "status": "Status",
+      "complete": "Complete",
+      "stillOpen": "Day not over yet",
+      "method": "Payment method",
+      "bills": "Bills",
+      "amount": "Amount (SGD)",
+      "subtotal": "Subtotal (SGD)",
+      "total": "Total takings (SGD)",
+      "paidBills": "Paid bills",
+      "average": "Average per bill (SGD)",
+      "time": "Time",
+      "table": "Table",
+      "originalMethod": "Method at payment",
+      "charges": "Service charge and tax (SGD)",
+      "from": "From",
+      "to": "To",
+      "by": "By",
+      "dish": "Dish",
+      "quantity": "Quantity",
+      "value": "Value before charges (SGD)",
+      "reason": "Reason",
+      "note": "Note",
+      "served": "Already served",
+      "yes": "Yes",
+      "no": "No",
+      "corrections": "Payment method corrections",
+      "cancelled": "Cancelled dishes",
+      "writeOffs": "Closed without payment",
+      "dishesValue": "Dishes before charges (SGD)",
+      "writtenOff": "Written off incl. charges (SGD)",
+      "notRecorded": "Not recorded"
     }
   }
 }

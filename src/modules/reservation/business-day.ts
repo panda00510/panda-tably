@@ -3,7 +3,7 @@ import { currentBusinessDate as branchBusinessDate, getBusinessDays, type Branch
 
 /** 营业日 date 覆盖的时间段 [from, to)。 */
 export async function businessDayRange(branch: Branch, date: string): Promise<{ from: Date; to: Date }> {
-  const [{ from, to }] = (await getBusinessDays(branch, date, date)) as [{ from: Date; to: Date }];
+  const { from, to } = (await getBusinessDays(branch, date, date))[0]!;
   return { from, to };
 }
 
