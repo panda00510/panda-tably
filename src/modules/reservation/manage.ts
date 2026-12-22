@@ -187,7 +187,7 @@ export async function updateReservationDetails(branchId: number, id: number, raw
         const current = tables.find((t) => t.id === old.tableId);
         if (!current || current.capacityMax < input.partySize) {
           // 现在的桌坐不下：同一时段里挑别的桌（这条预订自己的占用不算占着）。
-          const busy = new Set((await listBlocks(branchId, old.during)).filter((b) => b.id !== old.id).map((b) => b.tableId));
+          const busy = new Set((await listBlocks(branchId, old.during, {}, tx)).filter((b) => b.id !== old.id).map((b) => b.tableId));
           const candidates = tables.filter((t) => t.capacityMax >= input.partySize && !busy.has(t.id)).sort((a, b) => a.capacityMax - b.capacityMax || a.id - b.id);
           let moved = false;
           for (const t of candidates) {
@@ -348,7 +348,7 @@ export async function moveReservation(
   const old = await getActiveBlockByRef(r.branchId, "reservation", r.id, tx);
 
   const busy = new Set(
-    (await listBlocks(r.branchId, { start: startAt, end: blockEnd })).filter((b) => !(b.source === "reservation" && b.refId === r.id)).map((b) => b.tableId),
+    (await listBlocks(r.branchId, { start: startAt, end: blockEnd }, {}, tx)).filter((b) => !(b.source === "reservation" && b.refId === r.id)).map((b) => b.tableId),
   );
   // 原桌排第一（客人和服务员都已经知道是哪张桌），其余容量小的优先。
   const candidates = to.tables
@@ -517,7 +517,7 @@ export async function seatReservation(branchId: number, id: number, opts: { now?
       const block = await getActiveBlockByRef(branchId, "reservation", id, tx);
       if (!block) return reject("no_table");
       if (now < block.during.start) {
-        const clash = (await listBlocks(branchId, { start: now, end: block.during.start })).some((b) => b.tableId === block.tableId && b.id !== block.id);
+        const clash = (await listBlocks(branchId, { start: now, end: block.during.start }, {}, tx)).some((b) => b.tableId === block.tableId && b.id !== block.id);
         if (clash) return reject("table_taken");
       }
 

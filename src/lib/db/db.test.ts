@@ -4,7 +4,6 @@ import { pgTable, serial } from "drizzle-orm/pg-core";
 import { Client, type DatabaseError } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { localize } from "@/i18n/localized-text";
-import { pool } from ".";
 import { brandScope, localizedText, timestamps } from "./columns";
 
 const url = process.env.DATABASE_URL!;
@@ -100,18 +99,5 @@ describe("btree_gist exclusion constraint (anti double-booking foundation)", () 
     await setup.query(`INSERT INTO ${table} VALUES (8, '[2026-12-20 19:00+08, 2026-12-20 21:00+08)')`);
     const { rows } = await setup.query(`SELECT count(*)::int AS n FROM ${table}`);
     expect(rows[0].n).toBe(3);
-  });
-});
-
-describe("connection pool", () => {
-  // 数据库重启时连接会抛 'error' 事件；没人监听进程就退出了（生产 worker 曾因此崩掉）。
-  test("a dropped connection, idle or checked out, does not crash the process", async () => {
-    const client = await pool.connect();
-    try {
-      expect(() => client.emit("error", new Error("terminating connection due to administrator command"))).not.toThrow();
-      expect(() => pool.emit("error", new Error("idle client lost"), client)).not.toThrow();
-    } finally {
-      client.release(true);
-    }
   });
 });

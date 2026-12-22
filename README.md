@@ -33,7 +33,7 @@ pnpm dev                 # http://localhost:3000
 | `pnpm dev` / `pnpm build` / `pnpm start` | 开发 / 生产构建 / 启动生产构建（`start` 在 standalone 输出下会有一条提示，仍可用于本机验证） |
 | `pnpm check` | 提交前必跑：lint + 类型检查 + 全部测试 |
 | `pnpm test` / `pnpm test:watch` | Vitest。只连 `TEST_DATABASE_URL` 指向的测试库，绝不碰开发库 |
-| `pnpm e2e` | Playwright 端到端测试，见「端到端与验收测试」。用专用库 `panda_tably_e2e`，每次重建；`E2E_SKIP_BUILD=1` 跳过构建。端口 3200 被占会说明是谁占着（不会代为结束进程）。任何时刻都能跑：测试门店放在一个「现在约上午 10 点」的固定偏移时区 |
+| `pnpm e2e` | Playwright 端到端测试，见「端到端与验收测试」。第一次先 `pnpm exec playwright install chromium webkit`。用专用库 `panda_tably_e2e`，每次重建；`E2E_SKIP_BUILD=1` 跳过构建。端口 3200 被占会说明是谁占着（不会代为结束进程）。任何时刻都能跑：测试门店放在一个「现在约上午 10 点」的固定偏移时区 |
 | `pnpm e2e:fast` | 同样的端到端用例分 3 份并行，约 2 分钟（`pnpm e2e` 约 4 分钟）。推送后 GitHub 会自动跑同一套（`.github/workflows/ci.yml`） |
 | `pnpm local` | 本机一键运行生产构建（网站 + worker），见「本机一键运行」 |
 | `pnpm demo` / `pnpm demo:start` | 重建演示库 `panda_tably_demo`（周五晚高峰现场，密码打印一次）/ 用它起开发服务器 |
@@ -57,6 +57,15 @@ pnpm dev                 # http://localhost:3000
 | `a11y.spec.ts` | 食客页与员工主要页面：360 / 375 / 768 / 1024 无横向溢出、点按目标 ≥ 44px、axe 无严重问题（含弹层开着时）；订座到结账纯键盘走一遍 |
 | `concurrency.spec.ts` | 两个浏览器同时：抢最后一张桌、同桌同时下单、两人安排同一组候位、收款时又下单 |
 | `network.spec.ts` | 点单页断网、回信丢失不会丢购物车或重复下单；响应慢时出骨架屏 |
+| `devices.spec.ts` | 只在真机引擎和尺寸上跑：iPhone（WebKit）和 Android（Chromium）走订座、扫码点单、叫服务员、看账单；iPad 横屏（WebKit）走登录、开台、出单、收款、时间轴、代客订座。顺带查输入框字号、横向滚动、矮屏上主按钮够得着 |
+
+其他文件只跑桌面 Chromium。只跑真机用例（`E2E_SHOTS=目录` 可以顺手截图；目录要先建好）：
+
+```bash
+pnpm e2e --project=iphone --project=android --project=ipad
+```
+
+这几条经测试里现签证书的 https 代理访问应用（`e2e/https.ts`，要有 `openssl`），因为 WebKit 在 `http://localhost` 上不收带 `Secure` 的登录 cookie；应用的 cookie 设置没改。模拟器不等于真机：软键盘、刘海和底部横条的安全区、地址栏收放、静音键和后台打断后的提示音、常亮、系统日期选择器、扫码本身，都要拿真手机和平板看。
 
 ### 目录
 
@@ -142,7 +151,7 @@ pnpm worker
 
 - 没配置 `WHATSAPP_ACCESS_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` 时只打日志（手机号只留后 4 位），什么也不会发出去；配置后用 WhatsApp Cloud API 发送，且**只发审核通过的模板消息**，每类通知要配自己的模板名（`WHATSAPP_TEMPLATE_*`），没配的那类只记日志，worker 启动时会列出来。
 - 每隔 `WORKER_POLL_INTERVAL_MS`（默认 5 秒）取一批（`WORKER_BATCH_SIZE`，默认 20）；批满说明可能还有积压，立刻再取。失败按 1、2、4、8 分钟退避，共 5 次，用尽或永久失败进 `dead`（原因在 `last_error`，目前没有重发 dead 的界面）。
-- 收到 `SIGTERM` / `SIGINT` 后处理完当前一批再退出；数据库暂时连不上时记日志并退避重试，不会退出。可以同时跑多个 worker（`FOR UPDATE SKIP LOCKED`，同一条不会被两个 worker 同时发）。
+- 收到 `SIGTERM` / `SIGINT` 后处理完当前一批再退出；数据库暂时连不上时记日志并退避重试，不会退出。可以同时跑多个 worker：每条先领取（租约约 75 秒）再发送，正常运行时同一条不会发两次；发送途中进程崩溃的，租约到期后重发。发送在数据库事务之外，渠道再慢也不占连接。
 - 保证「至少一次」投递：worker 恰好在「已发出、未提交」之间崩溃，同一条可能重发一次。
 - 确认 / 改期通知里会带 `<APP_URL>/book/r/<订座编号>` 链接（设置了 `APP_URL` 才有）。
 

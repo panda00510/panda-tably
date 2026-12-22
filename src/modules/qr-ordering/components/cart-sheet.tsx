@@ -46,7 +46,8 @@ export function CartSheet({
       <SheetContent
         side="bottom"
         showCloseButton={false}
-        className="max-h-[88dvh] min-h-[min(26rem,88dvh)] gap-0 rounded-t-3xl p-0 sm:mx-auto sm:max-w-lg"
+        // 矮屏（手机横过来）上页眉和页脚就占满了：整个弹层能滚，列表至少留一截，「发送到厨房」不会被挤出屏幕。
+        className="max-h-[88dvh] min-h-[min(26rem,88dvh)] gap-0 overflow-y-auto overscroll-contain rounded-t-3xl p-0 sm:mx-auto sm:max-w-lg"
       >
         <div aria-hidden className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/20" />
         <CloseSheetButton />
@@ -104,7 +105,7 @@ function CartPane({ token, view, store }: { token: string; view: GuestView; stor
 
   return (
     <>
-      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+      <div className="min-h-28 flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {phase.phase === "stale" && view.lines.length > 0 && <Banner tone="info" title={t("stale.title")}>{t("stale.body")}</Banner>}
         {(phase.phase === "empty" || (phase.phase === "stale" && view.lines.length === 0)) && <Banner tone="info" title={t("emptied.title")}>{t("emptied.body")}</Banner>}
         {phase.phase === "lines_unavailable" && <Banner tone="warn" title={t("linesUnavailable.title")}>{t("linesUnavailable.body")}</Banner>}
@@ -290,7 +291,7 @@ function OrderedList({ token, view, store }: { token: string; view: GuestView; s
 
   return (
     <>
-      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+      <div className="min-h-28 flex-1 space-y-4 overflow-y-auto px-4 py-4">
         {[...view.orders].reverse().map((o) => {
           const served = o.lines.filter((l) => l.served).length;
           // 上了一部分：票头写「已上 2/5」，并在上了的菜后面打勾。

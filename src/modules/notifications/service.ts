@@ -52,6 +52,9 @@ export async function enqueueNotification<T extends TemplateName>(input: Enqueue
 
 export type ProcessResult = { sent: number; retried: number; dead: number };
 
+/** 领取后比发送超时多留的余量：这段时间里别的 worker 不会碰这一行。 */
+const LEASE_MARGIN_MS = 60_000;
+
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout;
   const timeout = new Promise<never>((_, reject) => {
@@ -61,12 +64,37 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * 投递一批到期的通知。可以同时跑任意多个 worker：
- * `FOR UPDATE SKIP LOCKED` 让每一行在同一时刻只会被一个 worker 拿到，别的 worker 直接跳过它。
- * 行锁一直持有到事务提交，所以 worker 中途崩溃 = 事务回滚 = 这批行原样回到待投递（至少一次投递，
- * 重复靠适配器的 idempotencyKey 去重）。
+ * 领取一条到期的通知：把 next_attempt_at 推到租约到期时间，立刻提交。
+ * `FOR UPDATE SKIP LOCKED` + 「已领取的不再到期」让同一行同一时刻只归一个 worker。
+ */
+function claimNext(dueAt: Date, leaseUntil: Date, dedupeKeyPrefix: string | undefined) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(notificationOutbox)
+      .where(
+        and(
+          eq(notificationOutbox.brandId, CURRENT_BRAND_ID),
+          eq(notificationOutbox.status, "pending"),
+          lte(notificationOutbox.nextAttemptAt, dueAt),
+          dedupeKeyPrefix ? like(notificationOutbox.dedupeKey, `${dedupeKeyPrefix.replace(/[\\%_]/g, "\\$&")}%`) : undefined,
+        ),
+      )
+      .orderBy(asc(notificationOutbox.nextAttemptAt), asc(notificationOutbox.id))
+      .limit(1)
+      .for("update", { skipLocked: true });
+    if (row) await tx.update(notificationOutbox).set({ nextAttemptAt: leaseUntil }).where(eq(notificationOutbox.id, row.id));
+    return row;
+  });
+}
+
+/**
+ * 投递一批到期的通知（最多 limit 条）。可以同时跑任意多个 worker。
+ * 每条分三步：领取（租约）→ **事务外**发送 → 回写。渠道再慢也不占数据库连接和行锁。
+ * worker 在发送途中崩溃：行仍是 pending，租约到期后被重新领取（至少一次投递，重复靠适配器的 idempotencyKey 去重）。
+ * 回写带着自己的租约时间：租约已经过期、被别人领走时，迟到的结果不覆盖别人的。
  * 失败：按 backoffMs 退避重试，满 MAX_ATTEMPTS 次或遇到 PermanentDeliveryError 进入 dead（保留 last_error，等人工处理）。
- * ponytail: 整批在一个事务里串行发送，limit 默认 20；吞吐不够时改成「先领取（写租约时间）、事务外发送、再回写」。
+ * ponytail: 串行发送，一批最慢 limit × 发送超时；吞吐不够时并发处理几条，或多开几个 worker。
  * dedupeKeyPrefix 只处理该前缀的行（按业务分流，测试里用来隔离别的测试写进来的行）。
  */
 export async function processDueNotifications(
@@ -75,68 +103,57 @@ export async function processDueNotifications(
   const { adapter = logAdapter, now = new Date(), limit = 20, dedupeKeyPrefix, sendTimeoutMs = DEFAULT_SEND_TIMEOUT_MS } = opts;
   const result: ProcessResult = { sent: 0, retried: 0, dead: 0 };
 
-  await db.transaction(async (tx) => {
-    const rows = await tx
-      .select()
-      .from(notificationOutbox)
-      .where(
-        and(
-          eq(notificationOutbox.brandId, CURRENT_BRAND_ID),
-          eq(notificationOutbox.status, "pending"),
-          lte(notificationOutbox.nextAttemptAt, now),
-          dedupeKeyPrefix ? like(notificationOutbox.dedupeKey, `${dedupeKeyPrefix.replace(/[\\%_]/g, "\\$&")}%`) : undefined,
-        ),
-      )
-      .orderBy(asc(notificationOutbox.nextAttemptAt), asc(notificationOutbox.id))
-      .limit(limit)
-      .for("update", { skipLocked: true });
+  for (let i = 0; i < limit; i++) {
+    // 租约从领取这一刻算起（一批可能跑很久，不能用批次开始时间）。
+    const leaseUntil = new Date((opts.now ?? new Date()).getTime() + sendTimeoutMs + LEASE_MARGIN_MS);
+    const row = await claimNext(now, leaseUntil, dedupeKeyPrefix);
+    if (!row) break;
+    const mine = and(eq(notificationOutbox.id, row.id), eq(notificationOutbox.nextAttemptAt, leaseUntil));
+    const attempts = row.attempts + 1;
 
-    for (const row of rows) {
-      const where = eq(notificationOutbox.id, row.id);
-      try {
-        const text = renderMessage(row.template as TemplateName, row.locale, row.params as never);
-        const bodyParams = templateBodyParams(row.template as TemplateName, row.locale, row.params as never);
-        const { providerMessageId } = await withTimeout(
-          adapter.send({ to: row.recipient, text, template: row.template, locale: row.locale, bodyParams, idempotencyKey: row.dedupeKey }),
-          sendTimeoutMs,
-        );
-        await tx
-          .update(notificationOutbox)
-          .set({ status: "sent", attempts: row.attempts + 1, sentAt: now, providerMessageId, lastError: null })
-          .where(where);
-        result.sent++;
-      } catch (e) {
-        const attempts = row.attempts + 1;
-        const dead = e instanceof PermanentDeliveryError || attempts >= MAX_ATTEMPTS;
-        const lastError = (e instanceof Error ? e.message : String(e)).slice(0, 500);
-        await tx
-          .update(notificationOutbox)
-          .set({
-            attempts,
-            lastError,
-            ...(dead ? { status: "dead" } : { nextAttemptAt: new Date(now.getTime() + backoffMs(attempts)) }),
-          })
-          .where(where);
-        if (dead) result.dead++;
-        else result.retried++;
-      }
+    let providerMessageId: string;
+    try {
+      const text = renderMessage(row.template as TemplateName, row.locale, row.params as never);
+      const bodyParams = templateBodyParams(row.template as TemplateName, row.locale, row.params as never);
+      ({ providerMessageId } = await withTimeout(
+        adapter.send({ to: row.recipient, text, template: row.template, locale: row.locale, bodyParams, idempotencyKey: row.dedupeKey }),
+        sendTimeoutMs,
+      ));
+    } catch (e) {
+      const dead = e instanceof PermanentDeliveryError || attempts >= MAX_ATTEMPTS;
+      const lastError = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+      await db
+        .update(notificationOutbox)
+        .set({ attempts, lastError, ...(dead ? { status: "dead" } : { nextAttemptAt: new Date(now.getTime() + backoffMs(attempts)) }) })
+        // 发送途中被匿名化的行已经是 dead：不复活，也不写可能带号码的错误信息。
+        .where(and(mine, eq(notificationOutbox.status, "pending")));
+      if (dead) result.dead++;
+      else result.retried++;
+      continue;
     }
-  });
+    // 发出去了就如实记录（哪怕途中被匿名化标成 dead）。这一步写失败会抛给 worker，租约到期后重发。
+    await db.update(notificationOutbox).set({ status: "sent", attempts, sentAt: now, providerMessageId, lastError: null }).where(mine);
+    result.sent++;
+  }
   return result;
 }
 
 export const PROVIDER_STATUSES = ["sent", "delivered", "read", "failed"] as const;
 export type ProviderStatus = (typeof PROVIDER_STATUSES)[number];
 
+/** 状态只进不退：后面的比前面的新。failed 排在 delivered 之前——已经送达 / 已读的消息不会再变成失败。 */
+const STATUS_ORDER: ProviderStatus[] = ["sent", "failed", "delivered", "read"];
+
 /**
- * 记录渠道回调报告的最新状态；返回有没有找到对应的通知。
+ * 记录渠道回调报告的状态；返回有没有找到对应的通知。回调可能乱序到达（read 先于 delivered），晚到的旧状态忽略。
  * 只记录，不改 status（失败后要不要重发是运营决定）。
- * ponytail: 后到的回调直接覆盖；渠道回调可能乱序（read 先于 delivered），接真实渠道时按状态先后只前进不后退。
  */
 export async function recordProviderStatus(providerMessageId: string, status: ProviderStatus): Promise<boolean> {
+  const order = sql`ARRAY[${sql.join(STATUS_ORDER.map((s) => sql`${s}`), sql`, `)}]::text[]`;
+  const current = notificationOutbox.providerStatus;
   const rows = await db
     .update(notificationOutbox)
-    .set({ providerStatus: status })
+    .set({ providerStatus: sql`CASE WHEN array_position(${order}, ${current}) > array_position(${order}, ${status}::text) THEN ${current} ELSE ${status}::text END` })
     .where(and(eq(notificationOutbox.brandId, CURRENT_BRAND_ID), eq(notificationOutbox.providerMessageId, providerMessageId)))
     .returning({ id: notificationOutbox.id });
   return rows.length > 0;
@@ -144,7 +161,7 @@ export async function recordProviderStatus(providerMessageId: string, status: Pr
 
 /**
  * 匿名化某个收件人的通知（M6.3，PDPA）：收件人 → 墓碑号，参数里的客人姓名 → 占位，错误信息里出现过的号码抹掉。
- * 没发出去的（pending）从此不会再发（收件人没了）：直接标成 dead，原因写在 last_error；已发出 / 已死的只清个人信息，状态、次数、时间、渠道回执原样保留。
+ * 没发出去的（pending）从此不会再发（收件人没了）：直接标成 dead，原因写在 last_error（正在发送中的那一条拦不住，发成功会照实记成 sent）；已发出 / 已死的只清个人信息，状态、次数、时间、渠道回执原样保留。
  * 返回动了几行。调用方（privacy 模块）在同一个事务里和会员、预订的清理一起调用。
  */
 export async function anonymiseNotificationsByRecipient(exec: Executor, recipient: string, replacementRecipient: string): Promise<number> {

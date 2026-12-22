@@ -3,12 +3,14 @@
 import { EnvError, getEnv } from "@/lib/env";
 
 try {
-  getEnv();
-  // 校验通过后才加载数据库模块，配置有误时只报变量名，不是一大段堆栈。
-  const { db, pool } = await import("@/lib/db");
+  const env = getEnv();
+  const { Pool } = await import("pg");
+  const { drizzle } = await import("drizzle-orm/node-postgres");
   const { migrate } = await import("drizzle-orm/node-postgres/migrator");
+  // 自己连库，不用应用的连接池：那边的语句 / 锁超时（src/lib/db）会把大表上耗时的迁移掐断。
+  const pool = new Pool({ connectionString: env.DATABASE_URL, max: 1 });
   try {
-    await migrate(db, { migrationsFolder: "./drizzle" });
+    await migrate(drizzle(pool), { migrationsFolder: "./drizzle" });
     console.log("数据库迁移完成");
   } finally {
     await pool.end();

@@ -37,9 +37,23 @@ export default defineConfig({
     },
     {
       name: "chromium",
-      testIgnore: /auth\.setup\.ts/,
+      testIgnore: [/auth\.setup\.ts/, /devices\.spec\.ts/],
       dependencies: ["setup"],
       use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
     },
+    // 真机引擎和尺寸：只跑 devices.spec.ts（食客手机 @phone、门店平板 @tablet），经 e2e/https.ts 走 https。
+    ...(
+      [
+        ["iphone", "iPhone 15", /@phone/],
+        ["android", "Pixel 7", /@phone/],
+        ["ipad", "iPad Mini landscape", /@tablet/],
+      ] as const
+    ).map(([name, device, grep]) => ({
+      name,
+      grep,
+      testMatch: /devices\.spec\.ts/,
+      dependencies: ["setup"],
+      use: { ...devices[device], ignoreHTTPSErrors: true },
+    })),
   ],
 });

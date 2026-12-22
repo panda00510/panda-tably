@@ -23,7 +23,15 @@ export default async function proxy(request: NextRequest) {
   if (!STAFF_PATHS.test(pathname)) return response;
 
   const token = request.cookies.get(SESSION_COOKIE)?.value;
-  const session = token ? await validateSession(token) : null;
+  let session: Awaited<ReturnType<typeof validateSession>> = null;
+  try {
+    session = token ? await validateSession(token) : null;
+  } catch (e) {
+    // 数据库忙或连不上：放行（这里抛错只会给出一页没有重试的裸 500）。页面、action、接口都自己查权限，
+    // 查不了就报错，由出错页给提示和重试，什么数据也不会露出。
+    console.error("[proxy] 会话校验失败：", e instanceof Error ? e.message : e);
+    return response;
+  }
   const decision = decidePath(pathname, session?.staff ?? null);
 
   let result: NextResponse = response;

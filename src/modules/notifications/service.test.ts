@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { db, pool } from "@/lib/db";
 import { PermanentDeliveryError, type OutboundMessage, type WhatsAppAdapter } from "./adapter";
 import { notificationOutbox } from "./schema";
-import { backoffMs, enqueueNotification, MAX_ATTEMPTS, processDueNotifications, recordProviderStatus } from "./service";
+import { anonymiseNotificationsByRecipient, backoffMs, enqueueNotification, MAX_ATTEMPTS, processDueNotifications, recordProviderStatus } from "./service";
 import { logAdapter } from "./adapter";
 
 // 测试库在各测试文件间共享：dedupe key 带随机前缀，worker 只处理自己前缀的行，清理也只删自己的行。
@@ -126,12 +126,12 @@ describe("processDueNotifications", () => {
     expect((await row(key)).lastError).toMatch(/timed out/);
   });
 
-  test("several workers running at once never deliver the same row twice (FOR UPDATE SKIP LOCKED)", async () => {
+  test("several workers running at once never deliver the same row twice (claim with FOR UPDATE SKIP LOCKED)", async () => {
     const keys = await Promise.all(Array.from({ length: 12 }, () => enqueue()));
     const sent: string[] = [];
     const slow: WhatsAppAdapter = {
       async send(m) {
-        await new Promise((r) => setTimeout(r, 40)); // 让几个 worker 的事务充分重叠
+        await new Promise((r) => setTimeout(r, 40)); // 让几个 worker 充分重叠
         sent.push(m.idempotencyKey);
         return { providerMessageId: `p-${m.idempotencyKey}` };
       },
@@ -144,6 +144,63 @@ describe("processDueNotifications", () => {
     expect(results.reduce((a, r) => a + r.sent, 0)).toBe(12);
     expect(results.filter((r) => r.sent > 0).length).toBeGreaterThan(1); // 确实是多个 worker 分着做的
     for (const k of keys) expect((await row(k)).attempts).toBe(1);
+  });
+
+  /** 发送时停住，等测试放行。 */
+  function gate() {
+    let entered!: () => void, release!: (ok: boolean) => void;
+    const sending = new Promise<void>((r) => (entered = r));
+    const outcome = new Promise<boolean>((r) => (release = r));
+    const adapter: WhatsAppAdapter = {
+      async send() {
+        entered();
+        if (await outcome) return { providerMessageId: "slow-worker" };
+        throw new Error("provider 503 for +6590000101");
+      },
+    };
+    return { adapter, sending, release };
+  }
+
+  test("a slow provider holds no database connection or row lock while sending", async () => {
+    const key = await enqueue();
+    const slow = gate();
+    const running = processDueNotifications({ adapter: slow.adapter, now: later(), dedupeKeyPrefix: prefix });
+    await slow.sending;
+    expect(pool.totalCount - pool.idleCount).toBe(0);
+    await db.transaction(async (tx) => {
+      // 行没被锁着：nowait 立刻拿得到。
+      expect(await tx.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, key)).for("update", { noWait: true })).toHaveLength(1);
+    });
+    slow.release(true);
+    expect(await running).toEqual({ sent: 1, retried: 0, dead: 0 });
+  });
+
+  test("a worker that dies mid-send: the row is picked up again after the lease, not before; the late result does not overwrite", async () => {
+    const key = await enqueue();
+    const stuck = gate();
+    const now = later();
+    const first = processDueNotifications({ adapter: stuck.adapter, now, dedupeKeyPrefix: prefix });
+    await stuck.sending;
+    const sent: OutboundMessage[] = [];
+    // 租约内（含「刚到发送超时」）别的 worker 拿不到。
+    expect(await processDueNotifications({ adapter: okAdapter(sent), now: new Date(now.getTime() + 20_000), dedupeKeyPrefix: prefix })).toEqual({ sent: 0, retried: 0, dead: 0 });
+    const after = new Date((await row(key)).nextAttemptAt.getTime() + 1);
+    expect(await processDueNotifications({ adapter: okAdapter(sent), now: after, dedupeKeyPrefix: prefix })).toEqual({ sent: 1, retried: 0, dead: 0 });
+    expect(sent).toHaveLength(1);
+    stuck.release(false);
+    await first;
+    expect(await row(key)).toMatchObject({ status: "sent", providerMessageId: `msg-${key}`, lastError: null });
+  });
+
+  test("anonymised while being sent: a failure does not bring the row back", async () => {
+    const key = await enqueue({ recipient: "+6590000909" });
+    const slow = gate();
+    const running = processDueNotifications({ adapter: slow.adapter, now: later(), dedupeKeyPrefix: prefix });
+    await slow.sending;
+    await anonymiseNotificationsByRecipient(db, "+6590000909", "anon:1");
+    slow.release(false);
+    await running;
+    expect(await row(key)).toMatchObject({ status: "dead", recipient: "anon:1", lastError: "recipient anonymised before delivery" });
   });
 
   test("the default log adapter is a no-op that does not print the phone number or the message body", async () => {
@@ -170,7 +227,19 @@ describe("recordProviderStatus", () => {
     expect((await row(key)).providerStatus).toBe("delivered");
     expect(await recordProviderStatus(`msg-${key}`, "read")).toBe(true);
     expect((await row(key)).providerStatus).toBe("read");
+    // 晚到的旧状态：找得到这条通知（回 true），但状态不后退。
+    for (const late of ["delivered", "sent", "failed"] as const) expect(await recordProviderStatus(`msg-${key}`, late)).toBe(true);
+    expect((await row(key)).providerStatus).toBe("read");
     expect(await recordProviderStatus("nope", "read")).toBe(false);
+  });
+
+  test("failed replaces sent, and a delivery receipt replaces failed", async () => {
+    const key = await enqueue();
+    await processDueNotifications({ adapter: okAdapter(), now: later(), dedupeKeyPrefix: prefix });
+    for (const [status, stored] of [["sent", "sent"], ["failed", "failed"], ["sent", "failed"], ["delivered", "delivered"], ["failed", "delivered"]] as const) {
+      await recordProviderStatus(`msg-${key}`, status);
+      expect((await row(key)).providerStatus).toBe(stored);
+    }
   });
 });
 

@@ -310,3 +310,12 @@
     }
   }
 }
+
+/* 触屏上输入框、下拉框字号不小于 16px：小于它，iOS 一聚焦就把整页放大。不分层，盖得过组件上的 text-sm。 */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"]),
+  select,
+  textarea {
+    font-size: max(1rem, 1em);
+  }
+}

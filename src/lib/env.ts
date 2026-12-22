@@ -25,6 +25,8 @@ const schema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\/.+/, "必须是 postgres:// 或 postgresql:// 开头的连接串"),
+    // 每个进程（网站、通知 worker 各算一个）最多开几个数据库连接。
+    DATABASE_POOL_MAX: z.preprocess(blankToUndefined, z.coerce.number().int().min(2).max(200).default(10)),
     // 站点对外地址（二维码、WhatsApp 链接用）。生产必填，见下面的 superRefine。
     APP_URL: optional(z.url({ protocol: /^https?$/ }).transform((v) => v.replace(/\/+$/, ""))),
     // 只给 `pnpm local --lan` 用（脚本自动设置）：允许生产构建的 APP_URL 是局域网 IP 的 http 地址，让同一 Wi-Fi 的手机扫码点单。

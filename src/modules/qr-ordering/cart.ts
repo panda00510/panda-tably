@@ -69,8 +69,8 @@ export type Cart = { sessionId: number; version: number; lines: CartLineView[]; 
 
 type MenuIndex = Map<number, BranchMenuItem>;
 
-async function menuIndex(branchId: number): Promise<MenuIndex> {
-  const menu = await getBranchMenu(branchId, { forGuests: true });
+async function menuIndex(branchId: number, exec?: Executor): Promise<MenuIndex> {
+  const menu = await getBranchMenu(branchId, { forGuests: true }, exec);
   return new Map(menu.flatMap((c) => c.items.map((i) => [i.id, i] as const)));
 }
 
@@ -169,7 +169,7 @@ export async function addCartLine(sessionId: number, input: z.input<typeof addLi
   try {
     await db.transaction(async (tx) => {
       const session = await lockOpenSession(tx, sessionId);
-      const priced = priceLine(await menuIndex(session.branchId), data.itemId, data.options);
+      const priced = priceLine(await menuIndex(session.branchId, tx), data.itemId, data.options);
       if (priced.problem) throw new ItemUnavailableError(data.itemId, priced.problem);
       const [counted] = await tx
         .select({ count: sql<number>`count(*)::int` })
@@ -260,7 +260,7 @@ export async function submitCart(sessionId: number, input: { expectedVersion: nu
 
     const rows = await tx.select().from(cartLines).where(eq(cartLines.sessionId, sessionId)).orderBy(asc(cartLines.id));
     if (rows.length === 0) return { ok: false as const, reason: "empty" as const };
-    const menu = await menuIndex(session.branchId);
+    const menu = await menuIndex(session.branchId, tx);
     const priced = rows.map((r) => ({ row: r, ...priceLine(menu, r.itemId, r.options) }));
     const bad = priced.filter((p) => p.problem).map((p) => p.row.id);
     if (bad.length > 0) return { ok: false as const, reason: "unavailable" as const, lineIds: bad };

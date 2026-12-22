@@ -185,8 +185,8 @@ export async function listTables(branchId: number, opts: { includeArchived?: boo
     .then((rows) => rows.map((r) => r.dining_tables));
 }
 
-export async function getTable(branchId: number, id: number): Promise<DiningTable | null> {
-  const [row] = await db
+export async function getTable(branchId: number, id: number, exec: Executor = db): Promise<DiningTable | null> {
+  const [row] = await exec
     .select()
     .from(diningTables)
     .where(and(brandTables, eq(diningTables.branchId, branchId), eq(diningTables.id, id)));
@@ -467,9 +467,10 @@ export async function listBlocks(
   branchId: number,
   range: TimeRange,
   opts: { includeReleased?: boolean } = {},
+  exec: Executor = db,
 ): Promise<TableBlock[]> {
   const overlaps = sql`${tableBlocks.during} && tstzrange(${range.start.toISOString()}::timestamptz, ${range.end.toISOString()}::timestamptz, '[)')`;
-  const rows = await db
+  const rows = await exec
     .select({ block: tableBlocks })
     .from(tableBlocks)
     .innerJoin(diningTables, eq(diningTables.id, tableBlocks.tableId))
