@@ -13,7 +13,7 @@ import { addCartLine, openTable, submitCart } from "@/modules/qr-ordering";
 import { orderBatches, tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createReservation, DEFAULT_BOOKING_RULES, updateBookingRules } from "@/modules/reservation";
 import { bills } from "./schema";
-import { markBillPaid, seedDefaultTaxRules } from "./index";
+import { closeWithoutPayment, markBillPaid, seedDefaultTaxRules } from "./index";
 
 const N = 30;
 const suffix = Math.random().toString(36).slice(2, 8);
@@ -59,6 +59,21 @@ afterAll(async () => {
   await db.delete(menuItems).where(eq(menuItems.categoryId, categoryId));
   await db.delete(menuCategories).where(eq(menuCategories.id, categoryId));
   await pool.end();
+});
+
+describe("closing a table without payment while a guest is ordering", () => {
+  test("an order is never accepted on a table that was closed as 'nothing to pay'", async () => {
+    const tables = await db.select({ id: diningTables.id }).from(diningTables).where(eq(diningTables.branchId, branchId)).orderBy(diningTables.id).offset(N).limit(8);
+    for (const [i, table] of tables.entries()) {
+      const session = await openTable(branchId, { tableId: table.id });
+      const cart = await addCartLine(session.id, { itemId: dish, clientKey: key() });
+      const submit = () => submitCart(session.id, { expectedVersion: cart.version, idempotencyKey: key() }).then((r) => r.ok, () => false);
+      const close = () => closeWithoutPayment(branchId, session.id);
+      // 两种发出顺序都试。结果只能是二选一：单下成了、关台被拦；或者关台成了、下单被拒。
+      const [a, b] = await Promise.all(i % 2 ? [submit(), close()] : [close(), submit()]);
+      expect([a, b].filter(Boolean)).toHaveLength(1);
+    }
+  });
 });
 
 describe("more concurrent requests than database connections", () => {

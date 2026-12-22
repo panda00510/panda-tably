@@ -131,6 +131,10 @@ export async function getWeeklyHours(branchId: number): Promise<WeeklyPeriod[]> 
   return rows.map((r) => ({ weekday: r.weekday, opensAt: r.opensAt.slice(0, 5), closesAt: r.closesAt.slice(0, 5) }));
 }
 
+/** 「整批删掉再插入」的保存在这里排队：两个人同时点保存，结果是其中一份，不是两份混在一起。 */
+const lockBranch = (tx: Pick<typeof db, "select">, branchId: number) =>
+  tx.select({ id: branches.id }).from(branches).where(eq(branches.id, branchId)).for("no key update");
+
 /**
  * 整周替换营业时段（后台「保存营业时间」）。
  * 入参不可信：先过 weeklyHoursSchema（格式、重叠、跨午夜），不通过直接抛 ZodError，API 层转成 400。
@@ -140,6 +144,7 @@ export async function replaceWeeklyHours(branchId: number, input: unknown): Prom
   if (!(await getBranch(branchId))) throw new Error(`Branch ${branchId} not found`);
 
   await db.transaction(async (tx) => {
+    await lockBranch(tx, branchId);
     await tx
       .delete(branchHours)
       .where(and(eq(branchHours.brandId, CURRENT_BRAND_ID), eq(branchHours.branchId, branchId)));
@@ -185,6 +190,7 @@ export async function replaceSpecialDates(branchId: number, input: unknown, now:
   if (past >= 0) throw new ZodError([{ code: "custom", path: [past, "date"], message: "Date is in the past", input: entries[past]!.date }]);
 
   await db.transaction(async (tx) => {
+    await lockBranch(tx, branchId);
     await tx.delete(branchSpecialDates).where(and(specialScope(branchId), gte(branchSpecialDates.date, today)));
     if (entries.length > 0) {
       await tx.insert(branchSpecialDates).values(entries.map((e) => ({ ...e, branchId, brandId: CURRENT_BRAND_ID })));

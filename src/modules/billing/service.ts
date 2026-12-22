@@ -122,7 +122,20 @@ export async function markBillPaid(branchId: number, sessionId: number, input: z
  * 这个会话有没有「下过单却没付款」：有批次、且没有已付账单。看板的普通「关台」据此拦截（老板的钱不能悄悄丢）。
  * 没点过菜的桌（空桌走了）不算。
  */
-export async function hasUnpaidOrders(branchId: number, sessionId: number): Promise<boolean> {
-  const [orders, bill] = await Promise.all([listOrders(sessionId), getBill(branchId, sessionId)]);
-  return orders.some((b) => b.branchId === branchId) && bill?.status !== "paid";
+export async function hasUnpaidOrders(branchId: number, sessionId: number, exec: Executor = db): Promise<boolean> {
+  const orders = await listOrders(sessionId, exec);
+  return orders.some((b) => b.branchId === branchId) && (await findBill(exec, branchId, sessionId))?.status !== "paid";
+}
+
+/**
+ * 不结账关台。锁住会话行后再查一次有没有未付的单，和食客提交串行：查完到关台之间插不进新单。
+ * 返回 false = 有未付的单，没有关。force = 经理强制关台（不查）。会话不在本店抛 SessionNotFoundError。
+ */
+export async function closeWithoutPayment(branchId: number, sessionId: number, { force = false, now = new Date() } = {}): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await lockSession(tx, branchId, sessionId);
+    if (!force && (await hasUnpaidOrders(branchId, sessionId, tx))) return false;
+    await closeSession(branchId, sessionId, now, tx);
+    return true;
+  });
 }

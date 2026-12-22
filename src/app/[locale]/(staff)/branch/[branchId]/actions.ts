@@ -2,8 +2,8 @@
 
 import type { FloorActionResult, UnservedBatch } from "@/modules/branch-tables";
 import { hasRole, requireBranchAccess } from "@/modules/auth";
-import { billError, generateBill, hasUnpaidOrders, markBillPaid, toBillView, type BillLoadResult, type BillPayResult, type PaymentMethod } from "@/modules/billing";
-import { clearSession, closeSession, extendSession, listUnservedBatches, moveSession, openTable, resolveRequest, runFloorAction } from "@/modules/qr-ordering";
+import { billError, closeWithoutPayment, generateBill, hasUnpaidOrders, markBillPaid, toBillView, type BillLoadResult, type BillPayResult, type PaymentMethod } from "@/modules/billing";
+import { clearSession, extendSession, listUnservedBatches, moveSession, openTable, resolveRequest, runFloorAction } from "@/modules/qr-ordering";
 import { completeReservationForSession, getStaffFloor, seatReservation } from "@/modules/reservation";
 
 // 桌态看板的操作。server action 可被任何页面调用，所以每个都自己查权限：
@@ -47,12 +47,13 @@ export async function moveSessionAction(branchId: number, sessionId: number, toT
  */
 export async function closeSessionAction(branchId: number, sessionId: number, force = false, confirmUnserved = false) {
   const staff = await requireBranchAccess(branchId);
+  const forced = force && hasRole(staff, "branch_manager");
   let unpaid = false;
   let unserved: UnservedBatch[] = [];
   const result = await runFloorAction(
     branchId,
     async () => {
-      if ((await hasUnpaidOrders(branchId, sessionId)) && !(force && hasRole(staff, "branch_manager"))) {
+      if (!forced && (await hasUnpaidOrders(branchId, sessionId))) {
         unpaid = true;
         return;
       }
@@ -61,7 +62,11 @@ export async function closeSessionAction(branchId: number, sessionId: number, fo
         unserved = await listUnservedBatches(branchId, sessionId);
         if (unserved.length > 0) return;
       }
-      await closeSession(branchId, sessionId);
+      // 关台时在会话行锁下再查一次：上面查完之后客人可能刚下了单。
+      if (!(await closeWithoutPayment(branchId, sessionId, { force: forced }))) {
+        unpaid = true;
+        return;
+      }
       await completeReservationForSession(branchId, sessionId);
     },
     getStaffFloor,
