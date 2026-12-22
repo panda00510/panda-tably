@@ -91,8 +91,8 @@ describe("table panel actions", () => {
     await expect(loadOrdersAction(branchId, sessionId)).rejects.toThrow("NEXT_FORBIDDEN");
     await expect(cancel(3)).rejects.toThrow("NEXT_FORBIDDEN");
     // 用自己的门店号去碰别店的桌：按不存在处理
-    await expect(loadOrdersAction(branchIds[1]!, sessionId)).rejects.toThrow("not found");
-    await expect(cancel(3, branchIds[1]!)).rejects.toThrow("not found");
+    expect(await loadOrdersAction(branchIds[1]!, sessionId)).toMatchObject({ orders: [] });
+    expect(await cancel(3, branchIds[1]!)).toMatchObject({ ok: false, error: "not_found", view: { orders: [] } });
     expect((await listOrders(sessionId))[0]!.lines[0]).toMatchObject({ cancelled: 0 });
   });
 

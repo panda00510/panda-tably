@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { dbId } from "@/lib/input";
 import { anonymisedPhone } from "@/lib/anonymised";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
@@ -20,7 +20,7 @@ export type AnonymiseResult =
   /** 还有进行中的预订（已确认且没结束，或正在用餐）：一个字都没改，live 是几条。 */
   | { ok: false; error: "live_bookings"; live: number };
 
-const memberIdSchema = z.int().positive();
+const memberIdSchema = dbId;
 
 /**
  * 匿名化一个会员（M6.3，PDPA，决定 D24）。**只有启用中的总部管理员**：操作者的角色每次从数据库重读，不信调用方传来的旧对象。

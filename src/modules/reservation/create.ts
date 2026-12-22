@@ -2,6 +2,7 @@ import { and, count, eq, gt, gte, inArray, lt } from "drizzle-orm";
 import { z } from "zod";
 import { routing, type Locale } from "@/i18n/routing";
 import { localize } from "@/i18n/localized-text";
+import { dbId, textInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { isUniqueViolation } from "@/lib/db/errors";
@@ -41,19 +42,18 @@ export const phoneField = z.string().max(40).transform((s, ctx) => {
 
 /** 预订备注：去首尾空白，空 → null，超过 200 字抛 ZodError。创建和员工改预订共用。 */
 export const NOTE_MAX = 200;
-export const noteField = z
-  .string()
+export const noteField = textInput()
   .trim()
   .max(NOTE_MAX)
   .nullish()
   .transform((s) => s || null);
 
 export const createReservationInput = z.object({
-  branchId: z.int().positive(),
+  branchId: dbId,
   /** 预订开始的瞬间，必须正好是可订时段的一个起点。接受 Date 或带时区的 ISO 字符串。 */
   startAt: z.union([z.date(), z.iso.datetime({ offset: true }).transform((s) => new Date(s))]),
   partySize: z.int().min(1).max(100),
-  guestName: z.string().trim().min(1).max(80),
+  guestName: textInput().trim().min(1).max(80),
   phone: phoneField,
   /** 未知语种回落到默认语种，不拒绝订座。 */
   locale: z.string().max(10).transform((l): Locale => ((routing.locales as readonly string[]).includes(l) ? (l as Locale) : routing.defaultLocale)),
@@ -61,7 +61,7 @@ export const createReservationInput = z.object({
   /** 备注（儿童椅、过敏等），选填，最长 200 字；空白当作没填（D8）。 */
   note: noteField,
   /** 只有员工代客订座认它（时间轴上点了某张桌的空档）：只订这张桌，订不到就是 slot_taken。 */
-  tableId: z.int().positive().optional(),
+  tableId: dbId.optional(),
 });
 type Input = z.output<typeof createReservationInput>;
 
@@ -134,10 +134,12 @@ export async function createReservation(
   if (existing) return replay(existing, input);
 
   const staff = opts.staff === true;
-  const limited = staff ? undefined : [opts.clientKey ? ipRate(`ip:${opts.clientKey}`, now.getTime()) : null, phoneRate(`phone:${input.phone}`, now.getTime())].find(
-    (r) => r && !r.ok,
-  );
-  if (limited && !limited.ok) return { ok: false, reason: "rate_limited", retryAfterSeconds: Math.ceil(limited.retryAfterMs / 1000) };
+  if (!staff) {
+    // 先按 IP：被挡下的请求不记到手机号上，否则刷接口的人能顺便把别人的号码锁住。
+    let hit = opts.clientKey ? ipRate(`ip:${opts.clientKey}`, now.getTime()) : null;
+    if (!hit || hit.ok) hit = phoneRate(`phone:${input.phone}`, now.getTime());
+    if (!hit.ok) return { ok: false, reason: "rate_limited", retryAfterSeconds: Math.ceil(hit.retryAfterMs / 1000) };
+  }
 
   const branch = await getBranch(input.branchId);
   if (!branch?.isActive) return { ok: false, reason: "slot_unavailable" };

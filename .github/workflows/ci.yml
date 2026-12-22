@@ -84,3 +84,27 @@ jobs:
           path: playwright-report/
           if-no-files-found: ignore
           retention-days: 7
+
+  # 生产部署那一套（README「部署」）：构建镜像、起整套、冒烟，再做一次备份和恢复。密码现场生成，只在这台临时机器上。
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: 构建并启动 compose.prod.yaml
+        run: |
+          cp .env.example .env.prod
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env.prod
+          echo "APP_URL=http://localhost:3000" >> .env.prod
+          docker compose -f compose.prod.yaml --env-file .env.prod up -d --build --wait --wait-timeout 180
+      - name: 冒烟：健康检查、首页、登录页、worker、备份与恢复
+        run: |
+          dc() { docker compose -f compose.prod.yaml --env-file .env.prod "$@"; }
+          for path in /api/health / /login; do curl -fsS -o /dev/null -w "$path %{http_code}\n" "http://127.0.0.1:3000$path"; done
+          test "$(dc ps --format '{{.State}} {{.Health}}' worker)" = "running healthy"
+          sleep 2 # 备份文件名精确到秒，别和启动时那一份撞上
+          dc run --rm backup once
+          dc run --rm backup restore "$(ls backups | grep '\.dump$' | tail -n 1)" ci_restore
+      - name: 失败时打印容器日志
+        if: failure()
+        run: docker compose -f compose.prod.yaml --env-file .env.prod logs --no-color --tail 100

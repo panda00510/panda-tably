@@ -3,12 +3,13 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
+import { textInput } from "@/lib/input";
 import { requireRole } from "@/modules/auth";
 import { listMembers, maskPhone } from "@/modules/members";
 import { MemberList, MemberPagination, MemberSearch } from "@/modules/members/components";
 import { getReservationStatsByPhones } from "@/modules/reservation";
 
-const SEARCH = z.string().trim().max(60).catch("");
+const SEARCH = textInput().trim().max(60).catch("");
 const PAGE = z.coerce.number().int().min(1).max(100_000).catch(1);
 
 export default function MembersPage({ searchParams }: PageProps<"/[locale]/hq/members">) {

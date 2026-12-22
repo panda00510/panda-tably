@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dateInput, textInput } from "@/lib/input";
 import { isoWeekdayOf, timeToMinutes, zonedParts, zonedToUtc } from "@/lib/time";
 
 /**
@@ -129,9 +130,9 @@ export const dayPeriodsSchema = z
 export const specialDatesSchema = z
   .array(
     z.object({
-      date: z.iso.date(),
+      date: dateInput,
       periods: dayPeriodsSchema,
-      note: z.string().trim().max(80).default(""),
+      note: textInput().trim().max(80).default(""),
     }),
   )
   .max(400)

@@ -198,3 +198,19 @@ describe("branch menu", () => {
     await expect(setBranchItem(branch.id, 999_999, { soldOut: true })).rejects.toBeInstanceOf(MenuItemNotFoundError);
   });
 });
+
+describe("sort order under concurrency", () => {
+  test("parallel creates never share a number; opposite reorders do not deadlock", async () => {
+    const categories = await Promise.all(Array.from({ length: 6 }, (_, i) => makeCategory(`P${i}`)));
+    expect(new Set(categories.map((c) => c.sortOrder)).size).toBe(6);
+
+    const categoryId = categories[0]!.id;
+    const items = await Promise.all(Array.from({ length: 8 }, (_, i) => item(categoryId, `P${i}`)));
+    expect(new Set(items.map((i) => i.sortOrder)).size).toBe(8);
+
+    const ids = items.map((i) => i.id);
+    for (let round = 0; round < 10; round++) await Promise.all([reorderItems(categoryId, ids), reorderItems(categoryId, ids.toReversed())]);
+    const categoryIdsHere = categories.map((c) => c.id);
+    for (let round = 0; round < 10; round++) await Promise.all([reorderCategories(categoryIdsHere), reorderCategories(categoryIdsHere.toReversed())]);
+  });
+});

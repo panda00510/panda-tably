@@ -1113,7 +1113,7 @@
     "notSeated": {
       "not_open": {
         "title": "This table isn't ready for ordering yet",
-        "body": "Please ask a member of staff to seat you, then scan the code again."
+        "body": "Please ask a member of staff to open the table. The menu will then appear here by itself."
       },
       "busy": {
         "title": "Too many requests",
@@ -1430,6 +1430,7 @@
     "stale": "More items were ordered while you were looking. The total is now {amount}. Check the bill, then mark it paid again.",
     "paidInfo": "Paid by {method} at {time}.",
     "paidToast": "{code} paid ({amount}). The table is ready to clear.",
+    "notPaidToast": "{code} was not marked paid. Open its bill and check.",
     "failed": "Couldn't reach the server. Check your connection and try again.",
     "errors": {
       "failed": "Couldn't load the bill. Check your connection and try again.",
@@ -1445,6 +1446,7 @@
     "closeFree": "Close table, nothing to pay",
     "nothingDue": "Nothing is owed on this table.",
     "closedFreeToast": "Table {code} closed, nothing to pay",
+    "notClosedToast": "Table {code} wasn't closed. Open its bill again.",
     "changed": "The table just changed. Check the bill again."
   },
   "TaxRules": {

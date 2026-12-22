@@ -1,5 +1,8 @@
 // 通知 worker：常驻进程，不断把 notification_outbox 里到期的通知投递出去；每小时顺带清掉过了营业日的候位个人数据。启动：pnpm worker
 // 配了 WHATSAPP_ACCESS_TOKEN + WHATSAPP_PHONE_NUMBER_ID 且配了该类通知的模板名才真发（模板消息，不发纯文本），否则只打日志。收到 SIGTERM / SIGINT 后处理完当前一批再退出。
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { EnvError, getEnv } from "@/lib/env";
 
 let env;
@@ -33,8 +36,16 @@ const purge = () => purgeWaitlists().catch((e) => console.error(`[worker] 清理
 let purging = purge();
 const purgeTimer = setInterval(() => (purging = purge()), 3_600_000);
 
+// 心跳：compose.prod.yaml 的健康检查看这个文件多久没更新（数据库一直连不上时就不再更新）。写不进去不影响发通知。
+const heartbeat = join(tmpdir(), "worker-heartbeat");
+const beat = () => {
+  try {
+    writeFileSync(heartbeat, String(Date.now()));
+  } catch {}
+};
+
 try {
-  await runWorker({ adapter, signal: stop.signal, intervalMs: env.WORKER_POLL_INTERVAL_MS, batchSize: env.WORKER_BATCH_SIZE });
+  await runWorker({ adapter, signal: stop.signal, intervalMs: env.WORKER_POLL_INTERVAL_MS, batchSize: env.WORKER_BATCH_SIZE, onBatch: beat });
 } finally {
   clearInterval(purgeTimer);
   await purging;

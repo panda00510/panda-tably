@@ -1,9 +1,9 @@
 # Caddy 反向代理示例：自动申请并续期 HTTPS 证书，把请求转给本机的 Panda Tably（127.0.0.1:3000）。
 # 用法：复制为 C:\caddy\Caddyfile，把下面的域名换成你自己的（DNS 已指向这台机器，路由器 / 防火墙放行 80 和 443，证书才签得下来）。
 #
-# 关于客户端真实 IP：应用的登录、订座限流取 X-Forwarded-For 的「第一段」当客户端 IP（src/lib/client-ip.ts）。
+# 关于客户端真实 IP：应用的登录、订座限流取 X-Forwarded-For 的「最后一段」当客户端 IP（src/lib/client-ip.ts）。
 # Caddy 在没有配置 trusted_proxies 时，会丢掉客户端自己带来的 X-Forwarded-For，重新写成它看到的真实连接地址，
-# 所以第一段是可信的、客户端伪造不了。请不要加 trusted_proxies（除非 Caddy 前面还有一层你自己的代理）。
+# 所以这个值是可信的、客户端伪造不了。请不要加 trusted_proxies（除非 Caddy 前面还有一层你自己的代理）。
 # Caddy 前面如果又套了 Cloudflare 之类的 CDN，这里看到的是 CDN 的地址，需要按 Caddy 文档配置 trusted_proxies 并改用 CDN 传来的真实 IP 头，部署前先想清楚。
 
 book.example.com {

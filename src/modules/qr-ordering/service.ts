@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { dbId } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { isUniqueViolation } from "@/lib/db/errors";
@@ -72,16 +73,16 @@ export class BlockNotUsableError extends Error {
 }
 
 export const openTableInput = z.object({
-  tableId: z.int().positive(),
+  tableId: dbId,
   /**
    * 预订入座：采用预订已有的占用，不再新建 walk-in 占用（否则会和预订自己的占用冲突）。
    * 给了它，durationMinutes 不起作用；占用必须是本店这张桌上仍有效的预订占用。
    */
-  blockId: z.int().positive().optional(),
+  blockId: dbId.optional(),
   partySize: z.int().min(1).max(100).nullable().default(null),
   // walk-in 开台占桌多久；和预订共用同一个排他约束，所以和后面的预订冲突时会被拒绝。
   durationMinutes: z.int().min(15).max(480).default(90),
-  openedBy: z.int().positive().nullable().default(null),
+  openedBy: dbId.nullable().default(null),
 });
 
 /** 撞了占用约束：查出最早冲突的那条占用的开始时间。只是给界面看的提示，查不到就是 null。 */

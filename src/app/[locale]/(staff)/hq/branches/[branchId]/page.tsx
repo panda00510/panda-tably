@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { localize } from "@/i18n/localized-text";
+import { isDbId } from "@/lib/input";
 import { requireRole } from "@/modules/auth";
 import { getBranch, getBrandSettings } from "@/modules/branches";
 import { BranchActiveToggle, BranchForm } from "@/modules/branches/components";
@@ -25,7 +26,7 @@ export default function EditBranchPage({ params }: PageProps<"/[locale]/hq/branc
 async function EditBranch({ params }: Pick<PageProps<"/[locale]/hq/branches/[branchId]">, "params">) {
   await requireRole("hq_admin");
   const id = Number((await params).branchId);
-  if (!Number.isSafeInteger(id) || id <= 0) notFound();
+  if (!isDbId(id)) notFound();
   const [branch, settings, t, locale] = await Promise.all([
     getBranch(id),
     getBrandSettings(),

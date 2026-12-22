@@ -200,6 +200,12 @@ export async function markLineServed(branchId: number, lineId: number, now = new
  * 幂等；别店的行当作不存在。
  */
 export async function acknowledgeCancellations(branchId: number, lineId: number, upTo: number, now = new Date()): Promise<KitchenOpResult> {
+  const [mine] = await db
+    .select({ id: orderLines.id })
+    .from(orderLines)
+    .innerJoin(orderBatches, eq(orderBatches.id, orderLines.batchId))
+    .where(and(inBranch(branchId), eq(orderLines.id, lineId)));
+  if (!mine) return NOT_FOUND;
   const done = await db
     .update(orderLineCancellations)
     .set({ acknowledgedAt: now })

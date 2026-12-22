@@ -11,6 +11,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // 只防测试卡死，不是性能指标：密码哈希故意很慢，GitHub 的小机器上一个用例算十几次就会超过默认的 5 秒。
+    testTimeout: 20_000,
     include: ["src/**/*.test.ts"],
     // 测试永远连测试库，绝不碰开发库。
     env: testDatabaseUrl ? { DATABASE_URL: testDatabaseUrl } : {},

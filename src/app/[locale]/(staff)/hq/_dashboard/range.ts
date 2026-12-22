@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { addDays, isoWeekdayOf, zonedParts } from "@/lib/time";
 
 /** 看板的日期范围：门店本地日历日 [from, to]（含两端）。口径见 ARCHITECTURE 第 30 节。 */
@@ -18,9 +19,8 @@ export type DateRange = {
   problem: RangeProblem | null;
 };
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-/** "2026-02-30" 这种形状对、日历上不存在的日期要拒绝。 */
-const isRealDate = (s: string) => DATE.test(s) && addDays(s, 0) === s;
+/** 只认本世纪里真实存在的日历日："2026-02-30"、"2026-13-01"、"0000-01-01" 都不算。 */
+const isRealDate = (s: string) => s.startsWith("20") && z.iso.date().safeParse(s).success;
 
 const lastDays = (today: string, n: number) => ({ from: addDays(today, 1 - n), to: today });
 
@@ -48,7 +48,8 @@ export function resolveRange(params: { range?: unknown; from?: unknown; to?: unk
   const { from, to } = params;
   const fallback = (problem: RangeProblem) => make(DEFAULT_PRESET, lastDays(today, 7).from, today, problem);
   if (typeof from !== "string" || typeof to !== "string" || !isRealDate(from) || !isRealDate(to) || from > to) return fallback("invalid");
-  if (listDays(from, to).length > MAX_RANGE_DAYS) return fallback("tooLong");
+  // 先算天数再展开：直接展开一个跨几千年的范围会把进程内存撑爆。
+  if ((Date.parse(to) - Date.parse(from)) / 86_400_000 >= MAX_RANGE_DAYS) return fallback("tooLong");
   return make("custom", from, to);
 }
 

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { isDbId } from "@/lib/input";
 import { requireRole } from "@/modules/auth";
 import { seedDefaultTaxRules } from "@/modules/billing";
 import { copyBranchSettings } from "../../_setup/copy";
@@ -20,6 +21,7 @@ const refreshStaffShell = () => revalidatePath("/", "layout");
 
 export async function createBranchAction(_prev: BranchFormState, form: FormData): Promise<BranchFormState> {
   await requireRole("hq_admin");
+  if (!(form instanceof FormData)) return {};
   let id: number;
   try {
     id = (await createBranch(branchInputFromForm(form))).id;
@@ -28,7 +30,7 @@ export async function createBranchAction(_prev: BranchFormState, form: FormData)
   }
   // 从现有门店复制营业时段、订座规则和税费（选了才复制）。
   const from = Number(form.get("copyFrom"));
-  if (Number.isSafeInteger(from) && from > 0) await copyBranchSettings(from, id);
+  if (isDbId(from)) await copyBranchSettings(from, id);
   // 新门店没有税费规则就不能结账：补上新加坡默认值（经理可在「税费」页改）。已有的不动。
   await seedDefaultTaxRules(id);
   refreshStaffShell();
@@ -38,6 +40,8 @@ export async function createBranchAction(_prev: BranchFormState, form: FormData)
 
 export async function updateBranchAction(id: number, _prev: BranchFormState, form: FormData): Promise<BranchFormState> {
   await requireRole("hq_admin");
+  if (!(form instanceof FormData)) return {};
+  if (!isDbId(id)) redirect("/hq/branches");
   let updated;
   try {
     updated = await updateBranch(id, branchInputFromForm(form)); // 表单里的 slug 会被校验丢弃：创建后不可改
@@ -52,6 +56,7 @@ export async function updateBranchAction(id: number, _prev: BranchFormState, for
 
 export async function setBranchActiveAction(id: number, isActive: boolean) {
   await requireRole("hq_admin");
+  if (!isDbId(id) || typeof isActive !== "boolean") return;
   await setBranchActive(id, isActive);
   refreshStaffShell();
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dateInput } from "@/lib/input";
 import { clientIp } from "@/lib/client-ip";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { getActiveBranchBySlug } from "@/modules/branches";
@@ -9,7 +10,7 @@ import { getBranchAvailability, getNextAvailableDates } from "@/modules/reservat
 const limiter = createRateLimiter({ limit: 120, windowMs: 60_000 });
 const noStore = { "Cache-Control": "no-store" };
 
-const query = z.object({ date: z.iso.date(), party: z.coerce.number().int().min(1).max(100) });
+const query = z.object({ date: dateInput, party: z.coerce.number().int().min(1).max(100) });
 
 export async function GET(request: Request, ctx: RouteContext<"/api/book/[slug]/slots">) {
   const ip = clientIp(request.headers);

@@ -1113,7 +1113,7 @@
     "notSeated": {
       "not_open": {
         "title": "这张桌现在还不能点菜",
-        "body": "请让服务员为你安排入座，然后重新扫码。"
+        "body": "请让服务员为你开台，开好后菜单会自动出现在这里。"
       },
       "busy": {
         "title": "请求太频繁",
@@ -1430,6 +1430,7 @@
     "stale": "你查看账单期间，这桌又下了新单，合计已更新为 {amount}。请核对账单后再次标记已付。",
     "paidInfo": "已用{method}付款，时间 {time}。",
     "paidToast": "{code} 已付款（{amount}），可以清台了。",
+    "notPaidToast": "{code} 没有记为已付款，请重新打开账单核对。",
     "failed": "连不上服务器，请检查网络后重试。",
     "errors": {
       "failed": "账单加载失败，请检查网络后重试。",
@@ -1445,6 +1446,7 @@
     "closeFree": "不用收款，关台",
     "nothingDue": "这桌应收 $0，不用收款。",
     "closedFreeToast": "{code} 桌已关台，没有收款",
+    "notClosedToast": "{code} 桌没有关台，请重新打开账单。",
     "changed": "这桌刚有变化，请再看一下账单。"
   },
   "TaxRules": {

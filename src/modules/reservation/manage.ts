@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
 import { localize } from "@/i18n/localized-text";
 import { routing, type Locale } from "@/i18n/routing";
+import { textInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { addDays, zonedParts } from "@/lib/time";
@@ -158,7 +159,7 @@ export async function getStaffFloor(branchId: number, now = new Date()): Promise
 /** 员工填的信息：入参不可信（server action 先 safeParse）。人数不受线上「最多几人」限制，只要 1–100 且找得到桌。 */
 export const reservationDetailsInput = z.object({
   partySize: z.int().min(1).max(100),
-  guestName: z.string().trim().min(1).max(80),
+  guestName: textInput().trim().min(1).max(80),
   phone: phoneField,
   note: noteField,
 });

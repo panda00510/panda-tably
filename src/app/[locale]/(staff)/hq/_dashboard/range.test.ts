@@ -37,6 +37,8 @@ describe("resolveRange", () => {
       { from: "yesterday", to: "today" },
       { from: "2026-12-01" }, // 缺 to
       { from: ["2026-12-01"], to: "2026-12-05" },
+      { from: "2026-13-45", to: "2026-12-05" }, // 以前直接抛错
+      { from: "0000-01-01", to: "0000-01-02" },
     ]) {
       expect(resolveRange({ range: "custom", ...bad }, TODAY)).toMatchObject({ preset: "7d", from: "2026-12-11", to: TODAY, problem: "invalid" });
     }
@@ -45,6 +47,8 @@ describe("resolveRange", () => {
   test(`a custom range is limited to ${MAX_RANGE_DAYS} days`, () => {
     expect(resolveRange({ range: "custom", from: "2026-09-16", to: "2026-12-17" }, TODAY)).toMatchObject({ preset: "7d", problem: "tooLong" }); // 93 天
     expect(resolveRange({ range: "custom", from: "2026-09-17", to: "2026-12-17" }, TODAY)).toMatchObject({ preset: "custom", problem: null }); // 正好 92 天
+    // 以前先把每一天展开再数：几千年的范围能把进程内存撑爆。
+    expect(resolveRange({ range: "custom", from: "2000-01-01", to: "2099-12-31" }, TODAY)).toMatchObject({ problem: "tooLong" });
   });
 });
 

@@ -21,7 +21,6 @@ import {
   markBatchServed,
   markLineServed,
   openTable,
-  SessionNotFoundError,
   submitCart,
   setServiceRequest,
   submitStaffOrder,
@@ -125,7 +124,7 @@ describe("cancelDish", () => {
     expect(await cancelDish(b.branchId, a.sessionId, input(a.riceLine, 1, 3), manager)).toEqual({ ok: false, reason: "not_found" });
     expect(await cancelDish(b.branchId, b.sessionId, input(a.riceLine, 1, 3), manager)).toEqual({ ok: false, reason: "not_found" });
     expect(await records(a.riceLine)).toEqual([]);
-    await expect(listStaffOrders(b.branchId, a.sessionId)).rejects.toThrow(SessionNotFoundError);
+    expect(await listStaffOrders(b.branchId, a.sessionId)).toEqual([]);
   });
 
   test("validation: reason from the list, a note for 'other', capped; never more than what is left", async () => {
@@ -238,7 +237,7 @@ describe("cancelled dishes everywhere else", () => {
     expect(line!.servedAt).toBeNull();
 
     const other = await setup();
-    expect(await acknowledgeCancellations(other.branchId, s.riceLine, ALL)).toEqual({ ok: true, changed: false });
+    expect(await acknowledgeCancellations(other.branchId, s.riceLine, ALL)).toEqual({ ok: false, reason: "not_found" });
     expect(await acknowledgeCancellations(s.branchId, s.riceLine, ALL)).toEqual({ ok: true, changed: true });
     const state = await listKitchenTickets(s.branchId);
     expect(state.open).toEqual([]);

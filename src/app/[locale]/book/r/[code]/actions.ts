@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { z } from "zod";
+import { dateInput } from "@/lib/input";
 import { clientIp } from "@/lib/client-ip";
 import { cancelByGuest, changeTimeByGuest, checkPublicLookup, getGuestChangeSlots, PUBLIC_CODE_PATTERN, type GuestResult } from "@/modules/reservation";
 import type { GuestActionResult, SlotsResponse } from "@/modules/reservation/components";
@@ -28,7 +29,7 @@ export async function changeBookingAction(code: string, startAt: string): Promis
 }
 
 export async function changeSlotsAction(code: string, date: string): Promise<SlotsResponse | null> {
-  if (!codeInput.safeParse(code).success || !z.iso.date().safeParse(date).success) return null;
+  if (!codeInput.safeParse(code).success || !dateInput.safeParse(date).success) return null;
   if (await limited()) return null;
   const { slots, nextDates } = await getGuestChangeSlots(code, date);
   return { slots: slots.map((s) => s.toISOString()), nextDates };

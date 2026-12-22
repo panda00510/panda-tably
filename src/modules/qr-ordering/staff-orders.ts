@@ -1,13 +1,16 @@
 import { db } from "@/lib/db";
 import type { StaffOrder } from "./cancel-types";
 import { listOrders } from "./cart";
-import { lockSession } from "./service";
+import { lockSession, SessionNotFoundError } from "./service";
 
-/** 员工桌台面板里的已点菜品（退菜从这里做）。限定本店：别店的会话抛 SessionNotFoundError。 */
+/** 员工桌台面板里的已点菜品（退菜从这里做）。限定本店：别店的、不存在的会话返回空列表。 */
 export async function listStaffOrders(branchId: number, sessionId: number): Promise<StaffOrder[]> {
   const orders = await db.transaction(async (tx) => {
     await lockSession(tx, branchId, sessionId);
     return listOrders(sessionId, tx);
+  }).catch((e) => {
+    if (e instanceof SessionNotFoundError) return [];
+    throw e;
   });
   return orders.map((o) => ({
     seq: o.seq,

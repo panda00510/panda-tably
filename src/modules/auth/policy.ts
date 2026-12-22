@@ -1,4 +1,5 @@
 import type { StaffRole } from "./schema";
+import { isDbId } from "@/lib/input";
 
 /** 做权限判断需要的最小员工信息。 */
 export type Actor = { id: number; role: StaffRole; branchId: number | null };
@@ -10,7 +11,7 @@ export const hasRole = (actor: Actor, min: StaffRole) => RANK[actor.role] >= RAN
 
 /** 总部管理员能进所有门店；分店经理和员工只能进自己挂靠的门店。 */
 export const canAccessBranch = (actor: Actor, branchId: number) =>
-  actor.role === "hq_admin" || actor.branchId === branchId;
+  isDbId(branchId) && (actor.role === "hq_admin" || actor.branchId === branchId); // 乱写的门店 id 谁都进不去
 
 /** 登录后的默认落地页。 */
 export const landingPath = (actor: Actor) => (actor.role === "hq_admin" ? "/hq" : `/branch/${actor.branchId}`);

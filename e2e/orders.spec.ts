@@ -9,7 +9,7 @@ import { localeTag, msg } from "./i18n";
 // → 全退光后不用收款直接关台。
 const branchId = () => Number(process.env.E2E_BRANCH_ID);
 const t = (key: string, vars?: Record<string, string | number>) => msg("en", key, vars);
-const KWAY = "Yangzhou Fried Rice";
+const FRIED = "Yangzhou Fried Rice";
 const RICE = "Hainanese Chicken Rice";
 
 test.use({ storageState: authFile("manager-en"), locale: localeTag.en, viewport: { width: 1024, height: 768 } });
@@ -32,11 +32,21 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
     await floor.getByRole("button", { name: t("FloorBoard.details", { code }), exact: true }).click();
     const panel = floor.getByRole("dialog").first();
     await panel.getByRole("button", { name: t("FloorBoard.addDishes"), exact: true }).click();
-    const kway = panel.getByRole("button", { name: new RegExp(`^${KWAY} `) });
-    await kway.click();
-    await kway.click();
+    const fried = panel.getByRole("button", { name: new RegExp(`^${FRIED} `) });
+    await fried.click();
+    await fried.click();
     await panel.getByRole("button", { name: new RegExp(`^${RICE} `) }).click();
     const sheet = floor.getByRole("dialog", { name: RICE });
+    await expect(sheet).toBeVisible();
+
+    // 返回键：弹层一起关掉、留在桌态页；没发出去的挑选还在。
+    await floor.goBack();
+    await expect(floor.getByRole("dialog")).toHaveCount(0);
+    await expect(floor).toHaveURL(new RegExp(`/branch/${branchId()}$`));
+    await floor.getByRole("button", { name: t("FloorBoard.details", { code }), exact: true }).click();
+    await panel.getByRole("button", { name: t("FloorBoard.addDishes"), exact: true }).click();
+    await expect(panel.getByRole("group", { name: FRIED, exact: true })).toContainText("2");
+    await panel.getByRole("button", { name: new RegExp(`^${RICE} `) }).click();
     await sheet.getByText("Roasted", { exact: true }).click();
     await sheet.getByLabel(t("Guest.noteLabel")).fill("no cucumber");
     await sheet.getByRole("button", { name: t("StaffOrder.addToOrder") }).click();
@@ -54,15 +64,15 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
 
     await guest.getByRole("button", { name: t("Guest.viewOrdered") }).click();
     const ordered = guest.getByRole("dialog");
-    await expect(ordered.getByText(KWAY)).toBeVisible();
+    await expect(ordered.getByText(FRIED)).toBeVisible();
 
     // ---------- 退一份没出的：厨房和客人都看到 ----------
     await kitchen.goto(`/branch/${branchId()}/kitchen`);
     const ticket = kitchen.getByRole("article").filter({ has: kitchen.getByRole("heading", { name: code, exact: true }) });
-    await expect(ticket).toContainText(KWAY);
+    await expect(ticket).toContainText(FRIED);
 
-    await panel.getByRole("button", { name: t("TableOrders.cancelLabel", { name: KWAY }), exact: true }).click();
-    const form = panel.getByRole("form", { name: t("TableOrders.cancelLabel", { name: KWAY }) });
+    await panel.getByRole("button", { name: t("TableOrders.cancelLabel", { name: FRIED }), exact: true }).click();
+    const form = panel.getByRole("form", { name: t("TableOrders.cancelLabel", { name: FRIED }) });
     const confirm = form.getByRole("button", { name: t("TableOrders.confirm", { quantity: 1 }), exact: true });
     await expect(confirm).toBeDisabled(); // 没选原因
     await expectAccessible(floor, "退菜表单");
@@ -71,11 +81,11 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
     await expect(panel.getByText(`1 cancelled · ${t("CancelReason.sold_out")}`)).toBeVisible();
 
     const notice = ticket.getByRole("alert");
-    await expect(notice).toContainText(t("Kitchen.cancelled", { quantity: 1, name: KWAY }));
+    await expect(notice).toContainText(t("Kitchen.cancelled", { quantity: 1, name: FRIED }));
     await expect(ordered.getByText("1 cancelled", { exact: true })).toBeVisible();
     await expectAccessible(kitchen, "出单页的退菜提示");
     await expectAccessible(guest, "客人已点的菜");
-    await notice.getByRole("button", { name: t("Kitchen.acknowledgeLabel", { name: KWAY }), exact: true }).click();
+    await notice.getByRole("button", { name: t("Kitchen.acknowledgeLabel", { name: FRIED }), exact: true }).click();
     await expect(ticket.getByRole("alert")).toHaveCount(0);
 
     // ---------- 经理退一道已经出了的 ----------
@@ -88,8 +98,8 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
     await expect(ordered.getByText(t("Guest.lineCancelled"), { exact: true })).toBeVisible();
 
     // ---------- 全退光：厨房马上被关台也能看到最后这条 ----------
-    await panel.getByRole("button", { name: t("TableOrders.cancelLabel", { name: KWAY }), exact: true }).click();
-    const last = panel.getByRole("form", { name: t("TableOrders.cancelLabel", { name: KWAY }) });
+    await panel.getByRole("button", { name: t("TableOrders.cancelLabel", { name: FRIED }), exact: true }).click();
+    const last = panel.getByRole("form", { name: t("TableOrders.cancelLabel", { name: FRIED }) });
     await last.getByText(t("CancelReason.changed_mind"), { exact: true }).click();
     await last.getByRole("button", { name: t("TableOrders.confirm", { quantity: 1 }), exact: true }).click();
     await expect(ordered.getByText(t("Guest.status.cancelled"), { exact: true }).first()).toBeVisible();
@@ -109,7 +119,7 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
     );
     expect(paid!.n).toBe(0);
 
-    await ticket.getByRole("button", { name: t("Kitchen.acknowledgeLabel", { name: KWAY }), exact: true }).click();
+    await ticket.getByRole("button", { name: t("Kitchen.acknowledgeLabel", { name: FRIED }), exact: true }).click();
     await expect(ticket).toHaveCount(0);
     await tableCard(floor, code, "cleaning").getByRole("button", { name: t("FloorBoard.clear"), exact: true }).click();
     await expect(tableCard(floor, code, "free")).toBeVisible();

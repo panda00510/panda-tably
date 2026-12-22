@@ -1,4 +1,5 @@
 import { devices, expect, type Browser, type Page } from "@playwright/test";
+import { query } from "./db";
 import { BASE_URL } from "./env";
 import { localeTag, msg, type Locale } from "./i18n";
 
@@ -25,6 +26,10 @@ export async function openTable(staff: Page, branchId: number, code: string) {
   await tableCard(staff, code, "free").getByRole("button", { name: msg("en", "FloorBoard.open"), exact: true }).click();
   await staff.getByRole("dialog").getByRole("button", { name: msg("en", "FloorBoard.openAction"), exact: true }).click();
   await expect(tableCard(staff, code, "dining")).toBeVisible();
+  // 桌卡是先变色、服务器后确认：等真的开了台再返回，否则客人页可能抢先打开，看到「还不能点菜」。
+  await expect
+    .poll(async () => (await query("select 1 from table_sessions s join dining_tables d on d.id = s.table_id where d.branch_id = $1 and d.code = $2 and s.status = 'open'", [branchId, code])).length)
+    .toBe(1);
 }
 
 /** 关台（没付款、没出菜都强制关）再清台，把桌还原成空桌。已经是空桌就什么也不做。 */

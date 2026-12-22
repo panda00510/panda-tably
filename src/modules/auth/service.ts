@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, count, eq, gt, lt } from "drizzle-orm";
 import { z } from "zod";
 import { routing } from "@/i18n/routing";
+import { dbId, textInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { getBranch } from "@/modules/branches";
@@ -32,11 +33,11 @@ const hashToken = (token: string) => createHash("sha256").update(token).digest("
 export const createStaffSchema = z
   .object({
     email: z.string().trim().pipe(z.email()).transform(normalizeEmail), // 登录时也会去空格，所以建号时同样容忍首尾空格
-    name: z.string().trim().min(1).max(100),
+    name: textInput().trim().min(1).max(100),
     // 只限长度，不强制「大小写+数字+符号」（NIST 800-63B）。上限防止超长输入拖慢哈希。
     password: z.string().min(10).max(128),
     role: z.enum(STAFF_ROLES),
-    branchId: z.int().positive().nullable().default(null),
+    branchId: dbId.nullable().default(null),
     locale: z.enum(routing.locales).default(routing.defaultLocale),
   })
   .refine((s) => (s.role === "hq_admin") === (s.branchId === null), {
@@ -105,11 +106,14 @@ export async function login(emailInput: string, password: string, ip: string): P
   const email = normalizeEmail(emailInput);
   const since = new Date(Date.now() - FAILURE_WINDOW_MS);
 
+  // 先记一条再数（数到的包含自己）：「先数后记」时，同时发出的一批请求读到的都是旧值，会一起通过。密码对了再删掉。
+  const [attempt] = await db.insert(loginFailures).values({ email, ip }).returning({ id: loginFailures.id });
   const [[byEmail], [byIp]] = await Promise.all([
     db.select({ n: count() }).from(loginFailures).where(and(eq(loginFailures.email, email), gt(loginFailures.at, since))),
     db.select({ n: count() }).from(loginFailures).where(and(eq(loginFailures.ip, ip), gt(loginFailures.at, since))),
   ]);
-  if ((byEmail?.n ?? 0) >= MAX_FAILURES_PER_EMAIL || (byIp?.n ?? 0) >= MAX_FAILURES_PER_IP) {
+  if ((byEmail?.n ?? 0) > MAX_FAILURES_PER_EMAIL || (byIp?.n ?? 0) > MAX_FAILURES_PER_IP) {
+    await db.delete(loginFailures).where(eq(loginFailures.id, attempt!.id)); // 被挡下的不累计，否则锁定会一直续下去
     return { ok: false, reason: "rate_limited" };
   }
 
@@ -120,7 +124,6 @@ export async function login(emailInput: string, password: string, ip: string): P
 
   const valid = row ? await verifyPassword(password, row.passwordHash) : (await burnPasswordCheck(password), false);
   if (!row || !valid || !row.isActive) {
-    await db.insert(loginFailures).values({ email, ip });
     // ponytail: 顺手清理一天前的失败记录，量大时改成定时任务。
     await db.delete(loginFailures).where(lt(loginFailures.at, new Date(Date.now() - DAY_MS)));
     return { ok: false, reason: "invalid_credentials" };

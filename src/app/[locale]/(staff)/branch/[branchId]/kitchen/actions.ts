@@ -1,14 +1,12 @@
 "use server";
 
-import { z } from "zod";
+import { dbId } from "@/lib/input";
 import { requireBranchAccess } from "@/modules/auth";
 import { acknowledgeCancellations, listKitchenTickets, markBatchServed, markLineServed, undoBatchServed, undoLineServed, type KitchenActionResult, type KitchenOpResult } from "@/modules/qr-ordering";
 
 // 出单列表的操作。server action 可被任何页面调用，所以每个都自己查权限：出单是现场操作，本店所有员工都能做。
 // 批次 / 订单行 id 来自浏览器，不可信：先用 zod 拦，门店范围由 service 按 branchId 限定（别店的一律「不存在」）。
 // 无论成败都带回最新的列表，界面直接用它覆盖乐观更新的结果。
-
-const idInput = z.int().positive();
 
 async function respond(branchId: number, result: KitchenOpResult | "invalid"): Promise<KitchenActionResult> {
   const state = await listKitchenTickets(branchId);
@@ -18,7 +16,7 @@ async function respond(branchId: number, result: KitchenOpResult | "invalid"): P
 
 async function run(branchId: number, id: number, op: (branchId: number, id: number) => Promise<KitchenOpResult | "invalid">) {
   await requireBranchAccess(branchId);
-  const ok = idInput.safeParse(id);
+  const ok = dbId.safeParse(id);
   return respond(branchId, ok.success ? await op(branchId, ok.data) : "invalid");
 }
 
@@ -40,5 +38,5 @@ export async function undoLineAction(branchId: number, lineId: number) {
 
 /** 「知道了」：厨房看到了这道菜的退菜。 */
 export async function acknowledgeCancelAction(branchId: number, lineId: number, upTo: number) {
-  return run(branchId, lineId, async (branch, line) => (idInput.safeParse(upTo).success ? acknowledgeCancellations(branch, line, upTo) : "invalid"));
+  return run(branchId, lineId, async (branch, line) => (dbId.safeParse(upTo).success ? acknowledgeCancellations(branch, line, upTo) : "invalid"));
 }

@@ -1,5 +1,6 @@
 import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { z, ZodError } from "zod";
+import { isStorableText, textInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { isUniqueViolation } from "@/lib/db/errors";
@@ -32,8 +33,7 @@ export const createBranchSchema = z.object({
     .max(60),
   name: requiredLocalizedTextInput(),
   address: localizedTextInput().default({}),
-  phone: z
-    .string()
+  phone: textInput()
     .trim()
     .max(30)
     .nullable()
@@ -114,6 +114,7 @@ export async function getBranch(id: number, exec: Pick<typeof db, "select"> = db
 
 /** C 端订座链接用 slug 找门店；停业门店不对外。 */
 export async function getActiveBranchBySlug(slug: string): Promise<Branch | null> {
+  if (!isStorableText(slug)) return null;
   const [row] = await db
     .select()
     .from(branches)

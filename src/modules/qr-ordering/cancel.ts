@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
+import { dbId } from "@/lib/input";
 import type { Executor } from "@/modules/branch-tables";
 import { CANCEL_NOTE_MAX, CANCEL_REASONS, type CancelFailReason } from "./cancel-types";
 import { idempotencyKey, noteInput } from "./cart";
@@ -10,7 +11,7 @@ import { lockSession, SessionNotFoundError, type TableSession } from "./service"
 
 export const cancelInput = z
   .object({
-    lineId: z.int().positive(),
+    lineId: dbId,
     quantity: z.int().min(1).max(20),
     expectedRemaining: z.int().min(1).max(20),
     reason: z.enum(CANCEL_REASONS),

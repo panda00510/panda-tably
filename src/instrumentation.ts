@@ -1,6 +1,4 @@
-// Next 服务启动时执行一次：环境变量有误就让进程起不来，错误信息列出所有有问题的变量名。
+// Next 服务启动时执行一次。只有 Node 运行时要做事；Node 专用的代码放在单独文件里，Edge 版本的打包不会碰到它。
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { getEnv } = await import("@/lib/env");
-  getEnv();
+  if (process.env.NEXT_RUNTIME === "nodejs") await import("./instrumentation-node");
 }
