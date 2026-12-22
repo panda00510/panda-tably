@@ -6,8 +6,8 @@ import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { localizedTextInput, requiredLocalizedTextInput } from "@/i18n/localized-text-input";
 import { routing, type Locale } from "@/i18n/routing";
-import { zonedParts } from "@/lib/time";
-import { resolveOpenIntervals, specialDatesSchema, weeklyHoursSchema, type OpenInterval, type SpecialDate, type WeeklyPeriod } from "./hours";
+import { addDays, zonedParts } from "@/lib/time";
+import { businessDays, resolveOpenIntervals, specialDatesSchema, weeklyHoursSchema, type BusinessDay, type OpenInterval, type SpecialDate, type WeeklyPeriod } from "./hours";
 import { branchHours, branchSpecialDates, branches, brandSettings } from "./schema";
 
 export type Branch = typeof branches.$inferSelect;
@@ -217,6 +217,19 @@ export async function getOpenIntervals(branch: Branch, date: string): Promise<Op
   if (!isDate(date)) return [];
   const [weekly, specials] = await Promise.all([getWeeklyHours(branch.id), specialDatesOn(branch.id, [date])]);
   return resolveOpenIntervals(weekly, specials[0], date, branch.timezone);
+}
+
+/** [from, to]（含两端）里每个营业日的时间段，见 businessDays。一共两条查询，和天数无关。 */
+export async function getBusinessDays(branch: Branch, from: string, to: string): Promise<BusinessDay[]> {
+  const [weekly, specials] = await Promise.all([getWeeklyHours(branch.id), listSpecialDates(branch.id, { from: addDays(from, -1) })]);
+  return businessDays(weekly, specials, branch.timezone, from, to);
+}
+
+/** now 属于哪个营业日。 */
+export async function currentBusinessDate(branch: Branch, now = new Date()): Promise<string> {
+  const today = zonedParts(now, branch.timezone).date;
+  const [{ from }] = (await getBusinessDays(branch, today, today)) as [BusinessDay];
+  return now < from ? addDays(today, -1) : today;
 }
 
 /** 某个瞬间门店是否在营业：看当天和前一天的营业区间（前一天跨午夜延续过来的也算），特殊日期同样生效。 */

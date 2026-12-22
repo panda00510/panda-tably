@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { dateInput, textInput } from "@/lib/input";
-import { isoWeekdayOf, timeToMinutes, zonedParts, zonedToUtc } from "@/lib/time";
+import { addDays, isoWeekdayOf, timeToMinutes, zonedParts, zonedToUtc } from "@/lib/time";
 
 /**
  * 每周营业时段。一天可以有多段（午市 + 晚市）。
@@ -112,6 +112,30 @@ export function resolveOpenIntervals(
   timeZone: string,
 ): OpenInterval[] {
   return special ? intervalsFromPeriods(special.periods, date, timeZone) : openIntervalsOn(weekly, date, timeZone);
+}
+
+/** 营业日 day 覆盖的时间段 [from, to)。 */
+export type BusinessDay = { day: string; from: Date; to: Date };
+
+/**
+ * [from, to]（含两端）里每个营业日的时间段。默认是门店本地 0 点到次日 0 点；前一个营业日跨午夜延续进来的那截归前一天，
+ * 本营业日跨到次日的那截归本天。相邻两天首尾相接，任何瞬间恰好属于一天。全站只有这一个口径（订座、候位、日结、看板）。
+ */
+export function businessDays(weekly: readonly WeeklyPeriod[], specials: readonly SpecialDate[], timeZone: string, from: string, to: string): BusinessDay[] {
+  const special = new Map(specials.map((s) => [s.date, s]));
+  const startOf = (day: string) => {
+    const prev = addDays(day, -1);
+    const ends = resolveOpenIntervals(weekly, special.get(prev), prev, timeZone).map((i) => i.end.getTime());
+    return new Date(Math.max(zonedToUtc(day, 0, timeZone).getTime(), ...ends));
+  };
+  const days: BusinessDay[] = [];
+  let start = startOf(from);
+  for (let day = from; day <= to; day = addDays(day, 1)) {
+    const end = startOf(addDays(day, 1));
+    days.push({ day, from: start, to: end });
+    start = end;
+  }
+  return days;
 }
 
 const dayPeriodSchema = z

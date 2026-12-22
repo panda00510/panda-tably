@@ -1556,12 +1556,12 @@
     },
     "notes": {
       "title": "How these numbers are calculated",
-      "timeZone": "Dates are calendar days in each branch's own time zone: a Tokyo branch's 17 Dec starts at Tokyo midnight, a Singapore branch's at Singapore midnight. The daily chart adds branches up by that date label. Today, last 7 days and last 30 days count back from the reference day shown above.",
-      "revenue": "Revenue counts paid bills only, on the day they were paid, including service charge and GST. Unpaid and open bills are not counted.",
+      "timeZone": "Dates are business days in each branch's own time zone: a late night that runs past midnight counts to the evening it started, the same as the daily closing and the reservation list. The daily chart adds branches up by that date label. Today, last 7 days and last 30 days count back from the reference day shown above.",
+      "revenue": "Revenue counts paid bills only, on the business day they were paid, including service charge and GST. Unpaid and open bills are not counted.",
       "bookings": "Bookings are counted on the day the reservation starts. Covers are guests at tables opened that day, walk-ins included.",
       "noShow": "No-show rate = no-shows ÷ (arrived + no-shows). Cancelled bookings and ones nobody has marked yet are left out of the denominator.",
       "turnover": "Table turnover = seatings ÷ (active tables × days with at least one seating). It uses the branch's current table count.",
-      "spend": "Spend per cover = revenue ÷ guests at finished seatings. It is hidden while any of those seatings has no party size."
+      "spend": "Spend per cover = revenue ÷ guests at finished seatings, including tables closed without payment. It is hidden while any of those seatings has no party size."
     },
     "export": {
       "menu": "Export",
