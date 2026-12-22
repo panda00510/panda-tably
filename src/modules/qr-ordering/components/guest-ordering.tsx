@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { useBackClose } from "@/components/use-back-close";
 import { localize } from "@/i18n/localized-text";
 import { cn } from "@/lib/utils";
 import type { GuestCategory, GuestDish, GuestRequest, GuestState } from "../guest-types";
@@ -123,15 +124,23 @@ export function GuestOrdering({
   const narrowed = filterCount(filters) > 0;
   const dish = live.flatMap((c) => c.items).find((d) => d.id === dishId) ?? null;
 
+  const onCartOpenChange = (open: boolean) => {
+    setCartOpen(open);
+    if (!open) store.resetSubmit(); // 关掉弹层 = 看过了结果（已发送 / 过期提示）
+  };
+  // 手机返回键关掉最上面的弹层，不离开点单页。这一餐结束时弹层跟着没了，那条历史记录也退掉。
+  useBackClose(!view.closed && (cartOpen || (dishOpen && dish !== null) || serviceOpen || filterOpen), () => {
+    if (cartOpen) onCartOpenChange(false);
+    setDishOpen(false);
+    setServiceOpen(false);
+    setFilterOpen(false);
+  });
+
   if (view.closed) return <VisitEnded token={token} sessionKey={sessionKey} />;
 
   const openCart = (to: SheetTab) => {
     setTab(to);
     setCartOpen(true);
-  };
-  const onCartOpenChange = (open: boolean) => {
-    setCartOpen(open);
-    if (!open) store.resetSubmit(); // 关掉弹层 = 看过了结果（已发送 / 过期提示）
   };
   const openDish = (d: GuestDish) => {
     setDishId(d.id);

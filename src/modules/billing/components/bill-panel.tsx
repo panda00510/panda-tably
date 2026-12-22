@@ -2,7 +2,7 @@
 
 import { Banknote, CreditCard, RefreshCw, Wallet, type LucideIcon } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -70,6 +70,14 @@ export function BillPanel({
     setAttempt((a) => a + 1);
   };
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const pay = async () => {
     if (!bill || !method) return;
     setPaying(true);
@@ -77,6 +85,13 @@ export function BillPanel({
     setPaying(false);
     if (!r) return void toast.error(t("failed"));
     onFloor(r.floor);
+    // 面板在付款途中被关掉（返回键、关闭按钮）：没收成款不能悄无声息。
+    // 这时也不调 onDismiss，免得关掉员工后来打开的另一张桌的面板。
+    if (!mounted.current) {
+      if (r.ok) toast.success(t("paidToast", { code: tableCode, amount: money(r.bill.totalCents) }));
+      else toast.error(t("notPaidToast", { code: tableCode }));
+      return;
+    }
     if (!r.ok && r.error === "unserved") return setUnserved(r.unserved);
     if (r.ok) {
       toast.success(t("paidToast", { code: tableCode, amount: money(r.bill.totalCents) }));
