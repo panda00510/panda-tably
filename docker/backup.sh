@@ -12,6 +12,7 @@ KEEP=${BACKUP_KEEP:-14}
 HOUR=${BACKUP_HOUR_UTC:-19} # 19:00 UTC = 新加坡凌晨 3 点
 
 case $KEEP in '' | *[!0-9]* | 0*) echo "BACKUP_KEEP 必须是 ≥1 的整数" >&2 && exit 2 ;; esac
+case $HOUR in 0[0-9]) HOUR=${HOUR#0} ;; esac
 case $HOUR in [0-9] | 1[0-9] | 2[0-3]) ;; *) echo "BACKUP_HOUR_UTC 必须是 0–23" >&2 && exit 2 ;; esac
 
 # 本库的备份，新的在前
@@ -43,6 +44,14 @@ daemon)
   trap 'exit 0' TERM INT
   echo "[backup] 每天 ${HOUR}:00 UTC 之后备份到 $DIR，保留 $KEEP 份"
   while :; do
+    # 首次部署时迁移还没跑完：别把空库当备份存下来。连不上库等其他错误照常走下面的 dump，由它报出来。
+    case $(psql -Atc 'select count(*) from drizzle.__drizzle_migrations' 2>&1) in
+    0 | *'does not exist'*)
+      sleep 5 &
+      wait $!
+      continue
+      ;;
+    esac
     now=$(date -u +%s)
     # 最近一个应该备份的时刻；最新的备份比它早（或还没有备份）就备
     due=$((now - (now - HOUR * 3600) % 86400))
