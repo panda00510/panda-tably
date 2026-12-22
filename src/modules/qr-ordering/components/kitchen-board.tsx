@@ -185,6 +185,9 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
     </Button>
   );
 
+  // 只剩退菜提示的票不算「待出」。
+  const waiting = state.open.filter((ticket) => ticket.lines.some(toServe)).length;
+
   return (
     <div className={cn("space-y-4", full && "fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background p-4")}>
       {offline && (
@@ -199,8 +202,8 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
         <div className="flex items-baseline gap-3">
           <h1 className="text-xl font-semibold tracking-tight max-sm:sr-only">{t("title")}</h1>
           <p aria-live="polite" className={cn("flex items-center gap-2 font-semibold", full ? "text-2xl" : "text-sm")}>
-            <span className={cn("size-2 rounded-full", state.open.length > 0 ? "bg-status-dining" : "bg-brand")} />
-            {t("waiting", { count: state.open.length })}
+            <span className={cn("size-2 rounded-full", waiting > 0 ? "bg-status-dining" : "bg-brand")} />
+            {t("waiting", { count: waiting })}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
