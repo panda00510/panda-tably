@@ -159,18 +159,27 @@ describe("waitlist", () => {
     expect(await row()).toMatchObject({ name: ANONYMISED_NAME, phone: null, status: "left" });
   });
 
-  test("one branch failing does not stop the purge of the others", async () => {
-    const { branchId } = await setup([2]);
-    await add(branchId, { name: "Still purged", phone: "91234567" }, at("23:30"));
-    // 第一家（按 id 排序，一定不是刚建的这家）出错。
-    const spy = vi.spyOn(businessDay, "currentBusinessDate").mockRejectedValueOnce(new Error("boom"));
+  test("one branch failing does not stop the purge of the others, and branches with nothing to scrub are not visited", async () => {
+    const [bad, good, idle] = [await setup([2]), await setup([2]), await setup([2])];
+    for (const b of [bad, good]) await add(b.branchId, { name: "Still here", phone: "91234567" }, at("23:30"));
+    const original = businessDay.currentBusinessDate;
+    const spy = vi.spyOn(businessDay, "currentBusinessDate").mockImplementation((branch, now) => (branch.id === bad.branchId ? Promise.reject(new Error("boom")) : original(branch, now)));
+    const row = async (branchId: number) => (await db.select().from(waitlistEntries).where(eq(waitlistEntries.branchId, branchId)))[0];
     try {
       await expect(purgeWaitlists(at("02:30", "2026-12-19"))).rejects.toThrow(/1 家门店清理失败.*boom/);
+      expect(await row(good.branchId)).toMatchObject({ name: ANONYMISED_NAME, phone: null });
+      expect(await row(bad.branchId)).toMatchObject({ name: "Still here" });
+      const visited = spy.mock.calls.map(([branch]) => branch.id);
+      expect(visited).toContain(good.branchId);
+      expect(visited).not.toContain(idle.branchId);
+      // 清完的门店下一轮不再访问。
+      spy.mockClear();
+      await purgeWaitlists(at("02:30", "2026-12-19")).catch(() => {});
+      expect(spy.mock.calls.map(([branch]) => branch.id)).not.toContain(good.branchId);
     } finally {
       spy.mockRestore();
+      await purgeWaitlists(at("02:30", "2026-12-19"));
     }
-    const [row] = await db.select().from(waitlistEntries).where(eq(waitlistEntries.branchId, branchId));
-    expect(row).toMatchObject({ name: ANONYMISED_NAME, phone: null });
   });
 });
 

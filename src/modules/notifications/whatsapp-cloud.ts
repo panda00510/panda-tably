@@ -93,7 +93,7 @@ function scrub(text: string, cfg: CloudApiConfig, to: string): string {
  * 为什么只发模板：商家主动发给「24 小时内没给商家发过消息」的客人，Meta 只允许发事先审核通过的模板消息，
  * 纯文本会被拒（131047），整批通知都会 dead。所以这里**永远不发 type=text**：
  * 某类通知没配模板名 → 按日志适配器处理（只记日志、标记已处理），不发出任何东西。
- * Cloud API 没有幂等键：worker 崩在「已发出、未提交」之间时，同一条消息可能重发一次（至少一次投递）。
+ * Cloud API 没有幂等键：worker 崩在「已发出、未回写」之间时，同一条消息可能重发一次（至少一次投递）。
  * 本适配器没有对真实服务调用过，只用注入的 fetch 测过请求格式和错误分类。
  */
 export function createCloudApiAdapter(cfg: CloudApiConfig, fetchImpl: typeof fetch = fetch): WhatsAppAdapter {

@@ -140,7 +140,7 @@ export async function createStaffAccount(actor: { id: number }, input: unknown):
 
   return inAdminTx(actor.id, async (tx, me) => {
     if (!canManageStaff(me, data)) return fail("forbidden");
-    if (data.branchId !== null && !(await getBranch(data.branchId))) return fail("branch_not_found");
+    if (data.branchId !== null && !(await getBranch(data.branchId, tx))) return fail("branch_not_found");
     const [row] = await tx
       .insert(staffUsers)
       .values({ ...fields, passwordHash, brandId: me.brandId })
@@ -173,7 +173,7 @@ export async function updateStaffAccount(actor: { id: number }, id: number, inpu
     // 改前、改后都得在操作者的管辖内：分店经理不能把员工升成经理，也不能把员工转到别的门店。
     if (!canManageStaff(me, target) || !canManageStaff(me, next)) return fail("forbidden");
     if (target.id === me.id && (next.role !== target.role || next.branchId !== target.branchId)) return fail("self");
-    if (next.branchId !== null && next.branchId !== target.branchId && !(await getBranch(next.branchId))) return fail("branch_not_found");
+    if (next.branchId !== null && next.branchId !== target.branchId && !(await getBranch(next.branchId, tx))) return fail("branch_not_found");
     if (target.role === "hq_admin" && target.isActive && next.role !== "hq_admin" && !(await hasOtherActiveAdmin(tx, me, target.id))) {
       return fail("last_admin");
     }

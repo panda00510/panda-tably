@@ -15,6 +15,8 @@ export default defineConfig({
     // 测试永远连测试库，绝不碰开发库。
     env: testDatabaseUrl ? { DATABASE_URL: testDatabaseUrl } : {},
     globalSetup: ["./src/lib/db/test-global-setup.ts"],
+    // 事务里另取连接的自动检测（见文件头），永远开着。
+    setupFiles: ["./src/lib/db/test-tx-guard.ts"],
     // next-intl 的 ESM 产物写的是 "next/navigation"（无扩展名），交给 Node 原生加载会解析失败；让 Vitest 转译它。
     server: { deps: { inline: ["next-intl"] } },
   },

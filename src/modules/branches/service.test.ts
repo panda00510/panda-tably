@@ -89,6 +89,21 @@ describe("weekly hours", () => {
   });
 });
 
+describe("two people saving at the same moment", () => {
+  test("weekly hours and special dates end up as one of the two versions, never a mix", async () => {
+    const branch = await makeBranch();
+    const days = (opensAt: string, closesAt: string) => [1, 2, 3, 4, 5].map((weekday) => ({ weekday, opensAt, closesAt }));
+    const now = new Date("2026-12-14T12:00:00+08:00");
+    const closed = (date: string) => [{ date, periods: [], note: "" }];
+    for (let i = 0; i < 5; i++) {
+      await Promise.all([replaceWeeklyHours(branch.id, days("09:00", "11:00")), replaceWeeklyHours(branch.id, days("12:00", "14:00"))]);
+      expect(new Set((await getWeeklyHours(branch.id)).map((p) => p.opensAt)).size).toBe(1);
+      await Promise.all([replaceSpecialDates(branch.id, closed("2026-12-20"), now), replaceSpecialDates(branch.id, closed("2026-12-21"), now)]);
+      expect(await listSpecialDates(branch.id)).toHaveLength(1);
+    }
+  });
+});
+
 describe("branches", () => {
   test("inactive branches are hidden from the public slug lookup", async () => {
     const open = await makeBranch();

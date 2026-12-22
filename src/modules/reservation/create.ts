@@ -176,13 +176,11 @@ export async function createReservation(
       if (again) throw new AlreadyExists(again);
 
       const brandPhone = and(eq(reservations.brandId, CURRENT_BRAND_ID), eq(reservations.phone, input.phone));
-      const [[perDay], [upcoming]] = await Promise.all([
-        tx
-          .select({ n: count() })
-          .from(reservations)
-          .where(and(brandPhone, eq(reservations.branchId, input.branchId), inArray(reservations.status, ACTIVE), gte(reservations.startAt, dayStart), lt(reservations.startAt, dayEnd))),
-        tx.select({ n: count() }).from(reservations).where(and(brandPhone, eq(reservations.status, "confirmed"), gt(reservations.startAt, now))),
-      ]);
+      const [perDay] = await tx
+        .select({ n: count() })
+        .from(reservations)
+        .where(and(brandPhone, eq(reservations.branchId, input.branchId), inArray(reservations.status, ACTIVE), gte(reservations.startAt, dayStart), lt(reservations.startAt, dayEnd)));
+      const [upcoming] = await tx.select({ n: count() }).from(reservations).where(and(brandPhone, eq(reservations.status, "confirmed"), gt(reservations.startAt, now)));
       // 员工代客订座不受防刷上限约束（电话订座、老客一次订几天都是正常的）；占桌的防撞单仍由排他约束裁决。
       if (!staff && ((perDay?.n ?? 0) >= LIMITS.perPhonePerDay || (upcoming?.n ?? 0) >= LIMITS.perPhoneUpcoming)) return { ok: false, reason: "phone_limit" };
 
