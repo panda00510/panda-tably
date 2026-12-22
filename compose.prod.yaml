@@ -59,7 +59,7 @@ services:
     <<: [*logging, *runtime-env]
     build: { context: ., target: tools }
     restart: unless-stopped
-    # 收到停止信号后会处理完当前一批再退出（一批最多 20 条，每条发送最多等 15 秒），给足时间。
+    # 收到停止信号后会处理完当前一批再退出（逐条发送，每条最多等 15 秒），给足时间。超时被强杀也不丢：那一条的领取到期后会重发。
     stop_grace_period: 60s
     # worker 每处理完一批写一次心跳文件；超过 11 分钟没写（卡住或一直连不上数据库）就标成 unhealthy。
     healthcheck:
