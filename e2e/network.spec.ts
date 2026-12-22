@@ -93,6 +93,20 @@ test("服务器办了、回信丢了：自动重试不会多加一份、多下�
   }
 });
 
+test("客人先扫码、员工后开台：菜单自己出现，不用重新扫码", async ({ page: staff, browser }) => {
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  try {
+    await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
+    await expect(guest.getByRole("heading", { name: t("Guest.notSeated.not_open.title") })).toBeVisible();
+    await openTable(staff, raceBranchId(), "R1");
+    await expect(addBarley(guest)).toBeVisible();
+  } finally {
+    await phone.context.close();
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
 test("响应慢的时候先出骨架屏（订座页、点单页）", async ({ page: staff, browser }) => {
   const phone = await guestPhone(browser);
   const guest = phone.page;

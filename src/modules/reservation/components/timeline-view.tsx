@@ -201,7 +201,7 @@ export function TimelineView({
                               data-gap={item.start}
                               aria-label={t("timeline.gap", { time: time(item.start), code: table.code })}
                               onClick={() => onGap(table, item.start)}
-                              className="group absolute inset-y-1 flex items-center justify-center rounded-md text-brand outline-none hover:bg-brand-soft focus-visible:bg-brand-soft focus-visible:ring-3 focus-visible:ring-ring/50"
+                              className="group absolute inset-y-1 z-[4] flex items-center justify-center rounded-md text-brand outline-none hover:bg-brand-soft focus-visible:bg-brand-soft focus-visible:ring-3 focus-visible:ring-ring/50"
                               style={{ left: left + 1, width: w - 2 }}
                             >
                               <Plus aria-hidden className="size-4 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
@@ -236,7 +236,7 @@ export function TimelineView({
                               onClick={() => onOpen(r.id)}
                               className={cn(
                                 "absolute inset-y-1 overflow-hidden rounded-md border-l-4 px-1.5 text-left text-xs leading-tight whitespace-nowrap shadow-xs outline-none focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring",
-                                r.status === "completed" ? "z-[4]" : "z-[5]",
+                                r.status === "completed" ? "z-[3]" : "z-[5]", // 已结束的不占桌：压在空档按钮（z-4）下面，否则空出来的时段点不到
                                 tone === "late" && "border",
                                 blockTone[tone],
                               )}
