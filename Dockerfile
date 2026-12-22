@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # 多阶段构建，一份 Dockerfile 出两个镜像：
 #   --target app    Next.js 服务（standalone 产物，只含运行必需的文件，非 root 运行）
-#   --target tools  运维工具镜像：数据库迁移（drizzle-kit）、通知 worker、建管理员账号。带完整依赖和源码，体积大，但只在内部跑。
+#   --target tools  运维工具镜像：数据库迁移、通知 worker、建管理员账号。带完整依赖和源码，体积大，但只在内部跑。
 # 构建不需要任何密钥：运行时变量（DATABASE_URL、APP_URL、WHATSAPP_*…）全部在容器启动时注入，见 compose.prod.yaml。
 ARG NODE_VERSION=24
 
@@ -31,7 +31,7 @@ COPY scripts ./scripts
 COPY src ./src
 COPY messages ./messages
 USER node
-# 默认命令 = 通知 worker。迁移：node_modules/.bin/drizzle-kit migrate；建管理员：node --import tsx scripts/create-staff.mts
+# 默认命令 = 通知 worker。迁移：node --import tsx scripts/migrate.mts；建管理员：node --import tsx scripts/create-staff.mts
 CMD ["node", "--import", "tsx", "scripts/worker.mts"]
 
 # ---- 应用镜像（放在最后：不指定 --target 时构建的就是它）----

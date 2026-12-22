@@ -8,7 +8,7 @@ const globalForDb = globalThis as unknown as { pgPool?: Pool };
 
 /**
  * 数据库忙或出故障时，请求在这些时间内报错（页面给出错提示和重试），而不是一直转圈。单位毫秒。
- * 只管本应用的连接池（网站、通知 worker、seed）：迁移（drizzle-kit）和备份（pg_dump）自己连库，不受影响。
+ * 只管本应用的连接池（网站、通知 worker、seed）：迁移（scripts/migrate.mts）和备份（pg_dump）自己连库，不受影响。
  * 前三项是数据库端的限制；query_timeout 是兜底：数据库连话都回不了（卡死、网络断）时才轮到它，所以要比它们长。
  */
 export const POOL_TIMEOUTS = {

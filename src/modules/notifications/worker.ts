@@ -53,6 +53,8 @@ export type WorkerOptions = {
   /** 默认 processDueNotifications；测试里注入以限定只处理自己的行。 */
   processBatch?: typeof processDueNotifications;
   log?: Pick<Console, "info" | "error">;
+  /** 每成功处理完一批（包括空批）调一次：scripts/worker.mts 用它写心跳文件，给容器健康检查看。 */
+  onBatch?: () => void;
 };
 
 const MAX_ERROR_WAIT_MS = 60_000;
@@ -84,6 +86,7 @@ export async function runWorker(opts: WorkerOptions): Promise<void> {
     try {
       const r = await processBatch({ adapter, limit: batchSize });
       failures = 0;
+      opts.onBatch?.();
       const handled = r.sent + r.retried + r.dead;
       if (handled > 0) log.info(`[worker] sent=${r.sent} retried=${r.retried} dead=${r.dead}`);
       if (handled >= batchSize) wait = 0;
