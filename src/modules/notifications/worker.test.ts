@@ -54,14 +54,16 @@ describe("runWorker", () => {
 
   test("stops promptly when aborted while waiting, and does not start another batch", async () => {
     let calls = 0;
+    let beats = 0; // onBatch（心跳）：成功的批次才算
     const stop = new AbortController();
-    const running = runWorker({ adapter: logAdapter, signal: stop.signal, intervalMs: 60_000, processBatch: async () => (calls++, { sent: 0, retried: 0, dead: 0 }), log: quiet });
+    const running = runWorker({ adapter: logAdapter, signal: stop.signal, intervalMs: 60_000, processBatch: async () => (calls++, { sent: 0, retried: 0, dead: 0 }), log: quiet, onBatch: () => beats++ });
     await until(() => calls === 1);
     const t0 = Date.now();
     stop.abort();
     await running;
     expect(Date.now() - t0).toBeLessThan(1_000);
     expect(calls).toBe(1);
+    expect(beats).toBe(1);
   });
 
   test("an already-aborted signal never touches the database", async () => {

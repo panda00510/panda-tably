@@ -1,11 +1,19 @@
-# 生产部署示例：应用 + 通知 worker + PostgreSQL，单机 Docker Compose。只是示例文件，不会被任何脚本自动执行。
+# 生产部署示例：应用 + 通知 worker + PostgreSQL + 每日备份，单机 Docker Compose。不会被任何脚本自动执行。
 # 用法（在服务器上，详见 README「部署」一节）：
 #   cp .env.example .env.prod   # 然后按注释填好（至少 POSTGRES_PASSWORD、APP_URL）；.env.prod 不进版本库
-#   docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
+#   docker compose -f compose.prod.yaml --env-file .env.prod up -d --build --wait
 # 启动顺序：db 健康 → migrate 跑完迁移并退出 → app 和 worker 才启动。
 # 应用只监听本机 127.0.0.1:3000，前面要放一个负责 HTTPS 的反向代理（Caddy / nginx），数据库端口不对外发布。
 # 项目名决定容器、网络、数据卷的名字。不能叫 panda-tably：那是本地开发库（compose.yaml）的项目名，同一台机器上跑本文件会接管开发库的容器和数据卷。
 name: panda-tably-prod
+
+# 容器日志按大小轮转（每个服务最多 5 × 10 MB），不会把磁盘写满。
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
 
 x-runtime-env: &runtime-env
   env_file: .env.prod
@@ -15,6 +23,7 @@ x-runtime-env: &runtime-env
 
 services:
   db:
+    <<: *logging
     image: postgres:18-alpine
     restart: unless-stopped
     environment:
@@ -30,16 +39,16 @@ services:
       retries: 20
 
   migrate:
-    <<: *runtime-env
+    <<: [*logging, *runtime-env]
     build: { context: ., target: tools }
-    command: ["node_modules/.bin/drizzle-kit", "migrate"]
+    command: ["node", "--import", "tsx", "scripts/migrate.mts"]
     restart: "no"
     depends_on:
       db: { condition: service_healthy }
 
   app:
-    <<: *runtime-env
-    build: { context: ., target: app }
+    <<: [*logging, *runtime-env]
+    build: { context: ., target: app } # 健康检查写在 Dockerfile 里
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"
@@ -47,13 +56,45 @@ services:
       migrate: { condition: service_completed_successfully }
 
   worker:
-    <<: *runtime-env
+    <<: [*logging, *runtime-env]
     build: { context: ., target: tools }
     restart: unless-stopped
     # 收到停止信号后会处理完当前一批再退出（一批最多 20 条，每条发送最多等 15 秒），给足时间。
     stop_grace_period: 60s
+    # worker 每处理完一批写一次心跳文件；超过 11 分钟没写（卡住或一直连不上数据库）就标成 unhealthy。
+    healthcheck:
+      test: ["CMD-SHELL", "find /tmp/worker-heartbeat -mmin -11 | grep -q ."]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
     depends_on:
       migrate: { condition: service_completed_successfully }
+
+  # 每天备份到宿主机的 BACKUP_DIR（默认 ./backups），见 docker/backup.sh。备份还要自己复制到这台机器之外。
+  backup:
+    <<: *logging
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: panda
+      PGPASSWORD: ${POSTGRES_PASSWORD:?在 .env.prod 里设置 POSTGRES_PASSWORD}
+      PGDATABASE: panda_tably
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-19}
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
+      - ./docker/backup.sh:/usr/local/bin/backup.sh:ro
+    entrypoint: ["sh", "/usr/local/bin/backup.sh"]
+    command: ["daemon"]
+    # 超过 25 小时没有新备份就标成 unhealthy（docker compose ps 能看到）。
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups -name 'panda_tably_*.dump' -mmin -1500 | grep -q ."]
+      interval: 1m
+      timeout: 10s
+      start_period: 1m
+    depends_on:
+      db: { condition: service_healthy }
 
 volumes:
   pgdata:
