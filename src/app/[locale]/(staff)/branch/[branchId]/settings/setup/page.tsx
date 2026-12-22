@@ -40,7 +40,7 @@ async function Setup({ params }: Pick<Props, "params">) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t("title")}
+        titleInBar title={t("title")}
         description={checklist.next ? t("description", { branch: name }) : t("complete", { branch: name })}
         actions={
           branch.isActive ? (

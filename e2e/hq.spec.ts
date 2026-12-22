@@ -17,7 +17,13 @@ test.describe("总部管理员", () => {
     ] as const) {
       const response = await page.goto(path);
       expect(response?.status(), path).toBe(200);
-      await expect(page.getByRole("heading", { level: 1, name: heading }), path).toBeVisible();
+      const title = page.getByRole("heading", { level: 1, name: heading });
+      await expect(title, path).toBeVisible();
+      // 手机：顶栏已经写着页面名，页内标题只留给读屏（sr-only 是 1×1）
+      await page.setViewportSize({ width: 375, height: 812 });
+      await expect(page.getByRole("banner").getByText(heading, { exact: true }).first(), path).toBeVisible();
+      expect((await title.boundingBox())!.width, path).toBeLessThanOrEqual(1);
+      await page.setViewportSize({ width: 1280, height: 800 });
     }
   });
 

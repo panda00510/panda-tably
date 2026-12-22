@@ -8,7 +8,7 @@ export default async function HqStaffPage() {
   const t = await getTranslations("StaffAdmin");
   return (
     <div className="space-y-6">
-      <PageHeader title={t("title")} description={t("hqDescription")} />
+      <PageHeader titleInBar title={t("title")} description={t("hqDescription")} />
       <Suspense fallback={<StaffSkeleton />}>
         <StaffAccounts />
       </Suspense>

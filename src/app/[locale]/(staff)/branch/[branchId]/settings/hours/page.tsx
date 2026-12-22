@@ -28,7 +28,7 @@ async function Hours({ params }: Pick<PageProps<"/[locale]/branch/[branchId]/set
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("title")} description={t("description", { branch: localize(branch.name, locale) })} />
+      <PageHeader titleInBar title={t("title")} description={t("description", { branch: localize(branch.name, locale) })} />
       <HoursEditor initial={hours} timeZone={branch.timezone} action={saveHoursAction.bind(null, id)} />
     </div>
   );

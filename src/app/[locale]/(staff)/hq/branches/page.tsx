@@ -21,7 +21,7 @@ export default async function BranchesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t("title")}
+        titleInBar title={t("title")}
         description={t("description")}
         actions={
           <Button nativeButton={false} render={<Link href="/hq/branches/new" />} className="h-9">

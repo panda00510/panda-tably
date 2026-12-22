@@ -29,7 +29,7 @@ async function Members({ searchParams }: Pick<PageProps<"/[locale]/hq/members">,
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("title")} description={t("description")} />
+      <PageHeader titleInBar title={t("title")} description={t("description")} />
       <MemberSearch action="/hq/members" query={query} />
       <Suspense key={`${query}|${page}`} fallback={<ListSkeleton />}>
         <Results query={query} page={page} />

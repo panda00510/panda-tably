@@ -37,7 +37,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/[locale]/hq">, "sear
   if (data.branches.length === 0) {
     return (
       <div className="space-y-6">
-        <PageHeader title={t("title")} description={t("description")} />
+        <PageHeader titleInBar title={t("title")} description={t("description")} />
         <Welcome />
       </div>
     );
@@ -46,7 +46,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/[locale]/hq">, "sear
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t("title")}
+        titleInBar title={t("title")}
         description={t("description")}
         actions={
           <>

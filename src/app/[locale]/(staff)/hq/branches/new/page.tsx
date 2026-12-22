@@ -13,7 +13,7 @@ export default async function NewBranchPage() {
   const t = await getTranslations("BranchForm");
   return (
     <div className="space-y-8">
-      <PageHeader title={t("newTitle")} description={t("newDescription")} />
+      <PageHeader titleInBar title={t("newTitle")} description={t("newDescription")} />
       <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
         <NewBranchForm />
       </Suspense>

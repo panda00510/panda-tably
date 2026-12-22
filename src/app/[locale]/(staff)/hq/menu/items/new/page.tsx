@@ -37,7 +37,7 @@ async function NewItem({ searchParams }: Pick<PageProps<"/[locale]/hq/menu/items
 
   return (
     <div className="space-y-8">
-      <PageHeader title={t("newTitle")} description={t("newDescription")} />
+      <PageHeader titleInBar title={t("newTitle")} description={t("newDescription")} />
       {categories.length === 0 ? (
         <EmptyState
           icon={FolderPlus}

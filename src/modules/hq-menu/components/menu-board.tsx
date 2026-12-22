@@ -119,7 +119,7 @@ export function MenuBoard({ categories, locales, actions }: Props) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t("title")}
+        titleInBar title={t("title")}
         description={t("description")}
         actions={
           view.length > 0 && (

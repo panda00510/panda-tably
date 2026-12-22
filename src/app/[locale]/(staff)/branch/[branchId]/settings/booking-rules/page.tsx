@@ -35,7 +35,7 @@ async function BookingRules({ params }: Pick<PageProps<"/[locale]/branch/[branch
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("title")} description={t("description", { branch: localize(branch.name, locale) })} />
+      <PageHeader titleInBar title={t("title")} description={t("description", { branch: localize(branch.name, locale) })} />
       {/* 保存后页面数据刷新，key 变化让表单按新数据重新挂载（Next 会保留已离开页面的状态）。 */}
       <BookingRulesForm key={JSON.stringify(rules)} initial={rules} reviewed={setup.rulesReviewedAt !== null} action={saveBookingRulesAction.bind(null, id)} />
     </div>

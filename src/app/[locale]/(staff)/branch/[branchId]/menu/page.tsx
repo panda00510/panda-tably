@@ -46,7 +46,7 @@ async function BranchMenu({ params }: Pick<PageProps<"/[locale]/branch/[branchId
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("title")} description={canEditMenu ? t("descriptionManager") : t("descriptionStaff")} />
+      <PageHeader titleInBar title={t("title")} description={canEditMenu ? t("descriptionManager") : t("descriptionStaff")} />
       <BranchMenuBoard
         sections={sections}
         canEditMenu={canEditMenu}

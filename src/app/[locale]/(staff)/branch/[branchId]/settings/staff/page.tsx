@@ -27,7 +27,7 @@ async function BranchStaff({ params }: Pick<PageProps<"/[locale]/branch/[branchI
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("title")} description={t("branchDescription", { branch: localize(branch.name, locale) })} />
+      <PageHeader titleInBar title={t("title")} description={t("branchDescription", { branch: localize(branch.name, locale) })} />
       <StaffAccounts branchId={id} />
     </div>
   );
