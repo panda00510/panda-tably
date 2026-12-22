@@ -1,6 +1,6 @@
 import { inArray } from "drizzle-orm";
 import { NextRequest } from "next/server";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { db, pool } from "@/lib/db";
 import { createStaff, SESSION_COOKIE } from "@/modules/auth";
 import { createBranch } from "@/modules/branches";
@@ -105,4 +105,20 @@ test("guest pages pass straight through without a session check", async () => {
   const res = await request("/", { token: "forged-token" });
   expect(res.status).toBe(200);
   expect(res.headers.get("set-cookie") ?? "").not.toContain(SESSION_COOKIE);
+});
+
+describe("database unavailable", () => {
+  test("lets the request through to the page (which checks again) instead of a bare 500, and keeps the cookie", async () => {
+    const down = vi.spyOn(db, "select").mockImplementationOnce(() => {
+      throw new Error("connect ECONNREFUSED");
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await request("/hq", { token: tokens.admin });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-middleware-rewrite")).toContain("/en/hq");
+    expect(res.headers.get("set-cookie") ?? "").not.toContain(SESSION_COOKIE);
+    expect(log).toHaveBeenCalled();
+    down.mockRestore();
+    log.mockRestore();
+  });
 });
