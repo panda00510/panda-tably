@@ -27,4 +27,4 @@ export {
   type WebhookGate,
 } from "./webhook";
 export { createCloudApiAdapter, type CloudApiConfig } from "./whatsapp-cloud";
-export { runWorker, selectAdapter, type WorkerOptions } from "./worker";
+export { canSendWhatsApp, runWorker, selectAdapter, type WorkerOptions } from "./worker";

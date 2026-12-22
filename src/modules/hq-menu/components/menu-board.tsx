@@ -17,22 +17,26 @@ import {
 import { Link } from "@/i18n/navigation";
 import { localize, type LocalizedText } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
-import { CURRENCY } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import type { MenuActionResult } from "../form-errors";
+import type { DishTags } from "../tags";
 import { CategoryNameForm } from "./category-name-form";
+import { DishTagList } from "./dish-tags";
 import { DishThumb } from "./dish-thumb";
 import { MissingTranslations } from "./missing-translations";
 
 export type BoardItem = {
   id: number;
   name: LocalizedText;
+  description: LocalizedText;
   priceCents: number;
   imageUrl: string | null;
   isActive: boolean;
   optionGroupCount: number;
   missing: string[];
-};
+  /** 有启用语种没写描述。 */
+  lacksDescription: boolean;
+} & DishTags;
 export type BoardCategory = { id: number; name: LocalizedText; missing: string[]; items: BoardItem[] };
 
 export type MenuBoardActions = {
@@ -41,6 +45,15 @@ export type MenuBoardActions = {
   deleteCategory: (id: number) => Promise<MenuActionResult>;
   reorderCategories: (ids: number[]) => Promise<MenuActionResult>;
   reorderItems: (categoryId: number, ids: number[]) => Promise<MenuActionResult>;
+};
+
+/** 查漏补缺用的筛选，不是告警。归档的菜不算。 */
+const FILTERS = ["all", "noPhoto", "noDescription"] as const;
+type Filter = (typeof FILTERS)[number];
+const matches: Record<Filter, (i: BoardItem) => boolean> = {
+  all: () => true,
+  noPhoto: (i) => i.isActive && !i.imageUrl,
+  noDescription: (i) => i.isActive && i.lacksDescription,
 };
 
 type Props = { categories: BoardCategory[]; locales: Locale[]; actions: MenuBoardActions };
@@ -62,6 +75,11 @@ export function MenuBoard({ categories, locales, actions }: Props) {
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const allItems = view.flatMap((c) => c.items);
+  const filtering = filter !== "all";
+  // 筛选时只留有匹配菜品的分类；排序菜单收起来（看着不全的列表排序会排错）。
+  const shown = filtering ? view.map((c) => ({ ...c, items: c.items.filter(matches[filter]) })) : view;
 
   const reorder = (next: BoardCategory[], save: () => Promise<MenuActionResult>) =>
     startTransition(async () => {
@@ -132,7 +150,34 @@ export function MenuBoard({ categories, locales, actions }: Props) {
         <EmptyState icon={UtensilsCrossed} title={t("emptyTitle")} description={t("emptyBody")} action={newCategory} />
       )}
 
-      {view.map((category, ci) => {
+      {allItems.length > 0 && (
+        <div role="group" aria-label={t("filterLabel")} className="inline-flex max-w-full flex-wrap rounded-xl border bg-muted/60 p-1">
+          {FILTERS.map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={filter === f}
+              onClick={() => setFilter(f)}
+              className={cn(
+                "inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                filter === f ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t(`filters.${f}`)}
+              <span className="text-xs text-muted-foreground tabular-nums">{allItems.filter(matches[f]).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {filter !== "all" && shown.every((c) => c.items.length === 0) && (
+        <p className="rounded-2xl border border-dashed bg-card/60 px-5 py-10 text-center text-sm text-muted-foreground">
+          {t(filter === "noPhoto" ? "noneWithoutPhoto" : "noneWithoutDescription")}
+        </p>
+      )}
+
+      {shown.map((category, ci) => {
+        if (filtering && category.items.length === 0) return null;
         const name = localize(category.name, locale) || t("untitled");
         const headingId = `category-${category.id}`;
         return (
@@ -169,6 +214,7 @@ export function MenuBoard({ categories, locales, actions }: Props) {
                     </Button>
                     <DropdownMenu>
                       <DropdownMenuTrigger
+                        disabled={filtering}
                         render={<Button variant="ghost" size="icon" className="size-8 text-muted-foreground" />}
                         aria-label={t("categoryActions", { category: name })}
                       >
@@ -232,6 +278,7 @@ export function MenuBoard({ categories, locales, actions }: Props) {
                     locale={locale}
                     first={ii === 0}
                     last={ii === category.items.length - 1}
+                    sortable={!filtering}
                     onMove={(delta) => moveItem(ci, ii, delta)}
                   />
                 ))}
@@ -249,17 +296,20 @@ function ItemRow({
   locale,
   first,
   last,
+  sortable,
   onMove,
 }: {
   item: BoardItem;
   locale: Locale;
   first: boolean;
   last: boolean;
+  sortable: boolean;
   onMove: (delta: number) => void;
 }) {
   const t = useTranslations("HqMenu");
   const format = useFormatter();
   const name = localize(item.name, locale) || t("untitled");
+  const description = localize(item.description, locale);
   return (
     <li className="flex items-center gap-1 pr-2 transition-colors hover:bg-muted/60 sm:pr-3">
       {/* 整行进编辑；右边单独的菜单做排序（链接不能嵌套按钮，所以并排放）。 */}
@@ -267,10 +317,9 @@ function ItemRow({
         href={`/hq/menu/items/${item.id}`}
         className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 outline-none focus-visible:bg-muted/60 sm:pl-5"
       >
-        <DishThumb src={item.imageUrl} className={cn(!item.isActive && "opacity-50")} />
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span className={cn("truncate text-sm font-medium", !item.isActive && "text-muted-foreground")}>{name}</span>
+            <span className={cn("text-sm font-medium [overflow-wrap:anywhere]", !item.isActive && "text-muted-foreground")}>{name}</span>
             {!item.isActive && (
               <span className="inline-flex h-5 items-center rounded-full bg-muted px-2 text-xs font-medium text-muted-foreground">
                 {t("archived")}
@@ -278,19 +327,22 @@ function ItemRow({
             )}
             <MissingTranslations locales={item.missing} />
           </div>
-          <p className="truncate text-sm text-muted-foreground">
-            {item.optionGroupCount > 0 ? t("optionGroups", { count: item.optionGroupCount }) : t("noOptions")}
-          </p>
+          {description && <p className="line-clamp-2 text-sm text-muted-foreground sm:line-clamp-1">{description}</p>}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <DishTagList dish={item} />
+            {item.optionGroupCount > 0 && <span className="text-xs text-muted-foreground">{t("optionGroups", { count: item.optionGroupCount })}</span>}
+          </div>
         </div>
+        <DishThumb src={item.imageUrl} className={cn(!item.isActive && "opacity-50")} />
         <span className="shrink-0 text-sm tabular-nums">
-          {format.number(item.priceCents / 100, { style: "currency", currency: CURRENCY })}
+          {format.number(item.priceCents / 100, "price")}
         </span>
       </Link>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={<Button variant="ghost" size="icon" className="size-8 text-muted-foreground" />}
           aria-label={t("dishActions", { dish: name })}
-          disabled={first && last}
+          disabled={!sortable || (first && last)}
         >
           <Ellipsis />
         </DropdownMenuTrigger>

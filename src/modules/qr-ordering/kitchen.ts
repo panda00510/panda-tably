@@ -1,13 +1,16 @@
-import { and, asc, desc, eq, gte, inArray, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
-import { listTables, type UnservedBatch } from "@/modules/branch-tables";
+import { listTables, type Executor, type UnservedBatch } from "@/modules/branch-tables";
 import { RECENT_SERVED_LIMIT, RECENT_SERVED_MINUTES, type KitchenState, type KitchenTicket } from "./kitchen-types";
 import { orderBatches, orderLines, tableSessions } from "./schema";
+import { lockSession } from "./service";
 
-// 出单列表（M4.5）：本店还在用餐的桌里，已送厨房但还没出的批次，最早的在前。
-// 状态只有 submitted ↔ served，按批次整张出；标记 / 撤销都是单条 UPDATE，并发时数据库行锁决定谁先谁后。
-// 范围一律按 branchId 限定（批次自己带 branch_id），别店的批次 id 一律当作不存在。
+// 出单列表（M4.5 + 按菜出单 D32）：本店还在用餐的桌里，已送厨房但还没出齐的批次，最早的在前。
+// 「出没出」记在订单行上（order_lines.served_at）；批次的 status / served_at 由各行推导（全部出了才是 served），
+// 每次改动都在同一个事务里重算。所有改动先锁会话行（和开关台、结账、下单同一把锁），所以两个人点同一道菜、
+// 「出一道」撞上「整单出」、撤销撞上关台都是串行的。操作都是「设成已出 / 未出」而不是翻转，重试不会反向。
+// 范围一律按 branchId 限定（批次自己带 branch_id），别店的批次 / 订单行一律当作不存在。
 // 已关台（closed / cleared）的桌不出现在列表里：客人已走，厨房不该再为它出菜；批次仍留在库里，M4.6 结账照常读。
 
 const brandBatches = eq(orderBatches.brandId, CURRENT_BRAND_ID);
@@ -41,11 +44,11 @@ async function fetchTickets(branchId: number, where: SQL | undefined, order: SQL
     servedAt: batch.servedAt?.getTime() ?? null,
     lines: lines
       .filter((l) => l.batchId === batch.id)
-      .map((l) => ({ id: l.id, name: l.name, options: l.options, quantity: l.quantity, note: l.note })),
+      .map((l) => ({ id: l.id, name: l.name, options: l.options, quantity: l.quantity, note: l.note, servedAt: l.servedAt?.getTime() ?? null })),
   }));
 }
 
-/** 待出的票（下单最早的在前）+ 最近 30 分钟刚出的票（刚出的在前，给撤销用）。 */
+/** 待出的票（下单最早的在前，里面可能有已出的菜）+ 最近 30 分钟刚出齐的票（刚出的在前，给撤销用）。 */
 export async function listKitchenTickets(branchId: number, now = new Date()): Promise<KitchenState> {
   const since = new Date(now.getTime() - RECENT_SERVED_MINUTES * 60_000);
   const [open, served] = await Promise.all([
@@ -56,63 +59,109 @@ export async function listKitchenTickets(branchId: number, now = new Date()): Pr
 }
 
 /**
- * 这桌还没出的批次（D16）：关台 / 结账前提醒「厨房还有 N 张单没出」。只看 submitted 的批次，按下单先后；
+ * 这桌还没出的菜（D16）：关台 / 结账前提醒「厨房还有单没出」。按订单行的出单状态算，只列还没出的行，按下单先后；
  * 不看会话状态（调用方就是在关这个会话），范围按 branchId 限定，别店的会话查不到任何东西。
  */
 export async function listUnservedBatches(branchId: number, sessionId: number): Promise<UnservedBatch[]> {
-  const batches = await db
-    .select({ id: orderBatches.id, seq: orderBatches.seq, createdAt: orderBatches.createdAt })
-    .from(orderBatches)
-    .where(and(inBranch(branchId), eq(orderBatches.sessionId, sessionId), eq(orderBatches.status, "submitted")))
-    .orderBy(asc(orderBatches.createdAt), asc(orderBatches.id));
-  if (batches.length === 0) return [];
-  const lines = await db
-    .select({ batchId: orderLines.batchId, quantity: orderLines.quantity, name: orderLines.name })
+  const rows = await db
+    .select({ id: orderBatches.id, seq: orderBatches.seq, createdAt: orderBatches.createdAt, quantity: orderLines.quantity, name: orderLines.name })
     .from(orderLines)
-    .where(inArray(orderLines.batchId, batches.map((b) => b.id)))
-    .orderBy(asc(orderLines.id));
-  return batches.map((b) => ({
-    id: b.id,
-    seq: b.seq,
-    createdAt: b.createdAt.getTime(),
-    lines: lines.filter((l) => l.batchId === b.id).map((l) => ({ quantity: l.quantity, name: l.name })),
-  }));
+    .innerJoin(orderBatches, eq(orderBatches.id, orderLines.batchId))
+    .where(and(inBranch(branchId), eq(orderBatches.sessionId, sessionId), isNull(orderLines.servedAt)))
+    .orderBy(asc(orderBatches.createdAt), asc(orderBatches.id), asc(orderLines.id));
+  const batches = new Map<number, UnservedBatch>();
+  for (const { id, seq, createdAt, quantity, name } of rows) {
+    const batch = batches.get(id) ?? { id, seq, createdAt: createdAt.getTime(), lines: [] };
+    batch.lines.push({ quantity, name });
+    batches.set(id, batch);
+  }
+  return [...batches.values()];
 }
 
+/** changed：这次调用是否真的改了状态（重复点、重试、别的平板抢先点了，都是 false）。 */
 export type KitchenOpResult = { ok: true; changed: boolean } | { ok: false; reason: "not_found" | "session_closed" };
 
-/** 标记整张票已出。幂等：已经是已出（重复点、别的平板抢先）返回 changed = false；不是本店的批次 → not_found。 */
-export async function markBatchServed(branchId: number, batchId: number, now = new Date()): Promise<KitchenOpResult> {
-  const [done] = await db
-    .update(orderBatches)
-    .set({ status: "served", servedAt: now })
-    .where(and(inBranch(branchId), eq(orderBatches.id, batchId), eq(orderBatches.status, "submitted")))
-    .returning({ id: orderBatches.id });
-  if (done) return { ok: true, changed: true };
-  const [row] = await db.select({ id: orderBatches.id }).from(orderBatches).where(and(inBranch(branchId), eq(orderBatches.id, batchId)));
-  return row ? { ok: true, changed: false } : { ok: false, reason: "not_found" };
+const UNCHANGED = { ok: true, changed: false } as const;
+const CHANGED = { ok: true, changed: true } as const;
+const NOT_FOUND = { ok: false, reason: "not_found" } as const;
+const SESSION_CLOSED = { ok: false, reason: "session_closed" } as const;
+
+type Batch = typeof orderBatches.$inferSelect;
+
+/** 在事务里锁住批次所属的会话，再读批次（拿到的一定是别人提交后的最新状态）。 */
+async function withBatch(branchId: number, batchId: number, run: (tx: Executor, batch: Batch, sessionOpen: boolean) => Promise<KitchenOpResult>): Promise<KitchenOpResult> {
+  return db.transaction(async (tx) => {
+    const where = and(inBranch(branchId), eq(orderBatches.id, batchId));
+    const [found] = await tx.select({ sessionId: orderBatches.sessionId }).from(orderBatches).where(where);
+    if (!found) return NOT_FOUND;
+    const session = await lockSession(tx, branchId, found.sessionId);
+    const [batch] = await tx.select().from(orderBatches).where(where);
+    return batch ? run(tx, batch, session.status === "open") : NOT_FOUND;
+  });
 }
 
-/** 撤销「已出」，票回到待出。幂等；桌已关台的票撤销了也不会出现在列表里，所以拒绝（session_closed）。 */
-export async function undoBatchServed(branchId: number, batchId: number): Promise<KitchenOpResult> {
-  const [done] = await db
-    .update(orderBatches)
-    .set({ status: "submitted", servedAt: null })
-    .where(
-      and(
-        inBranch(branchId),
-        eq(orderBatches.id, batchId),
-        eq(orderBatches.status, "served"),
-        inArray(orderBatches.sessionId, db.select({ id: tableSessions.id }).from(tableSessions).where(liveSession)),
-      ),
-    )
-    .returning({ id: orderBatches.id });
-  if (done) return { ok: true, changed: true };
-  const [row] = await db
-    .select({ status: orderBatches.status, sessionStatus: tableSessions.status })
-    .from(orderBatches)
-    .innerJoin(tableSessions, eq(tableSessions.id, orderBatches.sessionId))
-    .where(and(inBranch(branchId), eq(orderBatches.id, batchId)));
-  if (!row) return { ok: false, reason: "not_found" };
-  return row.status === "served" ? { ok: false, reason: "session_closed" } : { ok: true, changed: false };
+/** 批次状态由各行推导：没有未出的行 = 已出（时间取让它出齐的这一次操作）。 */
+async function syncBatch(tx: Executor, batch: Batch, now: Date) {
+  const [left] = await tx.select({ n: count() }).from(orderLines).where(and(eq(orderLines.batchId, batch.id), isNull(orderLines.servedAt)));
+  const status = left!.n === 0 ? "served" : "submitted";
+  if (status !== batch.status)
+    await tx.update(orderBatches).set({ status, servedAt: status === "served" ? now : null }).where(eq(orderBatches.id, batch.id));
+}
+
+/** 整张票一键出：还没出的行一起标记。幂等；不是本店的批次 → not_found。 */
+export function markBatchServed(branchId: number, batchId: number, now = new Date()): Promise<KitchenOpResult> {
+  return withBatch(branchId, batchId, async (tx, batch) => {
+    if (batch.status === "served") return UNCHANGED;
+    await tx.update(orderLines).set({ servedAt: now }).where(and(eq(orderLines.batchId, batch.id), isNull(orderLines.servedAt)));
+    await syncBatch(tx, batch, now);
+    return CHANGED;
+  });
+}
+
+/**
+ * 撤销整张票的「已出」：只撤回让它出齐的那一次操作（整单键点的 = 那次标记的所有行；逐道点的 = 最后一道），
+ * 之前已经单独出过的菜保持已出。幂等；桌已关台的票撤销了也不会出现在列表里，所以拒绝（session_closed）。
+ */
+export function undoBatchServed(branchId: number, batchId: number): Promise<KitchenOpResult> {
+  return withBatch(branchId, batchId, async (tx, batch, sessionOpen) => {
+    if (batch.status !== "served") return UNCHANGED;
+    if (!sessionOpen) return SESSION_CLOSED;
+    await tx
+      .update(orderLines)
+      .set({ servedAt: null })
+      .where(and(eq(orderLines.batchId, batch.id), eq(orderLines.servedAt, sql`(select ${orderBatches.servedAt} from ${orderBatches} where ${orderBatches.id} = ${batch.id})`)));
+    await syncBatch(tx, batch, new Date());
+    return CHANGED;
+  });
+}
+
+async function batchOfLine(lineId: number) {
+  const [row] = await db.select({ batchId: orderLines.batchId }).from(orderLines).where(eq(orderLines.id, lineId));
+  return row?.batchId ?? 0;
+}
+
+/** 出一道菜（D32）。幂等；最后一道出了，整张票随之变为已出。 */
+export async function markLineServed(branchId: number, lineId: number, now = new Date()): Promise<KitchenOpResult> {
+  return withBatch(branchId, await batchOfLine(lineId), async (tx, batch) => {
+    const done = await tx
+      .update(orderLines)
+      .set({ servedAt: now })
+      .where(and(eq(orderLines.id, lineId), isNull(orderLines.servedAt)))
+      .returning({ id: orderLines.id });
+    if (done.length === 0) return UNCHANGED;
+    await syncBatch(tx, batch, now);
+    return CHANGED;
+  });
+}
+
+/** 撤销一道菜的「已出」，票回到待出。幂等；桌已关台时拒绝。 */
+export async function undoLineServed(branchId: number, lineId: number): Promise<KitchenOpResult> {
+  return withBatch(branchId, await batchOfLine(lineId), async (tx, batch, sessionOpen) => {
+    const [line] = await tx.select({ servedAt: orderLines.servedAt }).from(orderLines).where(eq(orderLines.id, lineId));
+    if (!line?.servedAt) return UNCHANGED;
+    if (!sessionOpen) return SESSION_CLOSED;
+    await tx.update(orderLines).set({ servedAt: null }).where(eq(orderLines.id, lineId));
+    await syncBatch(tx, batch, new Date());
+    return CHANGED;
+  });
 }

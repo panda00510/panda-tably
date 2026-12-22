@@ -8,6 +8,9 @@ export const EARLY_SEAT_MINUTES = 60;
 export const LATE_AFTER_MINUTES = 15;
 
 /** 员工看到的一行预订。时间一律是毫秒时间戳，能直接走 JSON 和 server action。 */
+/** 哪类通知现在能真的发到客人手机上（D29）：发不出去时，面板要提醒员工打电话。 */
+export type ReservationNotifies = { confirmed: boolean; rescheduled: boolean; cancelled: boolean };
+
 export type ReservationView = {
   id: number;
   guestName: string;
@@ -62,7 +65,7 @@ export type TableOption = { id: number; code: string; capacityMax: number; areaN
 export type ReservationDetails = { partySize: number; guestName: string; phone: string; note: string };
 
 /** 员工代客订座的入参：详情 + 时间 + 通知语种 + 防连点的键（界面每次打开面板生成一个）。 */
-export type StaffBookingInput = ReservationDetails & { startAt: number; locale: string; key: string };
+export type StaffBookingInput = ReservationDetails & { startAt: number; locale: string; key: string; /** 时间轴上点了某张桌的空档：就订这张。 */ tableId?: number };
 
 export type StaffBookingResult =
   | { ok: true; rows: ReservationView[] }
@@ -86,6 +89,8 @@ export type ReservationActions = {
   slotsFor: (id: number, date: string) => Promise<number[]>;
   /** 改桌面板：这条预订现在可以换到的桌。 */
   tablesFor: (id: number) => Promise<TableOption[]>;
+  /** 「有没有位」：某营业日某人数能订的起点（毫秒）。 */
+  room: (date: string, partySize: number) => Promise<number[]>;
 };
 
 /** 还能做的操作，界面和乐观更新共用。 */

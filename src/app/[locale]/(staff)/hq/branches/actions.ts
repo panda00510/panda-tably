@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireRole } from "@/modules/auth";
 import { seedDefaultTaxRules } from "@/modules/billing";
+import { copyBranchSettings } from "../../_setup/copy";
 import {
   branchFormError,
   branchInputFromForm,
@@ -25,11 +26,14 @@ export async function createBranchAction(_prev: BranchFormState, form: FormData)
   } catch (e) {
     return branchFormError(e, form);
   }
-  // 新门店没有税费规则就不能结账：补上新加坡默认值（经理可在「税费」页改）。
+  // 从现有门店复制营业时段、订座规则和税费（选了才复制）。
+  const from = Number(form.get("copyFrom"));
+  if (Number.isSafeInteger(from) && from > 0) await copyBranchSettings(from, id);
+  // 新门店没有税费规则就不能结账：补上新加坡默认值（经理可在「税费」页改）。已有的不动。
   await seedDefaultTaxRules(id);
   refreshStaffShell();
-  // 新门店下一步通常是设营业时段。
-  redirect(`/branch/${id}/settings/hours`);
+  // 带进开店清单：接下来要做什么一目了然。
+  redirect(`/branch/${id}/settings/setup`);
 }
 
 export async function updateBranchAction(id: number, _prev: BranchFormState, form: FormData): Promise<BranchFormState> {

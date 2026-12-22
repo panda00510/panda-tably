@@ -13,12 +13,14 @@ export {
   listCategories,
   listItems,
   MenuItemNotFoundError,
+  PhotoNotFoundError,
   reorderCategories,
   reorderItems,
   setBranchItem,
   setItemActive,
   updateCategory,
   updateItem,
+  uploadDishPhoto,
   type BranchMenuCategory,
   type BranchMenuItem,
   type MenuCategory,
@@ -28,3 +30,17 @@ export { optionGroupsInput, priceSelection, type MenuOption, type OptionGroup } 
 export { seedMenu } from "./seed";
 export { itemSaveError, menuActionError, type ItemSaveResult, type MenuActionResult } from "./form-errors";
 export { itemTexts, missingLocales } from "./translations";
+export { DISH_PHOTO_ASPECT } from "./photo";
+export {
+  allergenText,
+  ALLERGENS,
+  DIET_TAGS,
+  dishTagLabels,
+  SPICE_LEVELS,
+  type Allergen,
+  type DietTag,
+  type DishTagLabel,
+  type DishTags,
+  type DishTagTranslator,
+  type SpiceLevel,
+} from "./tags";

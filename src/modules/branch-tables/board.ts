@@ -52,12 +52,19 @@ export type FloorSession = {
 export type FloorReservation = { id: number; guestName: string; partySize: number; startAt: number; /** 食客填的备注（D8），没有为 null。 */ note: string | null };
 /** 关台 / 结账前还没出的厨房批次（D16）：第几次下单、几点下的、点了什么（多语言菜名，由界面按语种显示）。 */
 export type UnservedBatch = { id: number; seq: number; createdAt: number; lines: { quantity: number; name: LocalizedText }[] };
+/** 食客在桌边发的请求（D31）。 */
+export type FloorRequestKind = "water" | "help" | "bill";
+/** unserved：只有买单请求带，还没上桌的菜有几道。 */
+export type FloorRequest = { id: number; kind: FloorRequestKind; createdAt: number; unserved?: number };
 export type FloorTable = {
   id: number;
   code: string;
   areaId: number;
   capacityMin: number;
   capacityMax: number;
+  /** 区域平面图上的格子位置（layout.ts）；没摆上图为 null。 */
+  posX: number | null;
+  posY: number | null;
   state: TableState;
   session: FloorSession | null;
   /** 最近一个还没结束的预订的开始时间（可能已经过了：客人迟到）。用餐中的桌也会给出，提醒「几点要翻台」。 */
@@ -68,6 +75,8 @@ export type FloorTable = {
   reservation?: FloorReservation | null;
   /** 当前这桌客人是从哪条预订入座的（用餐中的桌才有，经 reservation 模块补充）：看板上显示他们的备注（D8）。 */
   seated?: FloorReservation | null;
+  /** 这桌还没处理的请求，由 qr-ordering 的 getFloor 补上。 */
+  requests?: FloorRequest[];
 };
 export type Floor = { now: number; areas: BoardArea[]; tables: FloorTable[] };
 
@@ -127,6 +136,8 @@ export function deriveFloor(input: {
       areaId: t.areaId,
       capacityMin: t.capacityMin,
       capacityMax: t.capacityMax,
+      posX: t.posX,
+      posY: t.posY,
       state,
       session: s && {
         id: s.id,
@@ -184,6 +195,10 @@ export const applySeat = (floor: Floor, tableId: number): Floor =>
     reservation: null,
   }));
 
+/** 员工点「已处理」：这条请求从桌上拿掉。 */
+export const applyResolve = (floor: Floor, tableId: number, requestId: number): Floor =>
+  patch(floor, tableId, (t) => ({ ...t, requests: t.requests?.filter((r) => r.id !== requestId) }));
+
 /** 「延长」每次加多少分钟（D9）。 */
 export const EXTEND_MINUTES = 30;
 
@@ -198,16 +213,16 @@ export const applyExtend = (floor: Floor, tableId: number, minutes = EXTEND_MINU
   );
 
 export const applyClose = (floor: Floor, tableId: number): Floor =>
-  patch(floor, tableId, (t) => (t.session ? { ...t, state: "cleaning", session: { ...t.session, closedAt: floor.now } } : t));
+  patch(floor, tableId, (t) => (t.session ? { ...t, state: "cleaning", session: { ...t.session, closedAt: floor.now }, requests: [] } : t));
 
 export const applyClear = (floor: Floor, tableId: number): Floor =>
-  patch(floor, tableId, (t) => ({ ...t, state: t.nextReservationAt !== null && t.nextReservationAt <= floor.now + RESERVED_LOOKAHEAD_MS ? "reserved" : "free", session: null }));
+  patch(floor, tableId, (t) => ({ ...t, state: t.nextReservationAt !== null && t.nextReservationAt <= floor.now + RESERVED_LOOKAHEAD_MS ? "reserved" : "free", session: null, requests: [] }));
 
 export function applyMove(floor: Floor, fromId: number, toId: number): Floor {
   const from = floor.tables.find((t) => t.id === fromId);
   if (!from?.session || fromId === toId) return floor;
   const session = from.session;
-  return patch(applyClear(floor, fromId), toId, (t) => ({ ...t, state: "dining", session }));
+  return patch(applyClear(floor, fromId), toId, (t) => ({ ...t, state: "dining", session, requests: from.requests }));
 }
 
 // ---------- 看板上的操作（界面 ↔ server action 之间传递，只含可序列化数据） ----------
@@ -234,4 +249,6 @@ export type FloorActions = {
   /** 延长用餐 30 分钟（D9）；撞上后面的订座时返回 booked。 */
   extend: (sessionId: number) => Promise<FloorActionResult>;
   clear: (sessionId: number) => Promise<FloorActionResult>;
+  /** 食客的请求标为已处理（D31）。 */
+  resolve: (requestId: number) => Promise<FloorActionResult>;
 };

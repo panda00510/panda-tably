@@ -1,8 +1,9 @@
-import { and, asc, count, eq, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { routing } from "@/i18n/routing";
 import type { LocalizedText } from "@/i18n/localized-text";
 import { db } from "@/lib/db";
+import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { getBranch, listBranches } from "@/modules/branches";
 import { hashPassword } from "./password";
 import { canManageStaff, type Actor } from "./policy";
@@ -80,6 +81,16 @@ async function hasOtherActiveAdmin(tx: Tx, me: Me, exceptId: number) {
 }
 
 const targetId = z.int().positive();
+
+/** 每家门店启用中的员工账号数（开店清单用）。只给数字，不带任何账号信息；总部账号不挂门店，不算。 */
+export async function countActiveStaffByBranch(): Promise<Map<number, number>> {
+  const rows = await db
+    .select({ branchId: staffUsers.branchId, n: count() })
+    .from(staffUsers)
+    .where(and(eq(staffUsers.brandId, CURRENT_BRAND_ID), eq(staffUsers.isActive, true), isNotNull(staffUsers.branchId)))
+    .groupBy(staffUsers.branchId);
+  return new Map(rows.map((r) => [r.branchId!, r.n]));
+}
 
 // ---------- 列表 ----------
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isForeignKeyViolation } from "@/lib/db/errors";
 import { TableNotFoundError, type Floor, type FloorActionError, type FloorActionResult } from "@/modules/branch-tables";
+import { RequestNotFoundError } from "./requests";
 import { BlockNotUsableError, getFloor, SessionNotFoundError, SessionStateError, TableBookedError, TableInUseError } from "./service";
 
 type Failure = Omit<Extract<FloorActionResult, { ok: false }>, "floor">;
@@ -11,7 +12,7 @@ export function floorActionError(e: unknown): Failure {
   if (e instanceof TableInUseError) return { ok: false, error: "inUse", inUse: e.state };
   if (e instanceof TableBookedError) return { ok: false, error: "booked", startsAt: e.startsAt?.getTime() ?? null };
   if (e instanceof SessionStateError) return { ok: false, error: "badState" };
-  if (e instanceof TableNotFoundError || e instanceof SessionNotFoundError || e instanceof BlockNotUsableError || isForeignKeyViolation(e)) return { ok: false, error: "notFound" };
+  if (e instanceof TableNotFoundError || e instanceof SessionNotFoundError || e instanceof BlockNotUsableError || e instanceof RequestNotFoundError || isForeignKeyViolation(e)) return { ok: false, error: "notFound" };
   throw e;
 }
 

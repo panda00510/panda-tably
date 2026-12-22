@@ -14,6 +14,31 @@ export async function qrTokenOf(branchId: number, tableCode: string): Promise<st
   }
 }
 
+/** 在 e2e 库上跑一条语句（断言落库结果、造「慢」用的锁）。 */
+export async function query<T extends Record<string, unknown>>(text: string, values: unknown[] = []): Promise<T[]> {
+  const db = new Client({ connectionString: E2E_DATABASE_URL });
+  await db.connect();
+  try {
+    return (await db.query(text, values)).rows as T[];
+  } finally {
+    await db.end();
+  }
+}
+
+/** 锁住一张表跑 fn：读它的请求全部卡住，用来看慢响应时页面显示什么。fn 结束（或出错）就放开。 */
+export async function whileLocked(table: "menu_items" | "reservations", fn: () => Promise<void>): Promise<void> {
+  const db = new Client({ connectionString: E2E_DATABASE_URL });
+  await db.connect();
+  try {
+    await db.query("begin");
+    await db.query(`lock table ${table} in access exclusive mode`);
+    await fn();
+  } finally {
+    await db.query("rollback");
+    await db.end();
+  }
+}
+
 /** 建一个会员（没有预订）：给「匿名化」用例用。手机号随机，避开别的用例。 */
 export async function insertMember(name: string, phone: string): Promise<number> {
   const db = new Client({ connectionString: E2E_DATABASE_URL });

@@ -1,5 +1,7 @@
 // 食客订座页客户端与 server action 之间传的数据（都是可序列化的纯数据，时刻用 ISO 字符串）。
 
+import type { LocalizedText } from "@/i18n/localized-text";
+
 export type BookingSubmit = {
   slug: string;
   startAt: string;
@@ -36,3 +38,19 @@ export type BookingBranch = {
 };
 
 export type BookingLimits = { minParty: number; maxParty: number; maxDaysAhead: number };
+
+/** 确认页改时间 / 取消的结果（和模块里的 GuestResult 一一对应，时刻换成 ISO；多一个限流）。 */
+export type GuestActionResult =
+  | { ok: true; changed: boolean }
+  | { ok: false; reason: "not_found" | "not_confirmed" | "started" | "change_limit" | "slot_unavailable" | "phone_limit" | "rate_limited" }
+  | { ok: false; reason: "slot_taken"; alternatives: string[] };
+
+/** 页面把 server action 绑好公开编号传进来。slots 返回 null = 限流。 */
+export type GuestActions = {
+  cancel: () => Promise<GuestActionResult>;
+  change: (startAt: string) => Promise<GuestActionResult>;
+  slots: (date: string) => Promise<SlotsResponse | null>;
+};
+
+/** 首页「我的订座」的一条。 */
+export type MyBooking = { code: string; branchName: LocalizedText; startAt: string; timeZone: string };

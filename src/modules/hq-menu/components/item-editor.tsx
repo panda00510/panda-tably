@@ -1,10 +1,11 @@
 "use client";
 
-import { Plus, Trash2, X } from "lucide-react";
+import { Check, Plus, Trash2, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useId, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { FormField, FormSection } from "@/components/form-section";
+import { ImageField } from "@/modules/media/components";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,8 +16,19 @@ import { centsToInput, CURRENCY, parsePriceInput } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import type { ItemSaveResult, MenuActionResult } from "../form-errors";
 import type { OptionGroup } from "../options";
+import { DISH_PHOTO_ASPECT } from "../photo";
+import {
+  allergenConflicts,
+  ALLERGENS,
+  DIET_TAGS,
+  normaliseDietTags,
+  SPICE_LEVELS,
+  type Allergen,
+  type DietTag,
+  type DishTags,
+  type SpiceLevel,
+} from "../tags";
 import { itemTexts, missingCount } from "../translations";
-import { DishThumb } from "./dish-thumb";
 
 export type ItemEditorInitial = {
   categoryId: number | null;
@@ -25,7 +37,7 @@ export type ItemEditorInitial = {
   priceCents: number | null;
   imageUrl: string | null;
   optionGroups: OptionGroup[];
-};
+} & DishTags;
 
 /** 提交给 server action 的数据（价格已换成「分」）。服务端会再完整校验一遍。 */
 export type ItemPayload = {
@@ -34,6 +46,9 @@ export type ItemPayload = {
   description: LocalizedText;
   priceCents: number;
   imageUrl: string;
+  spiceLevel: SpiceLevel | null;
+  tags: DietTag[];
+  allergens: Allergen[];
   optionGroups: {
     id?: string;
     name: LocalizedText;
@@ -59,7 +74,7 @@ const newKey = () => `k${++seq}`;
 const emptyOption = (): DraftOption => ({ key: newKey(), name: {}, price: "0" });
 
 const currencySymbol = (ui: string) =>
-  new Intl.NumberFormat(ui, { style: "currency", currency: CURRENCY }).formatToParts(0).find((p) => p.type === "currency")
+  new Intl.NumberFormat(ui, { style: "currency", currency: CURRENCY, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")
     ?.value ?? CURRENCY;
 
 /**
@@ -92,12 +107,25 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
       options: g.options.map((o) => ({ key: newKey(), id: o.id, name: o.name, price: centsToInput(o.priceDeltaCents) })),
     })),
   );
+  const [spiceLevel, setSpiceLevel] = useState(initial.spiceLevel);
+  const [tags, setTags] = useState(initial.tags);
+  const [allergens, setAllergens] = useState(initial.allergens);
+  const [photoPending, setPhotoPending] = useState(false);
   const [errors, setErrors] = useState<Set<string>>(new Set());
   const [pending, startTransition] = useTransition();
 
   const texts = useMemo(() => itemTexts({ name, description, optionGroups: groups }), [name, description, groups]);
   const err = (path: string) => errors.has(path);
   const symbol = currencySymbol(ui);
+  const tTags = useTranslations("DishTags");
+  const conflicts = allergenConflicts(tags, allergens);
+
+  const toggleTag = (tag: DietTag) =>
+    setTags((current) => {
+      if (!current.includes(tag)) return normaliseDietTags([...current, tag]);
+      // 取消「素食」时「纯素」也一起取消，否则纯素会把素食又勾回来。
+      return current.filter((x) => x !== tag && !(tag === "vegetarian" && x === "vegan"));
+    });
 
   const updateGroup = (gi: number, patch: Partial<DraftGroup>) =>
     setGroups((gs) => gs.map((g, i) => (i === gi ? { ...g, ...patch } : g)));
@@ -108,11 +136,17 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    // 选了照片还没上传就保存，照片会悄悄丢掉，所以先拦住。
+    if (photoPending) {
+      document.getElementById(`${uid}-photo`)?.scrollIntoView({ block: "center" });
+      return void toast.error(t("errors.photoPending"));
+    }
     // 价格先在浏览器里换成「分」；格式不对的直接标红，不发请求。
     const clientErrors: string[] = [];
     const priceCents = parsePriceInput(price);
     if (priceCents === null) clientErrors.push("priceCents");
     if (!categoryId) clientErrors.push("categoryId");
+    if (conflicts.length > 0) clientErrors.push("allergens");
     const optionGroups = groups.map((g, gi) => ({
       id: g.id,
       name: g.name,
@@ -133,6 +167,9 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
         description,
         priceCents: priceCents!,
         imageUrl: imageUrl.trim(),
+        spiceLevel,
+        tags,
+        allergens,
         optionGroups,
       }).catch(() => null);
       if (!result) return void toast.error(t("errors.generic")); // 断网等：保留填写内容，提示重试
@@ -254,27 +291,73 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
             placeholder="0.00"
           />
         </FormField>
-        <FormField
-          id={`${uid}-image`}
-          label={t("imageUrl")}
-          hint={t("imageUrlHint")}
-          error={err("imageUrl") && t("errors.imageUrl")}
-        >
-          <div className="flex items-center gap-3">
-            <Input
-              id={`${uid}-image`}
-              type="url"
-              inputMode="url"
-              spellCheck={false}
-              placeholder="https://"
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
-              aria-invalid={err("imageUrl") || undefined}
-              className="h-10 min-w-0 flex-1"
-            />
-            <DishThumb src={imageUrl.startsWith("https://") ? imageUrl : null} className="size-14" />
+        <div id={`${uid}-photo`} className="space-y-1.5">
+          <p className="text-sm font-medium">{t("photo")}</p>
+          <ImageField
+            value={imageUrl || null}
+            onChange={(url) => setImageUrl(url ?? "")}
+            onPendingChange={setPhotoPending}
+            aspect={DISH_PHOTO_ASPECT}
+            uploadUrl="/api/media"
+            error={err("imageUrl") && t("errors.imageUrl")}
+          />
+        </div>
+      </FormSection>
+
+      <FormSection title={t("tags")} description={t("tagsHint")}>
+        <fieldset className="space-y-2">
+          <legend className="mb-2 text-sm font-medium">{t("spice")}</legend>
+          <div className="flex flex-wrap gap-2">
+            {[null, ...SPICE_LEVELS].map((level) => (
+              <label key={String(level)} className={cn(chip, "cursor-pointer", spiceLevel === level ? chipOn : chipOff)}>
+                <input
+                  type="radio"
+                  name={`${uid}-spice`}
+                  checked={spiceLevel === level}
+                  onChange={() => setSpiceLevel(level)}
+                  className="sr-only"
+                />
+                {level === null ? t("notStated") : tTags(`spice.${level}`)}
+              </label>
+            ))}
           </div>
-        </FormField>
+        </fieldset>
+        <div role="group" aria-labelledby={`${uid}-diet`} className="space-y-2">
+          <p id={`${uid}-diet`} className="text-sm font-medium">
+            {t("diet")}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {DIET_TAGS.map((tag) => (
+              <ToggleChip key={tag} on={tags.includes(tag)} onClick={() => toggleTag(tag)}>
+                {tTags(`diet.${tag}`)}
+              </ToggleChip>
+            ))}
+          </div>
+        </div>
+        <div role="group" aria-labelledby={`${uid}-allergens`} className="space-y-2">
+          <p id={`${uid}-allergens`} className="text-sm font-medium">
+            {t("allergens")}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {ALLERGENS.map((a) => (
+              <ToggleChip
+                key={a}
+                className="capitalize"
+                on={allergens.includes(a)}
+                onClick={() => setAllergens((list) => (list.includes(a) ? list.filter((x) => x !== a) : [...list, a]))}
+              >
+                {tTags(`allergen.${a}`)}
+              </ToggleChip>
+            ))}
+          </div>
+          {conflicts.length > 0 || err("allergens") ? (
+            <p role="alert" className="text-sm text-destructive">
+              {t("errors.allergens")}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">{t("allergensHint")}</p>
+          )}
+        </div>
       </FormSection>
 
       <FormSection title={t("options")} description={t("optionsHint")}>
@@ -426,6 +509,20 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
         </Button>
       </div>
     </form>
+  );
+}
+
+const chip =
+  "inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors motion-reduce:transition-none has-focus-visible:ring-3 has-focus-visible:ring-ring/50 outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+const chipOn = "border-primary bg-brand-soft text-brand";
+const chipOff = "border-input bg-background text-muted-foreground hover:text-foreground";
+
+function ToggleChip({ on, onClick, className, children }: { on: boolean; onClick: () => void; className?: string; children: React.ReactNode }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} className={cn(chip, on ? chipOn : chipOff, className)}>
+      {on && <Check aria-hidden className="size-3.5" />}
+      {children}
+    </button>
   );
 }
 

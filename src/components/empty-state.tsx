@@ -18,7 +18,6 @@ export function EmptyState({
 }) {
   return (
     <div className="relative flex flex-col items-center overflow-hidden rounded-2xl border border-dashed border-border/90 bg-card/60 px-6 py-14 text-center">
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-dot-grid opacity-40" />
       <div className="relative flex size-13 items-center justify-center rounded-2xl border border-primary/15 bg-brand-soft text-brand shadow-xs">
         <Icon aria-hidden className="size-6" />
       </div>

@@ -1,11 +1,14 @@
-import { and, asc, eq, max } from "drizzle-orm";
+import { and, asc, eq, inArray, max } from "drizzle-orm";
 import { z } from "zod";
 import { requiredLocalizedTextInput, localizedTextInput } from "@/i18n/localized-text-input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { isForeignKeyViolation } from "@/lib/db/errors";
+import { deleteImages, imageExists, listImagesOlderThan, mediaHash, mediaUrl, saveImage, type CropFocus, type SavedImage } from "@/modules/media";
 import { optionGroupsInput } from "./options";
+import { DISH_PHOTO_ASPECT, DISH_PHOTO_WIDTH } from "./photo";
 import { branchMenuItems, menuCategories, menuItems } from "./schema";
+import { allergenConflicts, dishTagsShape } from "./tags";
 
 export type MenuCategory = typeof menuCategories.$inferSelect;
 export type MenuItem = typeof menuItems.$inferSelect;
@@ -86,18 +89,63 @@ export async function reorderCategories(ids: number[]) {
 
 // ---------- 菜品 ----------
 
-export const itemInput = z.object({
-  categoryId: z.int().positive(),
-  name: requiredLocalizedTextInput(120),
-  description: localizedTextInput(500).default({}),
-  priceCents: z.int().min(0).max(MAX_PRICE_CENTS),
-  imageUrl: z
-    .union([z.url({ protocol: /^https$/ }), z.literal("")])
-    .nullable()
-    .default(null)
-    .transform((v) => v || null),
-  optionGroups: optionGroupsInput.default([]),
-});
+export const itemInput = z
+  .object({
+    categoryId: z.int().positive(),
+    name: requiredLocalizedTextInput(120),
+    description: localizedTextInput(500).default({}),
+    priceCents: z.int().min(0).max(MAX_PRICE_CENTS),
+    // 本站上传的图片（/media/<哈希>.webp）或 https 外链。
+    imageUrl: z
+      .union([z.url({ protocol: /^https$/ }), z.string().refine((v) => mediaHash(v) !== null), z.literal("")])
+      .nullable()
+      .default(null)
+      .transform((v) => v || null),
+    optionGroups: optionGroupsInput.default([]),
+    ...dishTagsShape,
+  })
+  .superRefine((item, ctx) => {
+    if (allergenConflicts(item.tags, item.allergens).length > 0)
+      ctx.addIssue({ code: "custom", path: ["allergens"], message: "Allergens contradict the vegetarian / vegan tag" });
+  });
+
+export class PhotoNotFoundError extends Error {
+  constructor(url: string) {
+    super(`Uploaded photo ${url} not found`);
+  }
+}
+
+async function assertPhoto(url: string | null) {
+  const hash = mediaHash(url);
+  if (hash && !(await imageExists(hash))) throw new PhotoNotFoundError(url!);
+}
+
+/** 删掉这些地址里已经没有任何菜品（含归档的）在用的上传图片。外链忽略。 */
+async function releasePhotos(urls: (string | null)[]) {
+  const hashes = urls.map(mediaHash).filter((h) => h !== null);
+  if (hashes.length === 0) return;
+  const rows = await db
+    .select({ url: menuItems.imageUrl })
+    .from(menuItems)
+    .where(and(brandItems, inArray(menuItems.imageUrl, hashes.map(mediaUrl))));
+  const used = new Set(rows.map((r) => mediaHash(r.url)));
+  // ponytail: 查询和删除之间没有加锁；两个总部管理员在同一毫秒里复用同一张图才会撞上，撞上了重新传一次即可。
+  await deleteImages(hashes.filter((h) => !used.has(h)));
+}
+
+/** 传了照片但没保存菜品的，留一天（表单可能还开着），之后在下次上传时顺手清掉。 */
+const ORPHAN_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** 处理并保存一张菜品照片（4:3）。调用方负责先查权限。 */
+export async function uploadDishPhoto(input: Buffer, focus: CropFocus): Promise<SavedImage> {
+  const saved = await saveImage(input, { aspect: DISH_PHOTO_ASPECT, maxWidth: DISH_PHOTO_WIDTH, focus });
+  try {
+    await releasePhotos((await listImagesOlderThan(new Date(Date.now() - ORPHAN_AGE_MS))).map(mediaUrl));
+  } catch (e) {
+    console.error("[hq-menu] 清理没用到的图片失败：", e instanceof Error ? e.message : e);
+  }
+  return saved;
+}
 
 export class CategoryNotFoundError extends Error {
   constructor(id: number) {
@@ -114,6 +162,7 @@ async function assertCategory(id: number) {
 export async function createItem(input: z.input<typeof itemInput>): Promise<MenuItem> {
   const data = itemInput.parse(input);
   await assertCategory(data.categoryId);
+  await assertPhoto(data.imageUrl);
   const [top] = await db
     .select({ last: max(menuItems.sortOrder) })
     .from(menuItems)
@@ -129,11 +178,15 @@ export async function createItem(input: z.input<typeof itemInput>): Promise<Menu
 export async function updateItem(id: number, input: z.input<typeof itemInput>): Promise<MenuItem | null> {
   const data = itemInput.parse(input);
   await assertCategory(data.categoryId);
+  await assertPhoto(data.imageUrl);
+  const before = await getItem(id);
   const [row] = await db
     .update(menuItems)
     .set(data)
     .where(and(brandItems, eq(menuItems.id, id)))
     .returning();
+  // 换图或删图后，旧图没人用就删掉。
+  if (row && before && before.imageUrl !== row.imageUrl) await releasePhotos([before.imageUrl]);
   return row ?? null;
 }
 

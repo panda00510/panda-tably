@@ -1,7 +1,9 @@
 import { BarChart3 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { EmptyState } from "@/components/empty-state";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Link } from "@/i18n/navigation";
 import { BranchTable } from "./branch-table";
 import { buildSeries } from "./branch-series";
 import type { Dashboard } from "./compose";
@@ -13,7 +15,20 @@ export const isEmptyDashboard = ({ total }: Dashboard) => total.paidBills === 0 
 
 export function DashboardView({ data }: { data: Dashboard }) {
   const t = useTranslations("Dashboard");
-  if (isEmptyDashboard(data)) return <EmptyState icon={BarChart3} title={t("emptyTitle")} description={t("emptyBody")} />;
+  if (isEmptyDashboard(data)) {
+    return (
+      <EmptyState
+        icon={BarChart3}
+        title={t("emptyTitle")}
+        description={t("emptyBody")}
+        action={
+          <Button variant="outline" className="h-9" nativeButton={false} render={<Link href="/hq/branches" />}>
+            {t("emptyAction")}
+          </Button>
+        }
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">

@@ -66,6 +66,15 @@ const textPairs: [fg: string, bg: string][] = [
   ["sidebar-foreground", "sidebar"],
   ["sidebar-primary-foreground", "sidebar-primary"],
   ["sidebar-accent-foreground", "sidebar-accent"],
+  ["muted-foreground", "card"],
+  ["muted-foreground", "brand-soft"],
+  ["muted-foreground", "sidebar"],
+  ["destructive", "card"],
+  ["brand", "card"],
+  ...(["reserved", "dining", "cleaning"] as const).flatMap((s): [string, string][] => [
+    ["muted-foreground", `status-${s}-soft`], // 桌卡里的第二行
+    ["destructive", `status-${s}-soft`], // 桌卡里的急事提示
+  ]),
   ...(["free", "reserved", "dining", "cleaning"] as const).map(
     (s) => [`status-${s}-foreground`, `status-${s}-soft`] as [string, string],
   ),

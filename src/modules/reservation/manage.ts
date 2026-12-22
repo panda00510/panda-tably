@@ -3,7 +3,7 @@ import { localize } from "@/i18n/localized-text";
 import { routing, type Locale } from "@/i18n/routing";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
-import { addDays, zonedParts, zonedToUtc } from "@/lib/time";
+import { addDays, zonedParts } from "@/lib/time";
 import {
   createBlock,
   getActiveBlockByRef,
@@ -17,13 +17,16 @@ import {
   type Floor,
   type FloorReservation,
 } from "@/modules/branch-tables";
-import { getBranch } from "@/modules/branches";
+import { getBranch, type Branch } from "@/modules/branches";
 import { upsertMember } from "@/modules/members";
 import { enqueueNotification } from "@/modules/notifications";
 import { BlockNotUsableError, getFloor, openTable, TableInUseError } from "@/modules/qr-ordering";
+import { nearestSlots } from "./availability";
+import { businessDayRange } from "./business-day";
 import { confirmationUrl, noteField, phoneField, type Reservation } from "./create";
 import { z } from "zod";
 import { EARLY_SEAT_MINUTES, type ManageReason, type ReservationView, type TableOption } from "./manage-types";
+import type { Tx } from "./phone-lock";
 import { reservations } from "./schema";
 import { findBookableSlot, getBranchAvailability } from "./service";
 
@@ -63,7 +66,7 @@ const localeOf = (l: string): Locale => ((routing.locales as readonly string[]).
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** 事务里没占到桌：抛它让整个改动回滚。 */
-class NoTableLeft extends Error {}
+export class NoTableLeft extends Error {}
 
 // ---------- 列表 ----------
 
@@ -105,11 +108,11 @@ export async function listReservations(branchId: number, range: { from: Date; to
   });
 }
 
-/** 门店本地某一天（0 点到次日 0 点）的预订。date 是 "YYYY-MM-DD"，门店不存在返回空。 */
+/** 某个营业日的预订（跨午夜那截算在开门那天，见 business-day.ts）。date 是 "YYYY-MM-DD"，门店不存在返回空。 */
 export async function listReservationsOnDate(branchId: number, date: string): Promise<ReservationView[]> {
   const branch = await getBranch(branchId);
   if (!branch || !ISO_DATE.test(date)) return [];
-  return listReservations(branchId, { from: zonedToUtc(date, 0, branch.timezone), to: zonedToUtc(addDays(date, 1), 0, branch.timezone) });
+  return listReservations(branchId, await businessDayRange(branch, date));
 }
 
 /**
@@ -221,7 +224,7 @@ export async function updateReservationDetails(branchId: number, id: number, raw
  * 已取消的重复调用原样返回（changed = false）。已入座、已完成、已标未到店的不能取消（bad_state）。
  * 预订开始时间已过的取消（迟到的客人打电话来取消）不再发通知。
  */
-export async function cancelReservation(branchId: number, id: number, opts: { now?: Date } = {}): Promise<ManageResult> {
+export async function cancelReservation(branchId: number, id: number, opts: { now?: Date; beforeStartOnly?: boolean } = {}): Promise<ManageResult> {
   const now = opts.now ?? new Date();
   const branch = await getBranch(branchId);
   return db.transaction(async (tx) => {
@@ -229,6 +232,8 @@ export async function cancelReservation(branchId: number, id: number, opts: { no
     if (!r) return reject("not_found");
     if (r.status === "cancelled") return done(r, false);
     if (r.status !== "confirmed") return reject("bad_state");
+    // 客人自助取消只到开始时间为止（D28）；员工不受限。和状态一起在行锁里看。
+    if (opts.beforeStartOnly && now >= r.startAt) return reject("too_late");
 
     const block = await getActiveBlockByRef(branchId, "reservation", id, tx);
     if (block) await releaseBlock(block.id, tx);
@@ -320,6 +325,83 @@ export async function getTableOptions(branchId: number, id: number): Promise<Tab
     .map((t) => ({ id: t.id, code: t.code, capacityMax: t.capacityMax, areaName: areaName.get(t.areaId) ?? {} }));
 }
 
+/**
+ * 事务里把一条**已经锁住**的预订挪到新时段：占新时段、放旧占用、改预订行、写改约通知。员工改时间和客人自助改时间（guest.ts）共用。
+ * 候选桌：原桌排第一，其余坐得下的小桌优先。都占不到抛 NoTableLeft，让整个事务回滚（旧占用原样）。
+ */
+export async function moveReservation(
+  tx: Tx,
+  r: Reservation,
+  to: {
+    branch: Branch;
+    tables: { id: number; capacityMax: number }[];
+    startAt: Date;
+    durationMs: number;
+    turnoverMs: number;
+    /** 只有客人自助改时间才传：改完后的累计次数。 */
+    guestChanges?: number;
+  },
+): Promise<Reservation> {
+  const { branch, startAt, guestChanges } = to;
+  const endAt = new Date(startAt.getTime() + to.durationMs);
+  const blockEnd = new Date(endAt.getTime() + to.turnoverMs);
+  const old = await getActiveBlockByRef(r.branchId, "reservation", r.id, tx);
+
+  const busy = new Set(
+    (await listBlocks(r.branchId, { start: startAt, end: blockEnd })).filter((b) => !(b.source === "reservation" && b.refId === r.id)).map((b) => b.tableId),
+  );
+  // 原桌排第一（客人和服务员都已经知道是哪张桌），其余容量小的优先。
+  const candidates = to.tables
+    .filter((t) => t.capacityMax >= r.partySize && !busy.has(t.id))
+    .sort((a, b) => Number(b.id === old?.tableId) - Number(a.id === old?.tableId) || a.capacityMax - b.capacityMax || a.id - b.id);
+
+  let taken: number | null = null;
+  for (const table of candidates) {
+    try {
+      if (old && table.id === old.tableId) {
+        await tx.transaction(async (sp) => {
+          await releaseBlock(old.id, sp);
+          await createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: r.id }, sp);
+        });
+      } else {
+        await createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: r.id }, tx);
+        if (old) await releaseBlock(old.id, tx);
+      }
+      taken = table.id;
+      break;
+    } catch (e) {
+      if (!(e instanceof TableSlotTakenError || e instanceof TableNotFoundError)) throw e; // 被别人抢先占了（或桌刚被归档）：换下一张
+    }
+  }
+  if (taken === null) throw new NoTableLeft();
+
+  const [row] = await tx
+    .update(reservations)
+    .set({ startAt, endAt, ...(guestChanges !== undefined && { guestChanges }) })
+    .where(eq(reservations.id, r.id))
+    .returning();
+  await enqueueNotification(
+    {
+      channel: "whatsapp",
+      recipient: r.phone,
+      template: "reservation_rescheduled",
+      locale: r.locale,
+      params: {
+        guestName: r.guestName,
+        branchName: localize(branch.name, localeOf(r.locale)),
+        startAt: startAt.toISOString(),
+        timeZone: branch.timezone,
+        partySize: r.partySize,
+        confirmUrl: confirmationUrl(r.publicCode),
+      },
+      // 客人来回改（A→B→A→B）时第二次到 B 也要发：带上次数。
+      dedupeKey: `reservation:${r.id}:rescheduled:${startAt.getTime()}${guestChanges === undefined ? "" : `:${guestChanges}`}`,
+    },
+    tx,
+  );
+  return row!;
+}
+
 // ---------- 改时间 ----------
 
 /**
@@ -389,67 +471,20 @@ export async function changeReservationTime(branchId: number, id: number, newSta
       if (r.status !== "confirmed") return reject("bad_state");
       if (r.startAt.getTime() === newStartAt.getTime()) return done(r, false); // 排队期间另一位员工已经改成了这个时间
 
-      const endAt = new Date(newStartAt.getTime() + (r.endAt.getTime() - r.startAt.getTime()));
-      const blockEnd = new Date(endAt.getTime() + turnoverMs);
-      const old = await getActiveBlockByRef(branchId, "reservation", id, tx);
-
-      const busy = new Set(
-        (await listBlocks(branchId, { start: newStartAt, end: blockEnd })).filter((b) => !(b.source === "reservation" && b.refId === id)).map((b) => b.tableId),
+      return done(
+        await moveReservation(tx, r, {
+          branch,
+          tables: ctx.tables,
+          startAt: newStartAt,
+          durationMs: r.endAt.getTime() - r.startAt.getTime(),
+          turnoverMs,
+        }),
       );
-      const fitting = ctx.tables.filter((t) => t.capacityMax >= r.partySize && !busy.has(t.id));
-      // 原桌排第一（客人和服务员都已经知道是哪张桌），其余容量小的优先。
-      const candidates = fitting.sort((a, b) => Number(b.id === old?.tableId) - Number(a.id === old?.tableId) || a.capacityMax - b.capacityMax || a.id - b.id);
-
-      let taken: number | null = null;
-      for (const table of candidates) {
-        try {
-          if (old && table.id === old.tableId) {
-            await tx.transaction(async (sp) => {
-              await releaseBlock(old.id, sp);
-              await createBlock({ tableId: table.id, start: newStartAt, end: blockEnd, source: "reservation", refId: id }, sp);
-            });
-          } else {
-            await createBlock({ tableId: table.id, start: newStartAt, end: blockEnd, source: "reservation", refId: id }, tx);
-            if (old) await releaseBlock(old.id, tx);
-          }
-          taken = table.id;
-          break;
-        } catch (e) {
-          if (!(e instanceof TableSlotTakenError || e instanceof TableNotFoundError)) throw e; // 被别人抢先占了（或桌刚被归档）：换下一张
-        }
-      }
-      if (taken === null) throw new NoTableLeft();
-
-      const [row] = await tx.update(reservations).set({ startAt: newStartAt, endAt }).where(eq(reservations.id, id)).returning();
-      await enqueueNotification(
-        {
-          channel: "whatsapp",
-          recipient: r.phone,
-          template: "reservation_rescheduled",
-          locale: r.locale,
-          params: {
-            guestName: r.guestName,
-            branchName: localize(branch.name, localeOf(r.locale)),
-            startAt: newStartAt.toISOString(),
-            timeZone: branch.timezone,
-            partySize: r.partySize,
-            confirmUrl: confirmationUrl(r.publicCode),
-          },
-          dedupeKey: `reservation:${r.id}:rescheduled:${newStartAt.getTime()}`,
-        },
-        tx,
-      );
-      return done(row!);
     });
   } catch (e) {
     if (!(e instanceof NoTableLeft)) throw e;
     const next = await getBranchAvailability(branchId, date, r0.partySize, now, { staff: true, ignoreReservationId: id });
-    const alternatives = next
-      .filter((s) => s.getTime() !== newStartAt.getTime())
-      .sort((a, b) => Math.abs(a.getTime() - newStartAt.getTime()) - Math.abs(b.getTime() - newStartAt.getTime()))
-      .slice(0, 3)
-      .sort((a, b) => a.getTime() - b.getTime());
-    return { ok: false, reason: "slot_taken", alternatives };
+    return { ok: false, reason: "slot_taken", alternatives: nearestSlots(next, newStartAt) };
   }
 }
 

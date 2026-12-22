@@ -1,4 +1,5 @@
-import { eq, inArray } from "drizzle-orm";
+import { readdirSync, readFileSync } from "node:fs";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { db, pool } from "@/lib/db";
 import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试造门店数据
@@ -7,9 +8,9 @@ import { menuCategories, menuItems } from "@/modules/hq-menu/schema"; // eslint-
 import { createArea, createTable } from "@/modules/branch-tables";
 import { createCategory, createItem } from "@/modules/hq-menu";
 import { addCartLine, listOrders, submitCart } from "./cart";
-import { listKitchenTickets, markBatchServed, undoBatchServed } from "./kitchen";
-import { applyServed, applyUndo, ageLevel } from "./kitchen-types";
-import { orderBatches, tableSessions } from "./schema";
+import { listKitchenTickets, listUnservedBatches, markBatchServed, markLineServed, undoBatchServed, undoLineServed } from "./kitchen";
+import { applyLine, applyServed, applyUndo, ageLevel } from "./kitchen-types";
+import { orderBatches, orderLines, tableSessions } from "./schema";
 import { closeSession, openTable } from "./service";
 
 // 测试库在各测试文件间共享：只看、只删自己建的数据。
@@ -184,8 +185,117 @@ describe("markBatchServed / undoBatchServed", () => {
   });
 });
 
+/** 一张两道菜的票（饭 ×2 + 茶），返回行 id。 */
+async function twoLines(code: string) {
+  const { branchId, area } = await newBranch();
+  const a = await order(branchId, area.id, code, [{ itemId: rice, quantity: 2 }, { itemId: tea }]);
+  const [ticket] = (await listKitchenTickets(branchId)).open;
+  return { branchId, ...a, first: ticket!.lines[0]!.id, second: ticket!.lines[1]!.id };
+}
+const batchRow = async (id: number) => (await db.select().from(orderBatches).where(eq(orderBatches.id, id)))[0]!;
+const lineRows = (id: number) => db.select().from(orderLines).where(eq(orderLines.batchId, id)).orderBy(orderLines.id);
+
+describe("per-dish done (D32)", () => {
+  test("one dish done keeps the ticket open; the last one serves it; unserved lists follow the lines", async () => {
+    const t = await twoLines("P1");
+    expect(await markLineServed(t.branchId, t.first)).toEqual({ ok: true, changed: true });
+    expect(await batchRow(t.batchId)).toMatchObject({ status: "submitted", servedAt: null });
+    const { open } = await listKitchenTickets(t.branchId);
+    expect(open[0]!.lines.map((l) => l.servedAt !== null)).toEqual([true, false]);
+    // 关台 / 结账提醒只列还没出的菜
+    expect(await listUnservedBatches(t.branchId, t.session.id)).toMatchObject([{ id: t.batchId, seq: 1, lines: [{ quantity: 1, name: { en: "Tea" } }] }]);
+
+    const at = new Date();
+    await markLineServed(t.branchId, t.second, at);
+    expect(await batchRow(t.batchId)).toMatchObject({ status: "served", servedAt: at });
+    expect(await listUnservedBatches(t.branchId, t.session.id)).toEqual([]);
+    expect((await listKitchenTickets(t.branchId)).served.map((x) => x.id)).toEqual([t.batchId]);
+  });
+
+  test("the same dish tapped by two people, or retried after a lost response, changes once", async () => {
+    const t = await twoLines("P2");
+    const results = await Promise.all(Array.from({ length: 6 }, () => markLineServed(t.branchId, t.first)));
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(results.filter((r) => r.ok && r.changed)).toHaveLength(1);
+    const [before] = await lineRows(t.batchId);
+    expect(await markLineServed(t.branchId, t.first, new Date(Date.now() + 60_000))).toEqual({ ok: true, changed: false });
+    expect((await lineRows(t.batchId))[0]!.servedAt).toEqual(before!.servedAt);
+  });
+
+  test("dish-done racing ticket-done always ends served, with status and lines in step", async () => {
+    for (let i = 0; i < 5; i++) {
+      const t = await twoLines(`R${i}`);
+      const results = await Promise.all([markLineServed(t.branchId, t.first), markBatchServed(t.branchId, t.batchId), markLineServed(t.branchId, t.second)]);
+      expect(results.every((r) => r.ok)).toBe(true);
+      expect(await batchRow(t.batchId)).toMatchObject({ status: "served" });
+      expect((await lineRows(t.batchId)).every((l) => l.servedAt !== null)).toBe(true);
+    }
+  });
+
+  test("two dishes finished at the same moment serve the ticket", async () => {
+    const t = await twoLines("P3");
+    await Promise.all([markLineServed(t.branchId, t.first), markLineServed(t.branchId, t.second)]);
+    expect(await batchRow(t.batchId)).toMatchObject({ status: "served" });
+  });
+
+  test("undoing one dish reopens the ticket; undo twice is a no-op", async () => {
+    const t = await twoLines("P4");
+    await markBatchServed(t.branchId, t.batchId);
+    expect(await undoLineServed(t.branchId, t.first)).toEqual({ ok: true, changed: true });
+    expect(await undoLineServed(t.branchId, t.first)).toEqual({ ok: true, changed: false });
+    expect(await batchRow(t.batchId)).toMatchObject({ status: "submitted", servedAt: null });
+    expect((await lineRows(t.batchId)).map((l) => l.servedAt !== null)).toEqual([false, true]);
+  });
+
+  test("undoing the ticket only takes back the step that completed it", async () => {
+    const t = await twoLines("P5");
+    await markLineServed(t.branchId, t.first, new Date(Date.now() - 5 * 60_000));
+    await markBatchServed(t.branchId, t.batchId);
+    await undoBatchServed(t.branchId, t.batchId);
+    expect((await lineRows(t.batchId)).map((l) => l.servedAt !== null)).toEqual([true, false]);
+  });
+
+  test("another branch's line, or a bogus id, is 'not found'", async () => {
+    const t = await twoLines("P6");
+    const other = await newBranch();
+    expect(await markLineServed(other.branchId, t.first)).toEqual({ ok: false, reason: "not_found" });
+    expect(await undoLineServed(other.branchId, t.first)).toEqual({ ok: false, reason: "not_found" });
+    expect(await markLineServed(t.branchId, 2_000_000_000)).toEqual({ ok: false, reason: "not_found" });
+    expect((await lineRows(t.batchId))[0]!.servedAt).toBeNull();
+  });
+
+  test("once the table is closed a dish can't be put back", async () => {
+    const t = await twoLines("P7");
+    await markLineServed(t.branchId, t.first);
+    await closeSession(t.branchId, t.session.id);
+    expect(await undoLineServed(t.branchId, t.first)).toEqual({ ok: false, reason: "session_closed" });
+    expect((await lineRows(t.batchId))[0]!.servedAt).not.toBeNull();
+  });
+
+  test("migration: tickets served before per-dish existed have all their lines served, others none", async () => {
+    const served = await twoLines("G1");
+    const open = await twoLines("G2");
+    const file = readdirSync("drizzle").find((f) => f.endsWith("_order_line_served.sql"))!;
+    const backfill = readFileSync(`drizzle/${file}`, "utf8").split("--> statement-breakpoint")[1]!;
+    const rollback = new Error("rollback");
+    // 在事务里造「迁移前」的数据、跑迁移里的回填语句、检查，然后回滚：不影响同时跑的其他测试。
+    await expect(
+      db.transaction(async (tx) => {
+        const at = new Date("2026-12-01T12:34:56.000Z");
+        await tx.update(orderBatches).set({ status: "served", servedAt: at }).where(eq(orderBatches.id, served.batchId));
+        await tx.execute(sql.raw(backfill));
+        const rows = await tx.select().from(orderLines).where(inArray(orderLines.batchId, [served.batchId, open.batchId]));
+        expect(rows.filter((r) => r.batchId === served.batchId).map((r) => r.servedAt)).toEqual([at, at]);
+        expect(rows.filter((r) => r.batchId === open.batchId).map((r) => r.servedAt)).toEqual([null, null]);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+});
+
 describe("optimistic helpers", () => {
-  const ticket = (id: number, createdAt: number) => ({ id, seq: 1, tableId: 1, tableCode: `T${id}`, createdAt, servedAt: null, lines: [] });
+  const line = (id: number, servedAt: number | null = null) => ({ id, name: { en: "x" }, options: [], quantity: 1, note: null, servedAt });
+  const ticket = (id: number, createdAt: number) => ({ id, seq: 1, tableId: 1, tableCode: `T${id}`, createdAt, servedAt: null, lines: [line(id * 10), line(id * 10 + 1)] });
   const state = { now: 1000, open: [ticket(1, 100), ticket(2, 200), ticket(3, 300)], served: [] };
 
   test("applyServed moves a ticket to the front of served; unknown ids change nothing", () => {
@@ -200,6 +310,20 @@ describe("optimistic helpers", () => {
     expect(back.open.map((t) => t.id)).toEqual([1, 2, 3]);
     expect(back.served).toEqual([]);
     expect(applyUndo(state, 42)).toBe(state);
+  });
+
+  test("applyLine: the ticket moves only when the last dish is done, and comes back when one is undone", () => {
+    const one = applyLine(state, 10, true, 500);
+    expect(one.open.map((t) => t.id)).toEqual([1, 2, 3]);
+    expect(one.served).toEqual([]);
+    const both = applyLine(one, 11, true, 600);
+    expect(both.served[0]).toMatchObject({ id: 1, servedAt: 600 });
+    // 整票撤销只撤回最后那一下
+    expect(applyUndo(both, 1).open[0]!.lines.map((l) => l.servedAt)).toEqual([500, null]);
+    const reopened = applyLine(both, 10, false, 700);
+    expect(reopened.open.map((t) => t.id)).toEqual([1, 2, 3]);
+    expect(reopened.served).toEqual([]);
+    expect(applyLine(state, 999, true, 1)).toBe(state);
   });
 
   test("ageLevel switches at 10 and 20 minutes", () => {

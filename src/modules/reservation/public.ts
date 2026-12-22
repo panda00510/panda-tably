@@ -3,6 +3,7 @@ import type { LocalizedText } from "@/i18n/localized-text";
 import { db } from "@/lib/db";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { getBranch } from "@/modules/branches";
+import { MAX_GUEST_CHANGES } from "./rules";
 import type { ReservationStatus } from "./schema";
 import { reservations } from "./schema";
 
@@ -21,6 +22,10 @@ export type PublicReservation = {
   partySize: number;
   guestName: string;
   note: string | null;
+  /** 还能自助改几次时间。 */
+  changesLeft: number;
+  /** 自助改过几次：日历文件的版本号。 */
+  guestChanges: number;
   branch: { slug: string; name: LocalizedText; address: LocalizedText; phone: string | null; timeZone: string };
 };
 
@@ -38,6 +43,8 @@ export async function getReservationByPublicCode(code: string): Promise<PublicRe
     partySize: row.partySize,
     guestName: row.guestName,
     note: row.note,
+    changesLeft: Math.max(0, MAX_GUEST_CHANGES - row.guestChanges),
+    guestChanges: row.guestChanges,
     branch: { slug: branch.slug, name: branch.name, address: branch.address, phone: branch.phone, timeZone: branch.timezone },
   };
 }

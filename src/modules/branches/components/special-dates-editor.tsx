@@ -4,11 +4,13 @@ import { CalendarOff, Plus, Trash2 } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { DateField } from "@/components/date-field";
 import { EmptyState } from "@/components/empty-state";
+import { FormSection } from "@/components/form-section";
+import { SaveBar } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { isoWeekdayOf, timeToMinutes } from "@/lib/time";
-import { cn } from "@/lib/utils";
 import { findOverlap, type DayPeriod, type SpecialDate, type WeeklyPeriod } from "../hours";
 import { TimeInput } from "./hours-editor";
 
@@ -137,7 +139,7 @@ export function SpecialDatesEditor({
     });
 
   return (
-    <div className="space-y-4">
+    <div data-settings-form className="space-y-6">
       {rows.length === 0 ? (
         <EmptyState
           icon={CalendarOff}
@@ -151,25 +153,23 @@ export function SpecialDatesEditor({
           }
         />
       ) : (
-        <ul className="space-y-3">
+        <FormSection wide flush title={t("listTitle")} description={`${t("timeZoneNote", { timeZone: timeZone.replaceAll("_", " ") })} ${t("carryNote")}`}>
+        <ul className="divide-y">
           {rows.map((r) => {
             const dateProblem = problems.dateProblem.get(r.key);
             const rowProblem = problems.rowProblem.get(r.key);
             return (
-              <li key={r.key} className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+              <li key={r.key} className="space-y-4 p-4 sm:p-5">
                 <div className="flex flex-wrap items-start gap-3">
                   <div className="min-w-48 flex-1 space-y-1.5">
-                    <input
-                      type="date"
-                      aria-label={t("date")}
-                      aria-invalid={dateProblem ? true : undefined}
+                    <DateField
+                      label={t("date")}
                       min={today}
                       value={r.date}
-                      onChange={(e) => patch(r.key, { date: e.target.value })}
-                      className={cn(
-                        "h-10 w-full max-w-56 rounded-lg border border-input bg-background px-3 text-sm tabular-nums shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
-                        dateProblem && "border-destructive",
-                      )}
+                      onChange={(date) => patch(r.key, { date })}
+                      invalid={!!dateProblem}
+                      missing={!r.date}
+                      className="w-full max-w-60"
                     />
                     {dateProblem ? (
                       <p role="alert" className="text-sm text-destructive">
@@ -241,7 +241,7 @@ export function SpecialDatesEditor({
                         {rowProblem}
                       </p>
                     )}
-                    <Button variant="ghost" className="h-10" onClick={() => addPeriod(r)} disabled={r.periods.length >= 4}>
+                    <Button variant="ghost" className="h-10" data-invalid={rowProblem ? true : undefined} onClick={() => addPeriod(r)} disabled={r.periods.length >= 4}>
                       <Plus aria-hidden />
                       {t("addPeriod")}
                     </Button>
@@ -260,27 +260,26 @@ export function SpecialDatesEditor({
             );
           })}
         </ul>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
-          {rows.length > 0 && (
-            <Button variant="outline" className="h-10" onClick={addDate}>
-              <Plus aria-hidden />
-              {t("addDate")}
-            </Button>
-          )}
-          <p className="text-sm text-muted-foreground">
-            {t("timeZoneNote", { timeZone: timeZone.replaceAll("_", " ") })} {t("carryNote")}
-          </p>
-        </div>
-        <div className="ml-auto flex items-center gap-3">
-          {problems.count > 0 && <span className="text-sm text-destructive">{t("fixFirst")}</span>}
-          <Button className="h-10 min-w-28" disabled={!dirty || problems.blocking > 0 || pending} onClick={save}>
-            {pending ? t("saving") : t("save")}
+        <div className="border-t p-3">
+          <Button variant="outline" className="h-10" onClick={addDate}>
+            <Plus aria-hidden />
+            {t("addDate")}
           </Button>
         </div>
-      </div>
+        </FormSection>
+      )}
+
+      {/* 一个日期都没有、也没删过什么时，只留上面的空状态。 */}
+      {(rows.length > 0 || dirty) && (
+        <SaveBar
+          dirty={dirty}
+          pending={pending}
+          problems={problems.blocking}
+          label={t("save")}
+          onSave={save}
+          onDiscard={() => setRows((JSON.parse(saved) as SpecialDate[]).map(toRow))}
+        />
+      )}
     </div>
   );
 }

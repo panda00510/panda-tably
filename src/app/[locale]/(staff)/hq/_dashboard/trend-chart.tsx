@@ -215,7 +215,7 @@ export function TrendChart({ daily, series = [] }: { daily: DailyPoint[]; series
                       <span
                         hidden={byBranch}
                         className={cn(
-                          "w-full max-w-6 rounded-t-md bg-chart-1 transition-all duration-300 ease-out motion-reduce:transition-none",
+                          "w-full max-w-6 rounded-t-md bg-chart-1 transition-all ease-out motion-reduce:transition-none",
                           v > 0 && "min-h-0.5",
                           active === i && "brightness-110 shadow-sm",
                           active !== null && active !== i && "opacity-40",
@@ -230,7 +230,7 @@ export function TrendChart({ daily, series = [] }: { daily: DailyPoint[]; series
                 <div
                   ref={tipRef}
                   role="status"
-                  className="pointer-events-none absolute top-0 z-10 rounded-xl border border-border/80 bg-popover/95 px-3.5 py-2 text-popover-foreground shadow-lg backdrop-blur-md"
+                  className="pointer-events-none absolute top-0 z-10 rounded-2xl border border-border/80 bg-popover/95 px-3.5 py-2 text-popover-foreground shadow-lg backdrop-blur-md"
                   // 提示框跟着柱子横向走：位置越靠右，越往自身左边挪，永远不会超出绘图区。
                   style={byBranch ? { left: 0 } : { left: `${((active + 0.5) / daily.length) * 100}%`, transform: `translateX(${-((active + 0.5) / daily.length) * 100}%)` }}
                 >

@@ -1,6 +1,6 @@
 "use client";
 
-import { Armchair, ArrowRightLeft, Brush, DoorClosed, Play, Receipt, TimerReset, UserCheck, WifiOff } from "lucide-react";
+import { Armchair, Brush, Check, Clock, DoorClosed, LayoutList, Map as MapIcon, Play, Receipt, TriangleAlert, UserCheck, Volume2, VolumeOff, WifiOff } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -9,13 +9,17 @@ import { Button } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
+import { useChime } from "@/lib/alert-sound";
+import { useDevicePref } from "@/lib/device-pref";
 import { cn } from "@/lib/utils";
+import { floorAttention, isUrgent, tableAttention } from "../attention";
 import {
   applyClear,
   applyClose,
   applyExtend,
   applyMove,
   applyOpen,
+  applyResolve,
   applySeat,
   countByState,
   EXTEND_MINUTES,
@@ -27,19 +31,18 @@ import {
   type FloorTable,
   type TableState,
 } from "../board";
+import { FloorMap } from "./floor-map";
 import { FloorSheet, type RenderBill, type SheetHandlers, type SheetState } from "./floor-sheet";
-import { StatusDot, TableCard } from "./table-card";
+import { AttentionIcon, StatusDot, TableCard, useAttentionText } from "./table-card";
 
 /** 轮询间隔。ARCHITECTURE 第 2 节：3–5 秒，够用且零基础设施。 */
 const POLL_MS = 4000;
 
-// 桌卡上的操作按钮：至少 40px 高，文案变长（德语等）时折成两行而不是撑破窄卡片。
-const actionButton = "h-auto min-h-10 rounded-xl py-1.5 leading-tight whitespace-normal transition-all active:scale-[0.97]";
-
 type Filter = "all" | TableState;
 
 /**
- * 桌态看板（平板横屏为基准）：按区域分组的桌卡网格，顶部是桌态筛选。
+ * 桌态看板（平板横屏为基准）：顶部是需要处理的桌和桌态筛选，下面按区域是桌卡网格或平面图（本机记住选择）。
+ * 桌卡只放一个主操作，其余在桌台面板里（点卡片打开）。
  * - 每 4 秒轮询 pollUrl；标签页在后台时暂停，切回来立刻补一次；连不上时保留最后的桌态并提示。
  * - 点按钮立刻在界面上改（乐观更新），服务端返回的真实桌态再覆盖；请求失败、断网则整体退回，并弹出提示。
  * - 有操作在进行时丢弃轮询结果，避免旧数据把刚改的状态闪回去。
@@ -74,6 +77,27 @@ export function FloorBoard({
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [busy, setBusy] = useState<number[]>([]);
   const [offline, setOffline] = useState(false);
+  const [showRest, setShowRest] = useState(false);
+  const [view, setView] = useDevicePref("panda-tably:floor-view");
+  const plan = view === "plan";
+  const attentionText = useAttentionText();
+  const tk = useTranslations("Kitchen.sound");
+  // 提示音（和出单页同一个开关）：每条新的客人请求响一次。加载时就有的不响。
+  const { on: soundOn, ring, toggle: toggleSound } = useChime();
+  const heard = useRef(new Set(requestIds(initial)));
+  useEffect(() => {
+    const fresh = requestIds(floor).filter((id) => !heard.current.has(id));
+    for (const id of fresh) heard.current.add(id);
+    if (fresh.length > 0) ring();
+  }, [floor, ring]);
+  // 从顶部提示条跳过去：滚到可见、给它焦点（焦点框就是高亮）。等下一帧，好让刚改的筛选先渲染出来。
+  const jumpTo = (tableId: number) =>
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`table-${tableId}`);
+      const target = el instanceof HTMLButtonElement ? el : el?.querySelector("button");
+      el?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      target?.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+    });
 
   const latest = useRef(floor);
   useEffect(() => {
@@ -154,7 +178,18 @@ export function FloorBoard({
     toast.error(text, { id: `floor-${table.id}` });
   };
 
+  const clear = (table: FloorTable) => {
+    const sessionId = table.session?.id;
+    if (sessionId === undefined) return;
+    void run(table, (f) => applyClear(f, table.id), () => actions.clear(sessionId)).then((r) => r && !r.ok && explain(table, r));
+  };
+
   const handlers: SheetHandlers = {
+    show: setSheet,
+    clear: (table) => {
+      setSheet(null);
+      clear(table);
+    },
     open: (table, input) => {
       setSheet(null);
       void run(table, (f) => applyOpen(f, table.id, input.partySize, input.durationMinutes), () => actions.open(table.id, input)).then((r) => {
@@ -202,6 +237,7 @@ export function FloorBoard({
       });
     },
     extend: (table) => {
+      setSheet(null);
       const sessionId = table.session?.id;
       if (sessionId === undefined) return;
       void run(table, (f) => applyExtend(f, table.id), () => actions.extend(sessionId)).then((r) => {
@@ -214,12 +250,9 @@ export function FloorBoard({
       });
     },
     bill: (table) => setSheet({ kind: "bill", tableId: table.id }),
-  };
-
-  const clear = (table: FloorTable) => {
-    const sessionId = table.session?.id;
-    if (sessionId === undefined) return;
-    void run(table, (f) => applyClear(f, table.id), () => actions.clear(sessionId)).then((r) => r && !r.ok && explain(table, r));
+    resolve: (table, requestId) => {
+      void run(table, (f) => applyResolve(f, table.id, requestId), () => actions.resolve(requestId)).then((r) => r && !r.ok && explain(table, r));
+    },
   };
 
   // ---------- 渲染 ----------
@@ -241,48 +274,97 @@ export function FloorBoard({
   }
 
   const counts = countByState(floor.tables);
-  const totalTables = floor.tables.length;
   const visible = filter === "all" ? floor.tables : floor.tables.filter((x) => x.state === filter);
   const filters: Filter[] = ["all", ...TABLE_STATES];
+  const alerts = floorAttention(floor);
+  const alertTables = new Set(alerts.map((a) => a.table.id)).size;
+  // 急事排在前面直接列出，其余收成「另 N 项」；没有急事时全列出来。
+  const urgent = alerts.filter((a) => isUrgent(a.attention));
+  const urgentTables = new Set(urgent.map((a) => a.table.id)).size;
+  const rest = urgent.length > 0 ? alerts.length - urgent.length : 0;
+  const shownAlerts = urgent.length > 0 && !showRest ? urgent : alerts;
+
+  const card = (table: FloorTable) => {
+    const pending = busy.includes(table.id) || table.session?.id === OPTIMISTIC_SESSION_ID;
+    return (
+      <li key={table.id}>
+        <TableCard
+          table={table}
+          now={floor.now}
+          busy={pending}
+          onOpen={() => setSheet({ kind: "table", tableId: table.id })}
+          action={<CardAction table={table} now={floor.now} disabled={pending} canBill={renderBill !== undefined} onSheet={setSheet} onClear={clear} onResolve={handlers.resolve} />}
+        />
+      </li>
+    );
+  };
+  const grid = (tables: FloorTable[]) => <ul className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">{tables.map(card)}</ul>;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       {offline && (
-        <p role="status" className="flex items-center gap-2 rounded-xl border border-status-dining/40 bg-status-dining-soft px-3.5 py-2.5 text-sm text-status-dining-foreground">
+        <p role="status" className="flex items-center gap-2 rounded-2xl border border-status-dining/40 bg-status-dining-soft px-3.5 py-2.5 text-sm text-status-dining-foreground">
           <WifiOff aria-hidden className="size-4 shrink-0" />
           {t("offline")}
         </p>
       )}
 
-      {/* 实时桌态占比条 + 移动端横向滑块筛选栏 */}
-      <div className="space-y-3 rounded-2xl border bg-card p-3.5 shadow-xs sm:p-4">
-        <div aria-hidden className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
-          {(["dining", "reserved", "cleaning", "free"] as const).map((s) => {
-            const pct = totalTables > 0 ? (counts[s] / totalTables) * 100 : 0;
-            if (pct === 0) return null;
-            return (
-              <span
-                key={s}
-                className={cn(
-                  "h-full transition-all duration-300",
-                  s === "dining" && "bg-status-dining",
-                  s === "reserved" && "bg-status-reserved",
-                  s === "cleaning" && "bg-status-cleaning",
-                  s === "free" && "bg-status-free/30",
+      {/* 异常优先：客人按铃的排最前（一点就处理掉），然后是系统发现要过去的桌；点桌号跳到那张桌 */}
+      {alerts.length > 0 && (
+        <section aria-label={t("attentionTitle", { count: alertTables })} className={cn("flex items-center gap-2 rounded-2xl border p-1.5", urgent.length > 0 ? "border-destructive/40 bg-destructive/5" : "bg-card")}>
+          <p className={cn("flex shrink-0 items-center gap-1.5 pl-1.5 text-sm font-semibold", urgent.length > 0 ? "text-destructive" : "text-muted-foreground")}>
+            {urgent.length > 0 ? <TriangleAlert aria-hidden className="size-4" /> : <Clock aria-hidden className="size-4" />}
+            <span className="tabular-nums">{urgent.length > 0 ? urgentTables : alertTables}</span>
+          </p>
+          <ul className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto p-0.5 [scrollbar-width:thin]">
+            {shownAlerts.map(({ table, attention }) => (
+              <li key={`${table.id}-${attention.kind}`} className={cn("flex shrink-0 overflow-hidden rounded-lg border bg-card shadow-xs", isUrgent(attention) && "border-destructive")}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (filter !== "all" && filter !== table.state) setFilter("all");
+                    jumpTo(table.id);
+                  }}
+                  className="flex h-11 items-center gap-2 px-3 text-sm whitespace-nowrap outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                >
+                  <span className="font-semibold tabular-nums">{table.code}</span>
+                  <span className={cn("flex items-center gap-1 tabular-nums", isUrgent(attention) ? "font-semibold text-destructive" : "text-muted-foreground")}>
+                    {!isUrgent(attention) && <AttentionIcon attention={attention} className="size-3.5" />}
+                    {attentionText(attention)}
+                  </span>
+                </button>
+                {attention.requestId !== undefined && (
+                  <button
+                    type="button"
+                    aria-label={t("doneLabel", { code: table.code })}
+                    title={t("done")}
+                    disabled={busy.includes(table.id)}
+                    onClick={() => handlers.resolve(table, attention.requestId!)}
+                    className="flex size-11 items-center justify-center border-l outline-none hover:bg-brand-soft hover:text-brand focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-50"
+                  >
+                    <Check aria-hidden className="size-5" />
+                  </button>
                 )}
-                style={{ width: `${pct}%` }}
-              />
-            );
-          })}
-        </div>
+              </li>
+            ))}
+          </ul>
+          {rest > 0 && (
+            <button
+              type="button"
+              aria-expanded={showRest}
+              onClick={() => setShowRest((v) => !v)}
+              className="h-11 shrink-0 rounded-lg border bg-card px-3 text-sm font-medium whitespace-nowrap text-muted-foreground tabular-nums shadow-xs outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-muted aria-expanded:text-foreground"
+            >
+              {t("attentionRest", { count: rest })}
+            </button>
+          )}
+        </section>
+      )}
 
-        <div
-          role="group"
-          aria-label={t("filterLabel")}
-          className="-mx-3.5 flex snap-x gap-2 overflow-x-auto px-3.5 pb-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden"
-        >
+      <div className="flex items-center gap-2">
+        <div role="group" aria-label={t("filterLabel")} className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto p-0.5 [scrollbar-width:none] max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] max-sm:pr-8 sm:flex-wrap [&::-webkit-scrollbar]:hidden">
           {filters.map((f) => {
-            const count = f === "all" ? totalTables : counts[f];
+            const count = f === "all" ? floor.tables.length : counts[f];
             const active = filter === f;
             return (
               <button
@@ -291,56 +373,62 @@ export function FloorBoard({
                 aria-pressed={active}
                 onClick={() => setFilter(f)}
                 className={cn(
-                  "inline-flex h-10 shrink-0 snap-start items-center gap-2 rounded-xl border px-3.5 text-sm font-medium transition-all duration-150 outline-none select-none active:scale-[0.97] focus-visible:ring-3 focus-visible:ring-ring/50",
-                  active
-                    ? "border-primary/40 bg-brand-soft text-brand shadow-xs ring-1 ring-primary/15"
-                    : "border-transparent bg-muted/75 text-muted-foreground hover:bg-muted hover:text-foreground",
+                  "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-sm font-medium whitespace-nowrap outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                  active ? "border-primary/40 bg-brand-soft text-brand" : "border-transparent bg-muted/75 text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
               >
                 {f !== "all" && <StatusDot status={f} />}
                 {f === "all" ? t("filterAll") : ts(f)}
-                <span
-                  className={cn(
-                    "rounded-full px-1.5 py-0.5 text-xs tabular-nums",
-                    active ? "bg-primary text-primary-foreground" : "bg-background/80 text-muted-foreground",
-                  )}
-                >
-                  {count}
-                </span>
+                <span className="text-xs tabular-nums">{count}</span>
               </button>
             );
           })}
         </div>
+        <button
+          type="button"
+          aria-pressed={soundOn}
+          aria-label={tk(soundOn ? "on" : "off")}
+          title={tk(soundOn ? "on" : "off")}
+          onClick={toggleSound}
+          className="flex size-12 shrink-0 items-center justify-center rounded-lg border bg-card outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          {soundOn ? <Volume2 aria-hidden className="size-4 text-brand" /> : <VolumeOff aria-hidden className="size-4 text-muted-foreground" />}
+        </button>
+        <div role="group" aria-label={t("viewLabel")} className="flex shrink-0 rounded-lg border bg-card p-0.5">
+          {([["list", LayoutList, t("viewList")], ["plan", MapIcon, t("viewPlan")]] as const).map(([key, Icon, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={plan === (key === "plan")}
+              aria-label={label}
+              title={label}
+              onClick={() => setView(key)}
+              className={cn(
+                "flex size-11 items-center justify-center rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                plan === (key === "plan") ? "bg-brand-soft text-brand" : "text-muted-foreground hover:bg-muted",
+              )}
+            >
+              <Icon aria-hidden className="size-4" />
+            </button>
+          ))}
+        </div>
       </div>
 
-      {visible.length === 0 ? (
-        <p className="rounded-xl border border-dashed px-5 py-10 text-center text-sm text-muted-foreground">{t("noMatch")}</p>
+      {plan ? (
+        <FloorMap floor={floor} visible={new Set(visible.map((x) => x.id))} onOpen={(table) => setSheet({ kind: "table", tableId: table.id })} renderCards={grid} />
+      ) : visible.length === 0 ? (
+        <p className="rounded-2xl border border-dashed px-5 py-10 text-center text-sm text-muted-foreground">{t("noMatch")}</p>
       ) : (
         floor.areas.map((area) => {
           const tables = visible.filter((x) => x.areaId === area.id);
           if (tables.length === 0) return null;
           return (
-            <section key={area.id} aria-labelledby={`floor-area-${area.id}`} className="space-y-3">
+            <section key={area.id} aria-labelledby={`floor-area-${area.id}`} className="space-y-2">
               <h2 id={`floor-area-${area.id}`} className="flex items-baseline gap-2 text-sm font-semibold">
                 {localize(area.name, locale)}
                 <span className="text-xs font-normal text-muted-foreground tabular-nums">{t("tableCount", { count: tables.length })}</span>
               </h2>
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
-                {tables.map((table) => {
-                  const pending = busy.includes(table.id) || table.session?.id === OPTIMISTIC_SESSION_ID;
-                  return (
-                    <li key={table.id} className="flex">
-                      <TableCard
-                        table={table}
-                        now={floor.now}
-                        busy={pending}
-                        className="w-full"
-                        actions={<CardActions table={table} disabled={pending} canBill={renderBill !== undefined} onSheet={setSheet} onClear={clear} onExtend={handlers.extend} />}
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
+              {grid(tables)}
             </section>
           );
         })
@@ -363,65 +451,62 @@ export function FloorBoard({
   );
 }
 
-function CardActions({
+const requestIds = (floor: Floor) => floor.tables.flatMap((t) => t.requests?.map((r) => r.id) ?? []);
+
+/**
+ * 桌卡上的操作。绿色按钮只给眼下该做的事：已订 → 入座，待清台 → 已清台，客人要买单 → 结账。
+ * 用餐中的桌平时是描边的「结账」（照样一点就到账单）；客人叫加水 / 帮忙时多一个「已处理」，结账缩成图标。
+ */
+function CardAction({
   table,
+  now,
   disabled,
   canBill,
   onSheet,
   onClear,
-  onExtend,
+  onResolve,
 }: {
   table: FloorTable;
+  now: number;
   disabled: boolean;
   canBill: boolean;
   onSheet: (s: SheetState) => void;
   onClear: (table: FloorTable) => void;
-  onExtend: (table: FloorTable) => void;
+  onResolve: (table: FloorTable, requestId: number) => void;
 }) {
   const t = useTranslations("FloorBoard");
-  if (table.state === "dining")
+  const bill = () => onSheet({ kind: "bill", tableId: table.id });
+  const billAsked = table.requests?.some((r) => r.kind === "bill") ?? false;
+  // 和卡片上的提示说的是同一条：它是「要帮忙 / 要水」时，主按钮就是点掉它。
+  const [first] = tableAttention(table, now);
+  const call = first?.kind === "help" || first?.kind === "water" ? first : undefined;
+  if (table.state === "dining" && canBill && call && !billAsked)
     return (
-      <div className="grid grid-cols-2 gap-2">
-        {canBill && (
-          <Button disabled={disabled} className={cn(actionButton, "col-span-2")} onClick={() => onSheet({ kind: "bill", tableId: table.id })}>
-            <Receipt aria-hidden />
-            {t("bill")}
-          </Button>
-        )}
-        <Button variant="outline" disabled={disabled} className={cn(actionButton, "px-2")} onClick={() => onSheet({ kind: "move", tableId: table.id })}>
-          <ArrowRightLeft aria-hidden />
-          {t("move")}
+      <div className="flex gap-1">
+        <Button variant="outline" disabled={disabled} aria-label={t("doneLabel", { code: table.code })} className={cn("h-11 min-w-0 flex-1 gap-1 px-1", isUrgent(call) && "border-destructive")} onClick={() => onResolve(table, call.requestId!)}>
+          <Check aria-hidden />
+          {t("done")}
         </Button>
-        <Button variant="outline" disabled={disabled} className={cn(actionButton, "px-2")} onClick={() => onSheet({ kind: "close", tableId: table.id })}>
-          <DoorClosed aria-hidden />
-          {t("close")}
+        <Button variant="outline" disabled={disabled} aria-label={t("bill")} title={t("bill")} className="size-11 shrink-0" onClick={bill}>
+          <Receipt aria-hidden />
         </Button>
-        {table.session?.expectedEndAt != null && (
-          <Button variant="ghost" disabled={disabled} className={cn(actionButton, "col-span-2 min-h-9 px-2 text-muted-foreground")} onClick={() => onExtend(table)}>
-            <TimerReset aria-hidden />
-            {t("extend", { minutes: EXTEND_MINUTES })}
-          </Button>
-        )}
       </div>
     );
-  if (table.state === "cleaning")
-    return (
-      <Button disabled={disabled} className={cn(actionButton, "w-full")} onClick={() => onClear(table)}>
-        <Brush aria-hidden />
-        {t("clear")}
-      </Button>
-    );
-  if (table.state === "reserved" && table.reservation)
-    return (
-      <Button disabled={disabled} className={cn(actionButton, "w-full")} onClick={() => onSheet({ kind: "seat", tableId: table.id })}>
-        <UserCheck aria-hidden />
-        {t("seat")}
-      </Button>
-    );
+  const [Icon, label, run] =
+    table.state === "dining"
+      ? canBill
+        ? [Receipt, t("bill"), bill]
+        : [DoorClosed, t("close"), () => onSheet({ kind: "close", tableId: table.id })]
+      : table.state === "cleaning"
+        ? [Brush, t("clear"), () => onClear(table)]
+        : table.state === "reserved" && table.reservation
+          ? [UserCheck, t("seat"), () => onSheet({ kind: "seat", tableId: table.id })]
+          : [Play, t("open"), () => onSheet({ kind: "open", tableId: table.id })];
+  const primary = table.state === "dining" ? billAsked : table.state !== "free";
   return (
-    <Button variant="outline" disabled={disabled} className={cn(actionButton, "w-full")} onClick={() => onSheet({ kind: "open", tableId: table.id })}>
-      <Play aria-hidden />
-      {t("open")}
+    <Button variant={primary ? "default" : "outline"} disabled={disabled} className="h-11 w-full gap-1 px-1" onClick={run}>
+      <Icon aria-hidden />
+      {label}
     </Button>
   );
 }

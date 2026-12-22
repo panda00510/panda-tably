@@ -28,7 +28,7 @@ export function NotFoundView({ variant }: { variant: "guest" | "staff" }) {
 
   return (
     <div className="mx-auto flex max-w-md flex-col items-center px-6 py-16 text-center sm:py-24">
-      <div className="flex size-16 items-center justify-center rounded-3xl bg-brand-soft text-brand">
+      <div className="flex size-16 items-center justify-center rounded-2xl bg-brand-soft text-brand">
         <SearchX aria-hidden className="size-8" />
       </div>
       <h1 className="mt-6 text-xl font-semibold tracking-tight text-balance">{t("guest.title")}</h1>

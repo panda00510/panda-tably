@@ -12,6 +12,7 @@ import { getBranch } from "@/modules/branches";
 import { createBlock, listBlocks, TableNotFoundError, TableSlotTakenError, type Executor } from "@/modules/branch-tables";
 import { upsertMember } from "@/modules/members";
 import { enqueueNotification } from "@/modules/notifications";
+import { nearestSlots } from "./availability";
 import { normalizePhone } from "./phone";
 import { lockPhone } from "./phone-lock";
 import { reservations } from "./schema";
@@ -30,8 +31,7 @@ export const LIMITS = { perPhonePerDay: 2, perPhoneUpcoming: 6, phoneAttempts: 8
 const phoneRate = createRateLimiter({ limit: LIMITS.phoneAttempts, windowMs: LIMITS.windowMs });
 const ipRate = createRateLimiter({ limit: LIMITS.ipAttempts, windowMs: LIMITS.windowMs });
 
-const ACTIVE = ["confirmed", "seated"] as const;
-const MAX_ALTERNATIVES = 3;
+export const ACTIVE = ["confirmed", "seated"] as const;
 
 export const phoneField = z.string().max(40).transform((s, ctx) => {
   const phone = normalizePhone(s);
@@ -60,6 +60,8 @@ export const createReservationInput = z.object({
   idempotencyKey: z.string().regex(/^[A-Za-z0-9_.:-]{8,128}$/, "Idempotency key must be 8-128 URL-safe characters"),
   /** 备注（儿童椅、过敏等），选填，最长 200 字；空白当作没填（D8）。 */
   note: noteField,
+  /** 只有员工代客订座认它（时间轴上点了某张桌的空档）：只订这张桌，订不到就是 slot_taken。 */
+  tableId: z.int().positive().optional(),
 });
 type Input = z.output<typeof createReservationInput>;
 
@@ -153,17 +155,12 @@ export async function createReservation(
   // 候选桌：够坐的、按容量从小到大（同容量按 id）；先用读时快照剔除已被占的，剩下的由数据库裁决。
   const busy = new Set((await listBlocks(input.branchId, { start: startAt, end: blockEnd })).map((b) => b.tableId));
   const candidates = tables
-    .filter((t) => t.capacityMax >= input.partySize && !busy.has(t.id))
+    .filter((t) => t.capacityMax >= input.partySize && !busy.has(t.id) && (!staff || input.tableId === undefined || t.id === input.tableId))
     .sort((a, b) => a.capacityMax - b.capacityMax || a.id - b.id);
 
   const slotTaken = async (): Promise<CreateReservationResult> => {
     const next = await getBranchAvailability(input.branchId, date, input.partySize, now, { staff });
-    const alternatives = next
-      .filter((s) => s.getTime() !== startAt.getTime())
-      .sort((a, b) => Math.abs(a.getTime() - startAt.getTime()) - Math.abs(b.getTime() - startAt.getTime()))
-      .slice(0, MAX_ALTERNATIVES)
-      .sort((a, b) => a.getTime() - b.getTime());
-    return { ok: false, reason: "slot_taken", alternatives };
+    return { ok: false, reason: "slot_taken", alternatives: nearestSlots(next, startAt) };
   };
   if (candidates.length === 0) return slotTaken();
 

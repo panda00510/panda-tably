@@ -88,10 +88,10 @@ export function MemberDetail({ member }: { member: MemberDetailData }) {
 
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {cards.map((c) => (
-          <div key={c.label} className="rounded-xl border bg-card px-4 py-3">
+          <div key={c.label} className="rounded-2xl border bg-card px-4 py-3">
             <dt className="text-xs font-medium text-muted-foreground">{c.label}</dt>
             <dd className={cn("mt-1 text-2xl font-semibold tracking-tight tabular-nums", c.warn && "text-destructive")}>{c.value}</dd>
-            {c.hint && <p className="mt-0.5 truncate text-xs text-muted-foreground">{c.hint}</p>}
+            {c.hint && <dd className="mt-0.5 truncate text-xs text-muted-foreground">{c.hint}</dd>}
           </div>
         ))}
       </dl>
@@ -113,7 +113,7 @@ export function MemberDetail({ member }: { member: MemberDetailData }) {
           <EmptyState icon={CalendarClock} title={t("historyEmptyTitle")} description={t("historyEmptyBody")} />
         ) : (
           <>
-            <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+            <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
               {member.visits.map((v) => (
                 <li key={v.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_5rem_6rem_7rem] sm:px-5">
                   <div className="min-w-0">

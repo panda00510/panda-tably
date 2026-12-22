@@ -3,7 +3,7 @@
 import type { FloorActionResult, UnservedBatch } from "@/modules/branch-tables";
 import { hasRole, requireBranchAccess } from "@/modules/auth";
 import { billError, generateBill, hasUnpaidOrders, markBillPaid, toBillView, type BillLoadResult, type BillPayResult, type PaymentMethod } from "@/modules/billing";
-import { clearSession, closeSession, extendSession, listUnservedBatches, moveSession, openTable, runFloorAction } from "@/modules/qr-ordering";
+import { clearSession, closeSession, extendSession, listUnservedBatches, moveSession, openTable, resolveRequest, runFloorAction } from "@/modules/qr-ordering";
 import { completeReservationForSession, getStaffFloor, seatReservation } from "@/modules/reservation";
 
 // 桌态看板的操作。server action 可被任何页面调用，所以每个都自己查权限：
@@ -120,4 +120,10 @@ export async function payBillAction(
 export async function clearSessionAction(branchId: number, sessionId: number) {
   await requireBranchAccess(branchId);
   return runFloorAction(branchId, () => clearSession(branchId, sessionId), getStaffFloor);
+}
+
+/** 客人的请求标为已处理（D31）。门店范围由 service 按 branchId 限定，别店的请求一律 notFound。 */
+export async function resolveRequestAction(branchId: number, requestId: number) {
+  const staff = await requireBranchAccess(branchId);
+  return runFloorAction(branchId, () => resolveRequest(branchId, requestId, staff.id), getStaffFloor);
 }

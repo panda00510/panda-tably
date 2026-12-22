@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import type { ReservationActions, ReservationDetails, ReservationView } from "../manage-types";
 import { normalizePhone } from "../phone";
 import { newIdempotencyKey } from "./booking-dates";
+import { DatePicker } from "./slot-picker";
 
 /** 备注最长多少字（和服务端 NOTE_MAX 一致；客户端文件不能导入服务端模块）。 */
 const NOTE_MAX = 200;
@@ -116,6 +117,23 @@ function DetailFields({
   );
 }
 
+/** 系统发不出通知时的提醒：点号码直接拨。 */
+export function NotNotified({ phone }: { phone: string }) {
+  const t = useTranslations("Reservations");
+  return (
+    <p className="rounded-lg border border-status-dining/50 bg-status-dining-soft p-3 text-sm text-status-dining-foreground">
+      {t.rich("notNotified", {
+        phone,
+        call: (chunks) => (
+          <a href={`tel:${phone}`} className="inline-flex min-h-11 items-center font-semibold whitespace-nowrap underline underline-offset-4">
+            {chunks}
+          </a>
+        ),
+      })}
+    </p>
+  );
+}
+
 /** 修改预订信息（人数 / 姓名 / 电话 / 备注）。人数变大而现在的桌坐不下时，服务端会在同一时段里重新挑桌。 */
 export function EditPanel({ r, onSave, onCancel }: { r: ReservationView; onSave: (d: ReservationDetails) => void; onCancel: () => void }) {
   const t = useTranslations("Reservations");
@@ -136,7 +154,7 @@ export function EditPanel({ r, onSave, onCancel }: { r: ReservationView; onSave:
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <SheetHeader className="pr-12">
+      <SheetHeader className="pr-14">
         <SheetTitle>{t("edit.title", { name: r.guestName })}</SheetTitle>
         <SheetDescription>{t("edit.body")}</SheetDescription>
       </SheetHeader>
@@ -157,23 +175,34 @@ export function EditPanel({ r, onSave, onCancel }: { r: ReservationView; onSave:
 
 type Slots = { key: string; times: number[] | null }; // times = null：加载失败
 
+/** 从时间轴或「有没有位」带进来的内容。table：点的是哪张桌的空档。 */
+export type Prefill = { startAt?: number; partySize?: number; table?: { id: number; code: string; capacityMax: number } };
+
+/** 某个瞬间在门店时区里是哪一天。 */
+const dayOf = (ms: number, timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+
 /**
  * 员工代客订座（电话订座，D12）：日期 → 人数 → 时间 → 客人信息。时间格是员工口径（不受最短提前量 / 最远天数 / 在线人数限制）。
  * 提交后由服务端和线上订座走同一套选桌和防撞单；时间刚被占 / 不可订时留在面板里重新取时间格，已填内容不丢。
  * 防连点：同一份内容复用同一个幂等键，内容变了才换新键。
  */
 export function NewPanel({
+  prefill,
   date: listDate,
   today,
   timeZone,
   actions,
+  notifiesGuest,
   onCreated,
   onCancel,
 }: {
+  prefill?: Prefill;
+  /** 列表当前看的营业日：server action 按它返回最新列表。 */
   date: string;
   today: string;
   timeZone: string;
   actions: Pick<ReservationActions, "create" | "slotsForNew">;
+  notifiesGuest: boolean;
   onCreated: (rows: ReservationView[]) => void;
   onCancel: () => void;
 }) {
@@ -181,11 +210,12 @@ export function NewPanel({
   const uiLocale = useLocale();
   const format = useFormatter();
   const uid = useId();
-  const [date, setDate] = useState(listDate < today ? today : listDate);
-  const [values, setValues] = useState({ guestName: "", phone: "", partySize: "2", note: "" });
+  const [date, setDate] = useState(() => (prefill?.startAt ? dayOf(prefill.startAt, timeZone) : listDate < today ? today : listDate));
+  const [values, setValues] = useState({ guestName: "", phone: "", partySize: String(prefill?.partySize ?? 2), note: "" });
   const [locale, setLocale] = useState<string>((routing.locales as readonly string[]).includes(uiLocale) ? uiLocale : routing.defaultLocale);
   const [errors, setErrors] = useState<Errors>({});
-  const [pick, setPick] = useState<number | null>(null);
+  const [pick, setPick] = useState<number | null>(prefill?.startAt ?? null);
+  const [keepTable, setKeepTable] = useState(true);
   const [slots, setSlots] = useState<Slots | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -214,16 +244,20 @@ export function NewPanel({
   const loading = partyOk && ISO_DATE.test(date) && ready === null;
   const times = ready?.times ?? null;
   const selected = pick !== null && times?.includes(pick) ? pick : null;
+  // 指定的桌只在坐得下时带给服务端；人数改大了就按平常的规则另挑。
+  const table = keepTable ? prefill?.table : undefined;
+  const tableFits = table !== undefined && partyOk && party <= table.capacityMax;
 
   const submit = async () => {
     const c = check(values);
     setErrors(c.errors);
     if (c.bad || selected === null || submitting) return;
-    const fingerprint = [selected, c.details.partySize, c.details.guestName, normalizePhone(values.phone), c.details.note, locale].join("|");
+    const tableId = tableFits ? table.id : undefined;
+    const fingerprint = [selected, c.details.partySize, c.details.guestName, normalizePhone(values.phone), c.details.note, locale, tableId].join("|");
     if (tryKey.current?.fingerprint !== fingerprint) tryKey.current = { fingerprint, key: newIdempotencyKey() };
     setSubmitting(true);
     setNotice(null);
-    const r = await actions.create(date, { ...c.details, startAt: selected, locale, key: tryKey.current.key }).catch(() => null);
+    const r = await actions.create(listDate, { ...c.details, startAt: selected, locale, key: tryKey.current.key, tableId }).catch(() => null);
     setSubmitting(false);
     if (!r) return void toast.error(t("errors.failed")); // 断网：键保留，再点一次不会订两份
     if (r.ok) {
@@ -235,6 +269,7 @@ export function NewPanel({
       return setErrors({ name: r.field === "name", phone: r.field === "phone", note: r.field === "note", party: r.field === "party" });
     setNotice(r.reason === "slot_taken" ? "taken" : "unavailable");
     setPick(null);
+    setKeepTable(false); // 那张桌订不到了：之后按平常的规则挑
     setAttempt((n) => n + 1);
   };
 
@@ -247,25 +282,32 @@ export function NewPanel({
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <SheetHeader className="pr-12">
+      <SheetHeader className="pr-14">
         <SheetTitle>{t("new.title")}</SheetTitle>
         <SheetDescription>{t("new.body")}</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4">
-        <FormField id={`${uid}-date`} label={t("date")}>
-          <Input
-            id={`${uid}-date`}
-            type="date"
-            min={today}
+        {table && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/60 py-1 pr-1 pl-3 text-sm">
+            <span>{tableFits || !partyOk ? t("new.atTable", { code: table.code }) : t("new.tableTooSmall", { code: table.code, count: table.capacityMax })}</span>
+            <Button type="button" variant="ghost" className="h-11 shrink-0" onClick={() => setKeepTable(false)}>
+              {t("new.anyTable")}
+            </Button>
+          </div>
+        )}
+        <div className="space-y-1.5">
+          <p className="text-sm font-medium">{t("date")}</p>
+          <DatePicker
+            today={today}
+            maxDaysAhead={365}
             value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
+            onChange={(d) => {
+              setDate(d);
               setPick(null);
               setNotice(null);
             }}
-            className="h-11 text-base"
           />
-        </FormField>
+        </div>
 
         <FormField id={`${uid}-party`} label={t("form.guests")} error={errors.party && t("form.partyError")}>
           <Input
@@ -307,30 +349,28 @@ export function NewPanel({
           ) : times.length === 0 ? (
             <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">{t("slotsNone")}</p>
           ) : (
-            <ul role="listbox" aria-label={t("slotsLabel")} className="grid grid-cols-3 gap-2">
+            <div role="group" aria-label={t("slotsLabel")} className="grid grid-cols-3 gap-2">
               {times.map((ms) => (
-                <li key={ms}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={selected === ms}
-                    onClick={() => setPick(ms)}
-                    className={cn(
-                      "h-11 w-full rounded-lg border text-sm font-medium tabular-nums outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
-                      selected === ms ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
-                    )}
-                  >
-                    {time(ms)}
-                  </button>
-                </li>
+                <button
+                  key={ms}
+                  type="button"
+                  aria-pressed={selected === ms}
+                  onClick={() => setPick(ms)}
+                  className={cn(
+                    "h-11 w-full rounded-lg border text-sm font-medium tabular-nums outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                    selected === ms ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
+                  )}
+                >
+                  {time(ms)}
+                </button>
               ))}
-            </ul>
+            </div>
           )}
         </div>
 
         <DetailFields uid={uid} values={values} errors={errors} onChange={(p) => setValues((v) => ({ ...v, ...p }))} hideParty />
 
-        <FormField id={`${uid}-locale`} label={t("new.language")} hint={t("new.languageHint")}>
+        <FormField id={`${uid}-locale`} label={t("new.language")} hint={t(notifiesGuest ? "new.languageHint" : "new.languageHintManual")}>
           <select id={`${uid}-locale`} value={locale} onChange={(e) => setLocale(e.target.value)} className={selectClass}>
             {routing.locales.map((l) => (
               <option key={l} value={l}>

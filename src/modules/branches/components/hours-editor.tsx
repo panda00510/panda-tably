@@ -4,6 +4,8 @@ import { CopyIcon, Plus, Trash2 } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { FormSection } from "@/components/form-section";
+import { SaveBar } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { findOverlap, type WeeklyPeriod } from "../hours";
@@ -106,14 +108,15 @@ export function HoursEditor({
     });
 
   return (
-    <div className="space-y-4">
+    <div data-settings-form className="space-y-6">
       {rows.length === 0 && (
         <p className="rounded-lg border border-status-dining/40 bg-status-dining-soft px-4 py-3 text-sm text-status-dining-foreground">
           {t("noHours")}
         </p>
       )}
 
-      <ul className="divide-y rounded-xl border bg-card">
+      <FormSection wide flush title={t("weekly")} description={t("timeZoneNote", { timeZone: timeZone.replaceAll("_", " ") })}>
+      <ul className="divide-y">
         {WEEKDAYS.map((weekday) => {
           const dayRows = rows.filter((r) => r.weekday === weekday).sort((a, b) => a.opensAt.localeCompare(b.opensAt));
           return (
@@ -189,15 +192,16 @@ export function HoursEditor({
         })}
       </ul>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">{t("timeZoneNote", { timeZone: timeZone.replaceAll("_", " ") })}</p>
-        <div className="flex items-center gap-3">
-          {problems.size > 0 && <span className="text-sm text-destructive">{t("fixFirst")}</span>}
-          <Button className="h-10 min-w-28" disabled={!dirty || problems.size > 0 || pending} onClick={save}>
-            {pending ? t("saving") : t("save")}
-          </Button>
-        </div>
-      </div>
+      </FormSection>
+
+      <SaveBar
+        dirty={dirty}
+        pending={pending}
+        problems={problems.size}
+        label={t("save")}
+        onSave={save}
+        onDiscard={() => setRows((JSON.parse(saved) as WeeklyPeriod[]).map(withKey))}
+      />
     </div>
   );
 }

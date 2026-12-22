@@ -5,7 +5,7 @@ import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { getActiveStaffActor } from "@/modules/auth";
 import { anonymiseMember, getMember } from "@/modules/members";
 import { anonymiseNotificationsByRecipient } from "@/modules/notifications";
-import { anonymiseReservationsByPhone } from "@/modules/reservation";
+import { anonymiseReservationsByPhone, anonymiseWaitlistByPhone } from "@/modules/reservation";
 import { auditLog } from "./schema";
 
 export type AnonymiseResult =
@@ -28,6 +28,7 @@ const memberIdSchema = z.int().positive();
  * 一个事务里依次走三个模块各自的出口（谁的表谁来改，这里只负责串起来）：
  * 1. reservation：先取手机号锁，查有没有进行中的预订（有就整体拒绝，什么都没改），再清掉预订上的姓名 / 电话 / 备注；
  * 2. notifications：发件箱里这个号码的行——收件人换成墓碑号、客人姓名抹掉、没发出去的标成 dead；
+ *    候位名单里还在等的同号行（只有它们留着手机号，见 reservation/waitlist.ts）一并清掉；
  * 3. members：姓名 → 占位、手机号 → 墓碑号（anon:<id>）、记下 anonymised_at；
  * 4. 写一条审计记录（操作者、时间、会员 id、各清了几条，没有个人信息）。
  * 到店 / 取消 / 金额 / 状态 / 时间都不动，所以看板、账单和会员历史的统计不变。
@@ -51,6 +52,7 @@ export async function anonymiseMemberData(actorId: number, memberId: unknown, op
     const scrubbed = await anonymiseReservationsByPhone(tx, member.phone, tombstone, opts);
     if (!scrubbed.ok) return { ok: false, error: scrubbed.reason, live: scrubbed.live };
     const notifications = await anonymiseNotificationsByRecipient(tx, member.phone, tombstone);
+    const waitlist = await anonymiseWaitlistByPhone(tx, member.phone);
 
     // 并发的另一次匿名化可能在我们等锁时已经做完：条件更新没命中 = 已经匿名化，不重复写审计。
     if (!(await anonymiseMember(member.id, tx))) return { ok: true, already: true, reservations: 0, notifications: 0 };
@@ -61,7 +63,7 @@ export async function anonymiseMemberData(actorId: number, memberId: unknown, op
       action: "member.anonymise",
       targetType: "member",
       targetId: member.id,
-      meta: { reservations: scrubbed.scrubbed, notifications },
+      meta: { reservations: scrubbed.scrubbed, notifications, waitlist },
     });
     return { ok: true, already: false, reservations: scrubbed.scrubbed, notifications };
   });

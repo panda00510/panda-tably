@@ -39,6 +39,11 @@ async function Menu() {
       .map((i) => ({
         id: i.id,
         name: i.name,
+        description: i.description,
+        lacksDescription: locales.some((l) => !i.description[l]?.trim()),
+        spiceLevel: i.spiceLevel,
+        tags: i.tags,
+        allergens: i.allergens,
         priceCents: i.priceCents,
         imageUrl: i.imageUrl,
         isActive: i.isActive,
@@ -70,16 +75,15 @@ function MenuSkeleton() {
         <Skeleton className="h-4 w-80 max-w-full" />
       </div>
       {[3, 2].map((rows, i) => (
-        <div key={i} className="divide-y rounded-xl border bg-card">
+        <div key={i} className="divide-y rounded-2xl border bg-card">
           <div className="px-5 py-3.5">
             <Skeleton className="h-4 w-28" />
           </div>
           {Array.from({ length: rows }, (_, j) => (
             <div key={j} className="flex items-center gap-3 px-5 py-3">
-              <Skeleton className="size-11 rounded-lg" />
               <div className="flex-1 space-y-2">
                 <Skeleton className="h-4 w-44" />
-                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-4 w-64 max-w-full" />
               </div>
               <Skeleton className="h-4 w-14" />
             </div>

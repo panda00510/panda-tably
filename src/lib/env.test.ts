@@ -48,6 +48,13 @@ describe("getEnv", () => {
     expect(err.message).not.toContain("short-secret");
   });
 
+  test("ALLOW_LAN_HTTP (pnpm local --lan) accepts http only on a private address", () => {
+    const lan = (APP_URL: string, ALLOW_LAN_HTTP = "1") => () => getEnv({ ...prod, APP_URL, ALLOW_LAN_HTTP });
+    for (const url of ["http://192.168.1.20:3100", "http://10.0.0.7:3100", "http://172.20.10.2:3100"]) expect(lan(url)().APP_URL).toBe(url);
+    expect(lan("http://192.168.1.20:3100", "")).toThrow(/APP_URL/);
+    for (const url of ["http://book.example.com", "http://8.8.8.8:3100", "http://192.168.1.20.evil.example", "http://172.32.0.1"]) expect(lan(url)).toThrow(/APP_URL/);
+  });
+
   test("production requires APP_URL (https, or http on localhost)", () => {
     expect(problemsOf({ NODE_ENV: "production", DATABASE_URL: DB }).map((p) => p.name)).toEqual(["APP_URL"]);
     expect(problemsOf({ ...prod, APP_URL: "http://book.example.com" }).map((p) => p.name)).toEqual(["APP_URL"]);

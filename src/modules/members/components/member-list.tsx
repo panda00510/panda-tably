@@ -69,7 +69,7 @@ export function MemberList({ rows, query }: { rows: MemberRow[]; query: string }
                 <Metric value={m.arrivals} />
                 <Metric value={m.noShows} warn />
                 <span className="hidden truncate text-sm text-muted-foreground sm:block">{last}</span>
-                <ChevronRight aria-hidden className="hidden size-4 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none sm:block" />
+                <ChevronRight aria-hidden className="hidden size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none sm:block" />
               </Link>
             </li>
           );

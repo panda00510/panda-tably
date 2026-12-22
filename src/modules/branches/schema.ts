@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, index, integer, jsonb, pgTable, smallint, text, time, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, jsonb, pgTable, smallint, text, time, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { brandScope, localizedText, timestamps } from "@/lib/db/columns";
 
 /** 品牌级设置，每个品牌一行。brand_id 就是主键。 */
@@ -73,3 +73,18 @@ export const branchSpecialDates = pgTable(
     check("branch_special_dates_note_len", sql`char_length(${t.note}) <= 80`),
   ],
 );
+
+/**
+ * 开店清单（M7.6）里推不出来、只能记下来的几件事：订座规则 / 税费看过没有、二维码印过没有、看板上的清单是否已收起。
+ * 营业时段、桌台、菜单、员工账号这几步直接看真实数据，不在这里存。没有这一行 = 都还没做。
+ */
+export const branchSetup = pgTable("branch_setup", {
+  branchId: integer("branch_id")
+    .primaryKey()
+    .references(() => branches.id, { onDelete: "cascade" }),
+  ...brandScope,
+  rulesReviewedAt: timestamp("rules_reviewed_at", { withTimezone: true }),
+  taxReviewedAt: timestamp("tax_reviewed_at", { withTimezone: true }),
+  qrPrintedAt: timestamp("qr_printed_at", { withTimezone: true }),
+  dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
+});

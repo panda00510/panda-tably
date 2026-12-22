@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, ChefHat, Undo2, Volume2, VolumeOff, WifiOff } from "lucide-react";
+import { Check, ChevronDown, ChefHat, Circle, Maximize, Minimize, Undo2, Volume2, VolumeOff, WifiOff } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -8,9 +8,14 @@ import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
+import { useChime } from "@/lib/alert-sound";
+import { useDevicePref } from "@/lib/device-pref";
+import { formatDuration } from "@/lib/duration";
 import { cn } from "@/lib/utils";
 import {
   ageLevel,
+  isRepeatTap,
+  applyLine,
   applyServed,
   applyUndo,
   LATE_AFTER_MINUTES,
@@ -19,10 +24,12 @@ import {
   type AgeLevel,
   type KitchenActionResult,
   type KitchenActions,
+  type KitchenLine,
   type KitchenState,
   type KitchenTicket,
+  type Tap,
 } from "../kitchen-types";
-import { playDing, setSoundPref, unlockAudio, useSoundPref } from "./kitchen-sound";
+import { useWakeLock } from "./kitchen-wake-lock";
 
 /** 轮询间隔，和桌态看板一致（ARCHITECTURE 第 2 节：3–5 秒）。 */
 const POLL_MS = 4000;
@@ -33,12 +40,14 @@ const CLOCK_MS = 10_000;
 const AGE_STYLE: Record<AgeLevel, { card: string; header: string; bar: string; pill: string }> = {
   fresh: { card: "border-border", header: "bg-muted/35", bar: "bg-primary/60", pill: "bg-background text-muted-foreground ring-1 ring-border" },
   warn: { card: "border-status-dining/70", header: "bg-status-dining-soft/65", bar: "bg-status-dining", pill: "bg-status-dining-soft text-status-dining-foreground ring-1 ring-status-dining/35" },
-  late: { card: "border-destructive/80", header: "bg-destructive/10", bar: "bg-destructive", pill: "bg-destructive/15 text-destructive ring-1 ring-destructive/30" },
+  late: { card: "border-destructive/80", header: "bg-destructive/10", bar: "bg-destructive", pill: "bg-background text-destructive ring-1 ring-destructive/50" },
 };
 
 /**
  * 出单列表（平板横屏为基准，375px 单列）：
- * - 待出的票按下单先后排，最早的在最前；点「已出」整张票出。最近 30 分钟刚出的票在底部可展开，每张有「撤销」。
+ * - 待出的票按下单先后排，最早的在最前。点一道菜出一道（可撤销），「整单已出」一键出整张（D32）。
+ *   最近 30 分钟刚出齐的票在底部可展开，每张有「撤销」。
+ * - 全屏模式（本机记住）：盖住侧栏和页头、字放大到两米外能看清、屏幕保持常亮；按「退出全屏」或 Esc 退出。
  * - 每 4 秒轮询 pollUrl；标签页在后台时暂停，切回来立刻补一次；连不上时保留最后的列表并提示。
  * - 点按钮立刻在界面上改（乐观更新），服务端返回的真实列表再覆盖；请求失败、断网则退回并提示。
  * - 有操作在进行时丢弃轮询结果，避免旧数据把刚改的状态闪回去。
@@ -48,48 +57,45 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
   const t = useTranslations("Kitchen");
   const [state, setState] = useState(initial);
   const [offline, setOffline] = useState(false);
-  const [busy, setBusy] = useState<number[]>([]);
+  // 在途的操作："t<票 id>" 或 "l<行 id>"：只禁用正在提交的那一个按钮，其他菜照常可以点。
+  const [busy, setBusy] = useState<string[]>([]);
   const [recentOpen, setRecentOpen] = useState(false);
   const [clock, setClock] = useState(initial.now);
 
-  const soundOn = useSoundPref();
-  const [audioReady, setAudioReady] = useState(false);
-  const soundOnRef = useRef(soundOn);
+  const [fullPref, setFullPref] = useDevicePref("panda-tably:kitchen-full");
+  const full = fullPref === "1";
+  const awake = useWakeLock(full);
+  const setFull = (on: boolean) => {
+    setFullPref(on ? "1" : "0");
+    // 能进系统全屏就顺便进（要用户点击才行）；刷新后只能恢复页面内的全屏。
+    if (on) void document.documentElement.requestFullscreen?.().catch(() => undefined);
+    else if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  };
   useEffect(() => {
-    soundOnRef.current = soundOn;
-  }, [soundOn]);
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFullPref("0");
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [full, setFullPref]);
+
+  const { on: soundOn, ready: audioReady, ring, toggle: toggleSound } = useChime();
   // 提示音（D17）：只为「页面加载之后才到的票」响。seen 里先放进加载时已有的所有票。
   const seen = useRef<Set<number>>(new Set());
   useEffect(() => {
     takeNewTickets(seen.current, initial);
   }, [initial]);
-  // 浏览器要求先有用户操作才允许出声：第一次点击 / 按键时解锁（或页面上点开关）。
-  // 监听 click 而不是 pointerdown：解锁后「点一下页面启用」那行提示会消失、下面的内容整体上移，
-  // 如果在按下的瞬间就移走，第一下点「已出」会落空（按下和抬起不在同一个按钮上，点击丢失）。
-  useEffect(() => {
-    const unlock = () => {
-      if (unlockAudio()) setAudioReady(true);
-    };
-    window.addEventListener("click", unlock, { once: true });
-    window.addEventListener("keydown", unlock, { once: true });
-    return () => {
-      window.removeEventListener("click", unlock);
-      window.removeEventListener("keydown", unlock);
-    };
-  }, []);
-
   const latest = useRef(state);
   const offset = useRef(0); // 服务器时钟 − 本机时钟
   const inflight = useRef(0);
   const epoch = useRef(0); // 每次操作开始 / 结束都加一：轮询发出时记下它，回来时不一致就丢弃
 
   const receive = useCallback((next: KitchenState) => {
-    if (takeNewTickets(seen.current, next).length > 0 && soundOnRef.current) playDing();
+    if (takeNewTickets(seen.current, next).length > 0) ring();
     offset.current = next.now - Date.now();
     latest.current = next;
     setState(next);
     setClock(next.now);
-  }, []);
+  }, [ring]);
 
   useEffect(() => {
     offset.current = initial.now - Date.now();
@@ -126,11 +132,11 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
 
   // ---------- 操作：乐观更新 + 回滚 ----------
   const run = useCallback(
-    async (ticket: KitchenTicket, optimistic: (s: KitchenState) => KitchenState, call: () => Promise<KitchenActionResult>) => {
+    async (ticket: KitchenTicket, id: string, optimistic: (s: KitchenState) => KitchenState, call: () => Promise<KitchenActionResult>) => {
       const before = latest.current;
       inflight.current++;
       epoch.current++;
-      setBusy((b) => [...b, ticket.id]);
+      setBusy((b) => [...b, id]);
       const guess = optimistic(before);
       latest.current = guess;
       setState(guess);
@@ -138,7 +144,7 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
       const result = await call().catch(() => null);
       inflight.current--;
       epoch.current++;
-      setBusy((b) => b.filter((_, i) => i !== b.indexOf(ticket.id)));
+      setBusy((b) => b.filter((_, i) => i !== b.indexOf(id)));
       // 还有别的操作在进行时先不覆盖，等最后一个回来（或下一次轮询）再对齐。
       if (inflight.current === 0) receive(result ? result.state : before);
       if (!result) toast.error(t("failed", { code: ticket.tableCode }));
@@ -147,11 +153,28 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
     [receive, t],
   );
 
-  const serve = (ticket: KitchenTicket) => run(ticket, (s) => applyServed(s, ticket.id, Date.now() + offset.current), () => actions.markServed(ticket.id));
-  const undo = (ticket: KitchenTicket) => run(ticket, (s) => applyUndo(s, ticket.id), () => actions.undo(ticket.id));
+  const serve = (ticket: KitchenTicket) => run(ticket, `t${ticket.id}`, (s) => applyServed(s, ticket.id, Date.now() + offset.current), () => actions.markServed(ticket.id));
+  const undo = (ticket: KitchenTicket) => run(ticket, `t${ticket.id}`, (s) => applyUndo(s, ticket.id), () => actions.undo(ticket.id));
+  const toggleLine = (ticket: KitchenTicket, line: KitchenLine) => {
+    const served = line.servedAt === null;
+    return run(ticket, `l${line.id}`, (s) => applyLine(s, line.id, served, Date.now() + offset.current), () => (served ? actions.serveLine(line.id) : actions.undoLine(line.id)));
+  };
+
+  const soundButton = (
+    <Button
+      type="button"
+      variant={soundOn ? "secondary" : "outline"}
+      aria-pressed={soundOn}
+      onClick={toggleSound}
+      className="h-11 rounded-xl px-3"
+    >
+      {soundOn ? <Volume2 aria-hidden className="text-brand" /> : <VolumeOff aria-hidden />}
+      {t(soundOn ? "sound.on" : "sound.off")}
+    </Button>
+  );
 
   return (
-    <div className="space-y-5">
+    <div className={cn("space-y-4", full && "fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background p-4")}>
       {offline && (
         <p role="status" className="flex items-center gap-2 rounded-lg border bg-muted px-3 py-2 text-sm text-muted-foreground">
           <WifiOff aria-hidden className="size-4 shrink-0" />
@@ -159,33 +182,27 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-2xl border bg-card px-4 py-3 shadow-xs">
-        <p aria-live="polite" className="flex items-center gap-2 text-sm font-semibold">
-          <span className={cn("size-2 rounded-full", state.open.length > 0 ? "bg-status-dining" : "bg-brand")} />
-          {t("waiting", { count: state.open.length })}
-        </p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <p className="text-xs text-muted-foreground">{t("legend", { warn: WARN_AFTER_MINUTES, late: LATE_AFTER_MINUTES })}</p>
-          <Button
-            type="button"
-            variant={soundOn ? "secondary" : "outline"}
-            aria-pressed={soundOn}
-            onClick={() => {
-              // 点开关本身就是用户操作：顺便解锁声音，开的时候响一声让人确认听得到。
-              const on = !soundOn;
-              setSoundPref(on);
-              if (unlockAudio()) setAudioReady(true);
-              if (on) setTimeout(playDing, 150); // 等 resume 生效
-            }}
-            className="h-9 rounded-xl px-3"
-          >
-            {soundOn ? <Volume2 aria-hidden className="text-brand" /> : <VolumeOff aria-hidden />}
-            {t(soundOn ? "sound.on" : "sound.off")}
+      {/* 标题、待出数量和两个开关一行，票尽量靠上。手机顶栏已经写了页面名。 */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-xl font-semibold tracking-tight max-sm:sr-only">{t("title")}</h1>
+          <p aria-live="polite" className={cn("flex items-center gap-2 font-semibold", full ? "text-2xl" : "text-sm")}>
+            <span className={cn("size-2 rounded-full", state.open.length > 0 ? "bg-status-dining" : "bg-brand")} />
+            {t("waiting", { count: state.open.length })}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="text-xs text-muted-foreground max-md:hidden">{t("legend", { warn: WARN_AFTER_MINUTES, late: LATE_AFTER_MINUTES })}</p>
+          {soundButton}
+          <Button type="button" variant="outline" aria-pressed={full} onClick={() => setFull(!full)} className="h-11 rounded-xl px-3">
+            {full ? <Minimize aria-hidden /> : <Maximize aria-hidden />}
+            {t(full ? "full.exit" : "full.enter")}
           </Button>
         </div>
       </div>
+      {full && awake !== null && <p className="text-xs text-muted-foreground">{t(awake ? "full.awake" : "full.noWakeLock")}</p>}
       {soundOn && !audioReady && (
-        <p role="status" className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
+        <p role="status" className="text-xs text-muted-foreground">
           {t("sound.tapToEnable")}
         </p>
       )}
@@ -193,10 +210,10 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
       {state.open.length === 0 ? (
         <EmptyState icon={ChefHat} title={t("empty.title")} description={t("empty.description")} />
       ) : (
-        <ul className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+        <ul className={cn("grid items-start gap-4", full ? "grid-cols-[repeat(auto-fill,minmax(min(22rem,100%),1fr))]" : "md:grid-cols-2 2xl:grid-cols-3")}>
           {state.open.map((ticket) => (
             <li key={ticket.id}>
-              <TicketCard ticket={ticket} ageMs={clock - ticket.createdAt} busy={busy.includes(ticket.id)} onServe={() => void serve(ticket)} />
+              <TicketCard ticket={ticket} ageMs={clock - ticket.createdAt} busy={busy} full={full} onServe={() => void serve(ticket)} onLine={(line) => void toggleLine(ticket, line)} />
             </li>
           ))}
         </ul>
@@ -225,7 +242,7 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
               <ul className="space-y-2">
                 {state.served.map((ticket) => (
                   <li key={ticket.id}>
-                    <ServedRow ticket={ticket} ageMs={clock - (ticket.servedAt ?? clock)} busy={busy.includes(ticket.id)} onUndo={() => void undo(ticket)} />
+                    <ServedRow ticket={ticket} ageMs={clock - (ticket.servedAt ?? clock)} busy={busy.includes(`t${ticket.id}`)} onUndo={() => void undo(ticket)} />
                   </li>
                 ))}
               </ul>
@@ -239,22 +256,47 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
 
 const wholeMinutes = (ms: number) => Math.max(0, Math.floor(ms / 60_000));
 
-/** 一张待出的票：桌号最大、一眼能认；右上角是已下单多久（随时间变色）；菜按下单顺序列出。 */
-function TicketCard({ ticket, ageMs, busy, onServe }: { ticket: KitchenTicket; ageMs: number; busy: boolean; onServe: () => void }) {
+/** 一张待出的票：桌号最大、一眼能认；右上角是已下单多久（随时间变色）；菜按下单顺序列出，点一道出一道。 */
+function TicketCard({
+  ticket,
+  ageMs,
+  busy,
+  full,
+  onServe,
+  onLine,
+}: {
+  ticket: KitchenTicket;
+  ageMs: number;
+  busy: string[];
+  full: boolean;
+  onServe: () => void;
+  onLine: (line: KitchenLine) => void;
+}) {
   const t = useTranslations("Kitchen");
+  const td = useTranslations("Duration");
   const minutes = wholeMinutes(ageMs);
-  const age = minutes < 1 ? t("age.justNow") : t("age.minutes", { minutes });
+  const age = minutes < 1 ? t("age.justNow") : formatDuration(td, minutes);
   const level = ageLevel(ageMs);
   const style = AGE_STYLE[level];
+  const done = ticket.lines.filter((l) => l.servedAt !== null).length;
+  // 出一道后这行收矮、下面的菜上移：同一个位置紧接着的第二下是连点，忽略，免得把下一道也标成已出。
+  const lastTap = useRef<Tap | null>(null);
+  const tapLine = (line: KitchenLine, tap: Tap) => {
+    if (isRepeatTap(lastTap.current, tap)) return;
+    lastTap.current = tap;
+    onLine(line);
+  };
   return (
-    <article className={cn("relative flex h-full flex-col overflow-hidden rounded-2xl border-2 bg-card shadow-sm transition-all duration-200 hover:shadow-md", style.card)}>
+    <article className={cn("relative flex flex-col overflow-hidden rounded-2xl border-2 bg-card shadow-sm", style.card)}>
       <span aria-hidden className={cn("h-1.5 w-full", style.bar)} />
-      <header className={cn("flex items-center justify-between gap-3 border-b px-4 py-3", style.header)}>
+      <header className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-2.5", style.header)}>
         <div className="flex min-w-0 items-baseline gap-2">
-          <h3 className="truncate font-display text-3xl font-semibold tracking-tight">{ticket.tableCode}</h3>
-          <span className="shrink-0 rounded-md bg-background/85 px-2 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-border/70">{t("round", { seq: ticket.seq })}</span>
+          <h3 className={cn("truncate font-semibold tracking-tight", full ? "text-5xl" : "text-3xl")}>{ticket.tableCode}</h3>
+          <span className={cn("shrink-0 rounded-md bg-background/85 px-2 py-0.5 font-medium text-muted-foreground ring-1 ring-border/70", full ? "text-base" : "text-xs")}>
+            {t("round", { seq: ticket.seq })}
+          </span>
         </div>
-        <span className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold tabular-nums", style.pill)}>
+        <span className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 font-semibold tabular-nums", full ? "text-2xl" : "text-sm", style.pill)}>
           {level === "late" && (
             <span className="relative flex size-2">
               <span aria-hidden className="absolute inline-flex size-full animate-ping rounded-full bg-destructive opacity-75 motion-reduce:animate-none" />
@@ -264,9 +306,14 @@ function TicketCard({ ticket, ageMs, busy, onServe }: { ticket: KitchenTicket; a
           {age}
         </span>
       </header>
-      <Lines ticket={ticket} className="flex-1 divide-y divide-border/60 px-4 py-2" big />
-      <div className="border-t bg-muted/20 p-3.5">
-        <Button type="button" size="lg" disabled={busy} onClick={onServe} className="h-12 w-full rounded-xl text-base font-semibold shadow-xs transition-all active:scale-[0.98]">
+      <ul className="divide-y divide-border/60">
+        {ticket.lines.map((line) => (
+          <TicketLine key={line.id} line={line} full={full} busy={busy.includes(`l${line.id}`)} onToggle={(e) => tapLine(line, { at: e.timeStamp, x: e.clientX, y: e.clientY, detail: e.detail })} />
+        ))}
+      </ul>
+      <div className="space-y-2 border-t bg-muted/20 p-3">
+        {done > 0 && <p className={cn("font-medium text-muted-foreground tabular-nums", full ? "text-lg" : "text-sm")}>{t("progress", { done, total: ticket.lines.length })}</p>}
+        <Button type="button" size="lg" disabled={busy.includes(`t${ticket.id}`)} onClick={onServe} className={cn("w-full rounded-xl font-semibold", full ? "h-16 text-2xl" : "h-12 text-base")}>
           <Check aria-hidden className="size-5" />
           {t("markServed")}
         </Button>
@@ -275,57 +322,102 @@ function TicketCard({ ticket, ageMs, busy, onServe }: { ticket: KitchenTicket; a
   );
 }
 
+/** 票上的一道菜。没出：整行是「标记已出」按钮；出了：划掉变淡，右边「撤销」（不整行可点，免得连点两下又撤回来）。 */
+function TicketLine({ line, full, busy, onToggle }: { line: KitchenLine; full: boolean; busy: boolean; onToggle: (e: React.MouseEvent) => void }) {
+  const t = useTranslations("Kitchen");
+  const locale = useLocale() as Locale;
+  const name = localize(line.name, locale);
+  const served = line.servedAt !== null;
+  // 读屏名字按看得见的文字拼（数量、菜名、选项、备注），语音控制说得出屏幕上的字就点得到。
+  const details = [...line.options.map((o) => `${localize(o.group, locale)}: ${localize(o.option, locale)}`), line.note && t("noteLine", { note: line.note })].filter(Boolean).join(" · ");
+  const row = cn("flex w-full items-start gap-3 px-4 text-left", full ? "min-h-20 py-4" : "min-h-14 py-2.5");
+  const body = <LineBody line={line} full={full} big />;
+  // 出了的菜收成一行，让没出的菜留在眼前；位置不动，点过的手指下面不会换成别的顺序。
+  if (served)
+    return (
+      <li className="flex items-center gap-3 bg-muted/40 py-0.5 pr-4 pl-4 text-muted-foreground">
+        <span className={cn("w-11 shrink-0 text-center font-medium tabular-nums", full ? "text-xl" : "text-sm")}>{line.quantity}×</span>
+        <span className={cn("min-w-0 flex-1 truncate line-through", full ? "text-xl" : "text-sm")}>{name}</span>
+        <span className="sr-only">{t("lineServed")}</span>
+        <Button type="button" variant="ghost" disabled={busy} aria-label={t("undoLine", { name })} onClick={onToggle} className={cn("shrink-0", full ? "size-14" : "size-11")}>
+          <Undo2 aria-hidden className="size-5" />
+        </Button>
+      </li>
+    );
+  return (
+    <li>
+      <button
+        type="button"
+        disabled={busy}
+        aria-label={details ? t("serveLineWith", { name, quantity: line.quantity, details }) : t("serveLine", { name, quantity: line.quantity })}
+        onClick={onToggle}
+        className={cn(row, "cursor-pointer outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset active:bg-brand-soft disabled:opacity-50")}
+      >
+        {body}
+        <Circle aria-hidden className={cn("mt-0.5 shrink-0 text-muted-foreground/70", full ? "size-9" : "size-6")} />
+      </button>
+    </li>
+  );
+}
+
+/** 一行菜的内容：数量、菜名、选项、备注。菜名按这台设备的界面语种显示（缺译回落默认语种，再回落任意语种）。 */
+function LineBody({ line, big, full }: { line: KitchenLine; big?: boolean; full?: boolean }) {
+  const t = useTranslations("Kitchen");
+  const locale = useLocale() as Locale;
+  return (
+    <>
+      <span
+        className={cn(
+          "flex shrink-0 items-center justify-center rounded-xl font-semibold tabular-nums",
+          big ? cn("min-w-11 bg-brand-soft px-2 py-1 text-brand", full ? "text-3xl leading-9" : "text-xl leading-6") : "w-7 text-base text-muted-foreground",
+        )}
+      >
+        {line.quantity}×
+      </span>{" "}
+      {/* span 之间留空格：读屏和语音控制拿到的可见文字不会把两段粘在一起 */}
+      <span className="block min-w-0 flex-1">
+        <span className={cn("block font-medium break-words", full ? "text-3xl leading-10" : big ? "text-xl leading-7" : "text-base")}>
+          {localize(line.name, locale)}
+        </span>{" "}
+        {line.options.length > 0 && (
+          <span className={cn("block text-muted-foreground", full ? "text-xl" : "text-sm")}>
+            {line.options.map((o) => `${localize(o.group, locale)}: ${localize(o.option, locale)}`).join(" · ")}
+          </span>
+        )}{" "}
+        {line.note && (
+          <span className={cn("mt-1 block rounded-md bg-status-dining-soft px-2 py-1 font-medium break-words text-status-dining-foreground", full ? "text-2xl" : "text-sm")}>
+            {t("noteLine", { note: line.note })}
+          </span>
+        )}
+      </span>
+    </>
+  );
+}
+
 function ServedRow({ ticket, ageMs, busy, onUndo }: { ticket: KitchenTicket; ageMs: number; busy: boolean; onUndo: () => void }) {
   const t = useTranslations("Kitchen");
+  const td = useTranslations("Duration");
+  const minutes = wholeMinutes(ageMs);
   return (
     <article className="flex items-start gap-3 rounded-2xl border bg-card px-4 py-3.5 shadow-xs">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h3 className="text-lg font-semibold">{ticket.tableCode}</h3>
           <span className="text-sm text-muted-foreground">{t("round", { seq: ticket.seq })}</span>
-          <span className="text-xs text-muted-foreground">{t("servedAgo", { minutes: wholeMinutes(ageMs) })}</span>
+          <span className="text-xs text-muted-foreground">{minutes < 1 ? t("servedNow") : t("servedAgo", { duration: formatDuration(td, minutes) })}</span>
         </div>
-        <Lines ticket={ticket} className="mt-1" />
+        <ul className="mt-1 space-y-2">
+          {ticket.lines.map((line) => (
+            <li key={line.id} className="flex items-start gap-3">
+              <LineBody line={line} />
+            </li>
+          ))}
+        </ul>
       </div>
       <Button type="button" variant="outline" size="lg" disabled={busy} onClick={onUndo} className="h-11 shrink-0">
         <Undo2 aria-hidden className="size-4" />
         {t("undo")}
       </Button>
     </article>
-  );
-}
-
-/** 菜名按这台设备的界面语种显示（缺译回落默认语种，再回落任意语种）。 */
-function Lines({ ticket, className, big }: { ticket: KitchenTicket; className?: string; big?: boolean }) {
-  const t = useTranslations("Kitchen");
-  const locale = useLocale() as Locale;
-  return (
-    <ul className={cn(big ? "divide-y divide-border/60" : "space-y-2", className)}>
-      {ticket.lines.map((line) => (
-        <li key={line.id} className={cn("flex items-start gap-3", big && "py-2.5")}>
-          <span
-            className={cn(
-              "flex shrink-0 items-center justify-center rounded-xl font-semibold tabular-nums",
-              big ? "min-w-11 bg-brand-soft px-2 py-1 text-xl leading-6 text-brand" : "w-7 text-base text-muted-foreground",
-            )}
-          >
-            {line.quantity}×
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className={cn("font-medium break-words", big ? "text-xl leading-7" : "text-base")}>{localize(line.name, locale)}</p>
-            {line.options.length > 0 && (
-              <p className="text-sm text-muted-foreground">
-                {line.options.map((o) => `${localize(o.group, locale)}: ${localize(o.option, locale)}`).join(" · ")}
-              </p>
-            )}
-            {line.note && (
-              <p className="mt-1 rounded-md bg-status-dining-soft px-2 py-1 text-sm font-medium break-words text-status-dining-foreground">
-                {t("noteLine", { note: line.note })}
-              </p>
-            )}
-          </div>
-        </li>
-      ))}
-    </ul>
   );
 }

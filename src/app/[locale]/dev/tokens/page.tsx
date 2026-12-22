@@ -34,7 +34,7 @@ const sample = (
   capacityMax: number,
   state: TableState,
   extra: Partial<Pick<FloorTable, "session" | "nextReservationAt">> = {},
-): FloorTable => ({ id, code, areaId: 1, capacityMin: 1, capacityMax, state, session: null, nextReservationAt: null, reservationId: null, ...extra });
+): FloorTable => ({ id, code, areaId: 1, capacityMin: 1, capacityMax, posX: null, posY: null, state, session: null, nextReservationAt: null, reservationId: null, ...extra });
 
 const floor: FloorTable[] = [
   sample(1, "A1", 2, "free"),
@@ -155,7 +155,7 @@ export default function TokensPage() {
             description={t("emptyBody")}
             action={<Button>{t("emptyAction")}</Button>}
           />
-          <div aria-busy className="space-y-3 rounded-xl border p-5">
+          <div aria-busy className="space-y-3 rounded-2xl border p-5">
             <Skeleton className="h-5 w-40" />
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-2/3" />

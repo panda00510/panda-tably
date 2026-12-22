@@ -6,6 +6,7 @@ import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { getTableByToken, type Executor } from "@/modules/branch-tables";
 import { getBranchMenu, getItem, priceSelection, type BranchMenuItem } from "@/modules/hq-menu";
+import { NOTE_MAX } from "./guest-types";
 import { cartChanges, cartLines, orderBatches, orderLines, tableSessions, type OptionSelection, type OrderedOption } from "./schema";
 
 // 共享购物车 + 下单批次（M4.3）。同桌所有人共用一个购物车，挂在开着的会话下。
@@ -21,11 +22,11 @@ export const addLineInput = z.object({
   itemId: z.int().positive(),
   options: z.record(z.string().max(32), z.array(z.string().max(32)).max(30)).default({}),
   quantity: z.int().min(1).max(20).default(1),
+  // 给厨房的备注（D31）：换行、连续空白压成一个空格；只有空白等于没写。
   note: z
     .string()
-    .trim()
-    .max(140)
-    .transform((v) => v || null)
+    .transform((v) => v.replace(/\s+/g, " ").trim() || null)
+    .refine((v) => v === null || v.length <= NOTE_MAX)
     .nullable()
     .default(null),
   clientKey: idempotencyKey,
@@ -94,7 +95,7 @@ function describeOptions(item: BranchMenuItem | null, selected: OptionSelection)
 }
 
 /** 开着的会话（锁住）。改购物车、提交都先拿这把锁，同一桌的操作因此串行。 */
-async function lockOpenSession(tx: Executor, sessionId: number) {
+export async function lockOpenSession(tx: Executor, sessionId: number) {
   const [row] = await tx
     .select()
     .from(tableSessions)

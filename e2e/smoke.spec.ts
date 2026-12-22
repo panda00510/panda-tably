@@ -1,4 +1,4 @@
-import { devices, expect, test, type Page } from "@playwright/test";
+import { devices, expect, test, type Locator, type Page } from "@playwright/test";
 import { qrTokenOf } from "./db";
 import { authFile, BASE_URL } from "./env";
 import { localeTag, msg, pattern, type Locale } from "./i18n";
@@ -26,18 +26,38 @@ for (const locale of ["en", "zh"] as const) {
       const guest = await guestContext.newPage();
 
       try {
-        // 1. 食客订座（免注册）：挑一个稍后的时间格（第 3 格，避开「点确认时已经过去」），填姓名手机号。
+        // 1. 食客订座（免注册，两步）。挑第 3 个时间格（避开「点确认时已经过去」）。
+        // 验收指标：从门店页到确认页 ≤ 4 次点击 + 姓名、手机号两个输入，脚本操作 ≤ 30 秒。
         await guest.goto("/book/chinatown");
-        // 订座分三步：人数和日期 → 选时间 → 填资料。选时间会自动进入第 3 步。
-        await guest.getByRole("button", { name: `${t("Booking.steps.next")} · ${t("Booking.steps.time")}`, exact: true }).click();
-        await guest.getByRole("listbox", { name: t("Booking.time"), exact: true }).getByRole("option").nth(2).click();
+        const started = Date.now();
+        let taps = 0;
+        const tap = async (target: Locator) => {
+          taps++;
+          await target.click();
+        };
+        await tap(timeButtons(guest, locale).nth(2));
         await guest.getByLabel(t("Booking.name"), { exact: true }).fill(guestName);
+        // 手机返回键回到选时间，不离开页面；再选一次，填过的姓名还在。
+        await guest.goBack();
+        await tap(timeButtons(guest, locale).nth(2));
+        await expect(guest.getByLabel(t("Booking.name"), { exact: true })).toHaveValue(guestName);
         await guest.getByLabel(t("Booking.phone"), { exact: true }).fill(phone);
         await expect(guest.getByText(t("Booking.privacy"), { exact: true })).toBeVisible(); // PDPA 告知行（M6.3）
-        await guest.getByRole("button", { name: t("Booking.confirm"), exact: true }).click();
+        await tap(guest.getByRole("button", { name: t("Booking.confirm"), exact: true }));
         await expect(guest).toHaveURL(/\/book\/r\/[A-Za-z0-9]+$/);
         await expect(guest.getByRole("heading", { name: t("Booking.success.title.confirmed") })).toBeVisible();
         await expect(guest.getByText(t("Booking.success.forName", { name: guestName }))).toBeVisible();
+        expect(taps).toBeLessThanOrEqual(4);
+        expect(Date.now() - started).toBeLessThan(30_000);
+
+        // 首页记得这台设备订过：「你的订座」回到同一个确认页。没配 WhatsApp，页面不说会发消息（D29）。
+        const confirmation = guest.url();
+        await expect(guest.getByText(t("Booking.success.save"), { exact: true })).toBeVisible();
+        await guest.goto("/");
+        const mine = guest.getByRole("region", { name: t("Booking.mine.title") }).getByRole("link");
+        await expect(mine).toContainText(localized(locale, "Chinatown", "牛车水"));
+        await mine.click();
+        await expect(guest).toHaveURL(confirmation);
 
         // 2. 员工在订座列表里看到这条预订，客人到店 → 入座。
         await staff.goto(`/branch/${branchId()}/reservations`);
@@ -73,11 +93,23 @@ for (const locale of ["en", "zh"] as const) {
         const ticket = staff.getByRole("article").filter({ has: staff.getByRole("heading", { name: tableCode, exact: true }) });
         await expect(ticket).toContainText(localized(locale, "Barley Water", "薏米水"));
         await expect(ticket).toContainText(localized(locale, "Hainanese Chicken Rice", "海南鸡饭"));
-        const markServed = ticket.getByRole("button", { name: t("Kitchen.markServed") });
-        await markServed.click(); // 页面刚打开就点一下必须生效（曾经被「点一下页面启用提示音」那行提示的消失吞掉）
-        await expect(markServed).toBeHidden(); // 票移到「最近已出」
+        // 逐道出菜（D32）：先出薏米水，食客看到「已上 1/2」；撤销后回到制作中；最后整单已出。
+        const barley = localized(locale, "Barley Water", "薏米水");
+        const serveBarley = ticket.getByRole("button", { name: t("Kitchen.serveLine", { name: barley, quantity: 2 }), exact: true });
+        const undoBarley = ticket.getByRole("button", { name: t("Kitchen.undoLine", { name: barley }), exact: true });
+        await serveBarley.click(); // 页面刚打开就点一下必须生效（曾经被「点一下页面启用提示音」那行提示的消失吞掉）
+        await expect(undoBarley).toBeVisible();
         await guest.getByRole("tab", { name: t("Guest.orderedTab") }).click();
-        await expect(guest.getByText(t("Guest.status.served"), { exact: true })).toBeVisible(); // 食客页 4 秒轮询一次，expect 自动等
+        await expect(guest.getByText(t("Guest.status.partial", { done: 1, total: 2 }), { exact: true })).toBeVisible(); // 食客页 4 秒轮询一次，expect 自动等
+        await expect(guest.getByText(t("Guest.lineServed"), { exact: true })).toHaveCount(1);
+        await undoBarley.click();
+        await expect(serveBarley).toBeEnabled();
+        await expect(guest.getByText(t("Guest.lineServed"), { exact: true })).toHaveCount(0);
+        await serveBarley.click();
+        const markServed = ticket.getByRole("button", { name: t("Kitchen.markServed") });
+        await markServed.click();
+        await expect(markServed).toBeHidden(); // 票移到「最近已出」
+        await expect(guest.getByText(t("Guest.status.served"), { exact: true })).toBeVisible();
 
         // 6. 结账：账单明细 + 小计 / Service Charge 10% / GST 9%（级联）/ 合计，现金付款 → 桌变「待清台」。
         await staff.goto(`/branch/${branchId()}`);
@@ -99,12 +131,74 @@ for (const locale of ["en", "zh"] as const) {
         await expect(guest.getByRole("button", { name: t("Guest.viewCart") })).toBeHidden();
         await staff.goto(`/branch/${branchId()}/reservations`);
         await expect(staff.getByRole("listitem").filter({ hasText: guestName }).getByText(t("Reservations.status.completed"), { exact: true })).toBeVisible();
+
+        // 8. 散客开台最多点两下：卡片上的「开台」→ 面板里确认（人数已经给了默认值）。做完关台、清台，还原桌态。
+        await staff.goto(`/branch/${branchId()}`);
+        const tableCard = (state: "free" | "dining" | "cleaning") => staff.getByRole("article", { name: `${tableCode}, ${t(`TableStatus.${state}`)}` });
+        let staffTaps = 0;
+        const staffTap = async (target: Locator) => {
+          staffTaps++;
+          await target.click();
+        };
+        await staffTap(tableCard("free").getByRole("button", { name: t("FloorBoard.open"), exact: true }));
+        await staffTap(staff.getByRole("dialog").getByRole("button", { name: t("FloorBoard.openAction"), exact: true }));
+        await expect(tableCard("dining")).toBeVisible();
+        expect(staffTaps).toBeLessThanOrEqual(2);
+        await staff.getByRole("button", { name: t("FloorBoard.details", { code: tableCode }), exact: true }).click();
+        await staff.getByRole("dialog").getByRole("button", { name: t("FloorBoard.close"), exact: true }).click();
+        await staff.getByRole("dialog").getByRole("button", { name: t("FloorBoard.closeAction"), exact: true }).click();
+        await tableCard("cleaning").getByRole("button", { name: t("FloorBoard.clear"), exact: true }).click();
+        await expect(tableCard("free")).toBeVisible();
       } finally {
         await guestContext.close();
       }
     });
   });
 }
+
+// 客人自己改时间、再取消（D28），顺带看日历文件。
+for (const locale of ["en", "zh"] as const) {
+  test(`客人自助改时间和取消（${locale}）`, async ({ browser }) => {
+    const t = (key: string, vars?: Record<string, string | number>) => msg(locale, key, vars);
+    const context = await browser.newContext({ ...devices["Pixel 7"], baseURL: BASE_URL, locale: localeTag[locale] });
+    await context.addCookies([{ name: "NEXT_LOCALE", value: locale, url: BASE_URL }]);
+    const guest = await context.newPage();
+    try {
+      await guest.goto("/book/chinatown");
+      await timeButtons(guest, locale).nth(3).click();
+      await guest.getByLabel(t("Booking.name"), { exact: true }).fill(`E2E self ${locale}`);
+      await guest.getByLabel(t("Booking.phone"), { exact: true }).fill(`9${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`);
+      await guest.getByRole("button", { name: t("Booking.confirm"), exact: true }).click();
+      await expect(guest).toHaveURL(/\/book\/r\/[a-f0-9]+$/);
+      const code = guest.url().split("/").pop()!;
+      const calendar = () => guest.request.get(`/api/book/r/${code}/calendar?lang=${locale}`);
+
+      const before = await calendar();
+      expect(before.headers()["content-type"]).toContain("text/calendar");
+      const startLine = /DTSTART:\d{8}T\d{6}Z/;
+      const oldStart = startLine.exec(await before.text())![0];
+
+      await guest.getByRole("button", { name: t("Booking.manage.change"), exact: true }).click();
+      await timeButtons(guest, locale).nth(8).click();
+      await guest.getByRole("button", { name: new RegExp(`^${t("Booking.manage.changeTo", { when: "" }).trim()}`) }).click();
+      await expect(guest.getByRole("status").filter({ hasText: t("Booking.manage.changedSave") })).toBeVisible();
+      expect(startLine.exec(await (await calendar()).text())![0]).not.toBe(oldStart);
+
+      await guest.getByRole("button", { name: t("Booking.manage.cancel"), exact: true }).click();
+      await guest.getByRole("button", { name: t("Booking.manage.cancelConfirm"), exact: true }).click();
+      await expect(guest.getByRole("heading", { name: t("Booking.success.title.cancelled") })).toBeVisible();
+      expect((await calendar()).status()).toBe(404);
+      // 结束了的订座从首页消失
+      await guest.goto("/");
+      await expect(guest.getByRole("link", { name: t("Home.staffPortal") })).toBeVisible();
+      await expect(guest.getByRole("region", { name: t("Booking.mine.title") })).toBeHidden();
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+const timeButtons = (page: Page, locale: Locale) => page.getByRole("group", { name: msg(locale, "Booking.time"), exact: true }).getByRole("button");
 
 const localized = (locale: Locale, en: string, zh: string) => (locale === "en" ? en : zh);
 

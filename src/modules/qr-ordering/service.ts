@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
@@ -22,7 +22,8 @@ import {
   type Executor,
   type Floor,
 } from "@/modules/branch-tables";
-import { tableSessions, type SessionStatus } from "./schema";
+import { listFloorRequests } from "./requests";
+import { serviceRequests, tableSessions, type SessionStatus } from "./schema";
 
 export type TableSession = typeof tableSessions.$inferSelect;
 
@@ -252,6 +253,8 @@ export async function closeSession(branchId: number, sessionId: number, now = ne
     if (s.status !== "open") return s;
     const [row] = await tx.update(tableSessions).set({ status: "closed", closedAt: now }).where(eq(tableSessions.id, s.id)).returning();
     if (s.blockId !== null) await releaseBlock(s.blockId, tx);
+    // 客人走了，没处理的加水 / 帮忙 / 买单请求一并清掉（D31）。和发请求共用会话行锁，不会漏。
+    await tx.update(serviceRequests).set({ resolvedAt: now, resolution: "closed" }).where(and(eq(serviceRequests.sessionId, s.id), isNull(serviceRequests.resolvedAt)));
     return row!;
   };
   // 传了外层事务（billing 的「标记已付」）就并进去：付款状态和关台同生共死。
@@ -285,11 +288,12 @@ export async function listLiveSessions(branchId: number): Promise<TableSession[]
  * 拼在一起，交给 branch-tables 的纯函数推导四种桌态。三次读取不在同一个事务里，轮询 3–5 秒一次，偶尔错位一拍没关系。
  */
 export async function getFloor(branchId: number, now = new Date()): Promise<Floor> {
-  const [areas, tables, upcoming, sessions] = await Promise.all([
+  const [areas, tables, upcoming, sessions, requests] = await Promise.all([
     listAreas(branchId),
     listTables(branchId),
     listBlocks(branchId, { start: now, end: new Date(now.getTime() + DAY_MS) }),
     listLiveSessions(branchId),
+    listFloorRequests(branchId),
   ]);
   // 超时的用餐：占用的结束时间已过，上面按「与未来重叠」查不到它，但看板要靠它显示「超时」徽章和「延长」按钮（D9），所以按会话单独补取。
   const have = new Set(upcoming.map((b) => b.id));
@@ -297,7 +301,7 @@ export async function getFloor(branchId: number, now = new Date()): Promise<Floo
     sessions.filter((s) => s.status === "open" && s.blockId !== null && !have.has(s.blockId)).map((s) => getBlock(branchId, s.blockId!)),
   );
   const blocks = [...upcoming, ...overdue.filter((b): b is NonNullable<typeof b> => b !== null && b.active)];
-  return deriveFloor({
+  const floor = deriveFloor({
     areas: areas.map((a) => ({ id: a.id, name: a.name })),
     tables,
     blocks: blocks.map((b) => ({ id: b.id, tableId: b.tableId, source: b.source, start: b.during.start, end: b.during.end, refId: b.refId })),
@@ -312,4 +316,6 @@ export async function getFloor(branchId: number, now = new Date()): Promise<Floo
     })),
     now,
   });
+  // 食客的请求挂在会话上（换桌跟着走），这里贴到对应的桌上。
+  return { ...floor, tables: floor.tables.map((t) => (t.session && requests.has(t.session.id) ? { ...t, requests: requests.get(t.session.id) } : t)) };
 }

@@ -33,6 +33,8 @@ const securityHeaders = [
 const noindexPaths = ["/hq/:path*", "/branch/:path*", "/login", "/forbidden", "/t/:path*", "/book/r/:path*", "/api/:path*"];
 
 const nextConfig: NextConfig = {
+  // `pnpm local` 把生产构建放到 .local/next，不和 next dev、pnpm build / e2e 抢 .next。
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   // 自托管容器：生成 .next/standalone（含 server.js 和运行必需的依赖），Dockerfile 用它。
   output: "standalone",
   poweredByHeader: false,

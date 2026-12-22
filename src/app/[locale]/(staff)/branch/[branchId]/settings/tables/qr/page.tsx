@@ -1,7 +1,8 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, QrCode } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,6 +12,7 @@ import { routing, type Locale } from "@/i18n/routing";
 import { requireBranchAccess, requireRole } from "@/modules/auth";
 import { getBranch } from "@/modules/branches";
 import { listTables, renderQrSvg, svgDataUrl, tableGuestPath } from "@/modules/branch-tables";
+import { markQrPrintedAction } from "@/app/[locale]/(staff)/_setup/actions";
 import { guestBaseUrl } from "../guest-base";
 import { PrintButton } from "../print-button";
 
@@ -65,18 +67,29 @@ async function QrSheet({ params, searchParams }: Props) {
                 <ArrowLeft aria-hidden />
                 {t("back")}
               </Button>
-              {cards.length > 0 && <PrintButton />}
+              {cards.length > 0 && <PrintButton onPrint={markQrPrintedAction.bind(null, id)} />}
             </>
           }
         />
       </div>
 
       {cards.length === 0 ? (
-        <p className="rounded-xl border border-dashed px-5 py-10 text-center text-sm text-muted-foreground print:hidden">{t("empty")}</p>
+        <div className="print:hidden">
+          <EmptyState
+            icon={QrCode}
+            title={t("empty")}
+            description={t("emptyBody")}
+            action={
+              <Button className="h-9" nativeButton={false} render={<Link href={`/branch/${id}/settings/tables`} />}>
+                {t("addTables")}
+              </Button>
+            }
+          />
+        </div>
       ) : (
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 print:grid-cols-2 print:gap-6">
           {cards.map((c) => (
-            <li key={c.id} className="flex break-inside-avoid flex-col items-center gap-3 rounded-xl border bg-card p-6 text-center">
+            <li key={c.id} className="flex break-inside-avoid flex-col items-center gap-3 rounded-2xl border bg-card p-6 text-center">
               <p className="text-sm text-muted-foreground">{branchName}</p>
               {/* eslint-disable-next-line @next/next/no-img-element -- data URL，不走 next/image */}
               <img src={c.src} alt={t("qrAlt", { code: c.code })} className="size-48" />

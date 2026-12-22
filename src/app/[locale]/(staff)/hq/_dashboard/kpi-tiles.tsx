@@ -20,7 +20,7 @@ function Tile({
   return (
     <div
       className={cn(
-        "group relative flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-2xl border bg-card p-4 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+        "group relative flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-2xl border bg-card p-4 shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0",
         className,
       )}
     >
@@ -33,7 +33,7 @@ function Tile({
           <Icon className="size-4" />
         </span>
       </div>
-      <p className="truncate text-2xl font-semibold tracking-tight sm:text-3xl">{value}</p>
+      <p className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{value}</p>
       {children && <div className="space-y-0.5 text-xs text-muted-foreground">{children}</div>}
     </div>
   );
@@ -51,25 +51,24 @@ export function KpiTiles({ total }: { total: Metrics }) {
   const resolved = total.arrivals + total.noShows;
   return (
     <div className="space-y-4">
-      {/* 深色品牌营收主视觉横幅 */}
-      <div className="relative overflow-hidden rounded-3xl bg-brand-banner p-5 text-primary-foreground shadow-lg sm:p-7">
-        <div aria-hidden className="pointer-events-none absolute inset-0 bg-dot-grid-inverse opacity-45" />
-        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="min-w-0 space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full bg-primary-foreground/15 px-3 py-1 text-xs font-medium backdrop-blur-xs">
+      {/* 深色品牌营收主视觉横幅。金额不截断：放不下时明细折到下一行 */}
+      <div className="rounded-2xl bg-brand-banner p-5 text-primary-foreground shadow-lg sm:p-7">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 text-sm font-medium">
               <Banknote aria-hidden className="size-3.5" />
               <span>{t("kpi.revenue")}</span>
             </div>
-            <p className="truncate font-display text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">
+            <p className="text-4xl font-semibold tracking-tight [overflow-wrap:anywhere] tabular-nums sm:text-5xl">
               {money(total.revenueCents)}
             </p>
           </div>
           <div className="flex flex-wrap gap-2 text-xs">
-            <span className="rounded-xl bg-primary-foreground/15 px-3 py-1.5 font-medium backdrop-blur-xs">
+            <span className="rounded-xl bg-foreground/15 px-3 py-1.5 font-medium">
               {t("kpi.revenueBreakdown", { net: money(total.subtotalCents), bills: total.paidBills })}
             </span>
             {total.charges.map((c) => (
-              <span key={c.name} className="rounded-xl bg-primary-foreground/15 px-3 py-1.5 font-medium backdrop-blur-xs tabular-nums">
+              <span key={c.name} className="rounded-xl bg-foreground/15 px-3 py-1.5 font-medium tabular-nums">
                 {c.name} {money(c.amountCents)}
               </span>
             ))}

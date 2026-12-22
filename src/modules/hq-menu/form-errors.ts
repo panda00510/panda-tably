@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isForeignKeyViolation } from "@/lib/db/errors";
-import { CategoryNotEmptyError, CategoryNotFoundError, MenuItemNotFoundError } from "./service";
+import { CategoryNotEmptyError, CategoryNotFoundError, MenuItemNotFoundError, PhotoNotFoundError } from "./service";
 
 // 菜单后台的操作结果，在 server action 和界面之间传递（只含可序列化的数据）。
 
@@ -23,5 +23,6 @@ export function menuActionError(e: unknown): MenuActionResult {
 export function itemSaveError(e: unknown): ItemSaveResult {
   if (e instanceof z.ZodError) return { ok: false, errors: [...new Set(e.issues.map((i) => i.path.join(".")))] };
   if (e instanceof CategoryNotFoundError) return { ok: false, errors: ["categoryId"] };
+  if (e instanceof PhotoNotFoundError) return { ok: false, errors: ["imageUrl"] };
   throw e;
 }

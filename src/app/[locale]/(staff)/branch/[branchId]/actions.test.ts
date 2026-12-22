@@ -10,7 +10,7 @@ import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-
 import { createCategory, createItem } from "@/modules/hq-menu";
 import { menuCategories, menuItems } from "@/modules/hq-menu/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { notificationOutbox } from "@/modules/notifications/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
-import { addCartLine, listUnservedBatches, markBatchServed, openTable, submitCart } from "@/modules/qr-ordering";
+import { addCartLine, listKitchenTickets, listUnservedBatches, markBatchServed, markLineServed, openTable, submitCart } from "@/modules/qr-ordering";
 import { orderBatches, tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createReservation, DEFAULT_BOOKING_RULES, seatReservation, updateBookingRules } from "@/modules/reservation";
 import { reservations } from "@/modules/reservation/schema"; // eslint-disable-line no-restricted-imports -- 测试直接查预订状态、清理数据
@@ -196,6 +196,21 @@ describe("D16: closing a table with unserved kitchen orders asks first", () => {
     expect(await closeSessionAction(branchId, sessionId, true, true)).toMatchObject({ ok: true });
     expect(await sessionStatus(sessionId)).toBe("closed");
     expect(await reservationStatus(reservationId!)).toBe("completed");
+  });
+
+  test("close and checkout warn only about the dishes not served yet (D32)", async () => {
+    const { branchId, sessionId } = await setup(false);
+    await addCartLine(sessionId, { itemId: tea, clientKey: key() });
+    const cart = await addCartLine(sessionId, { itemId: tea, quantity: 3, clientKey: key() });
+    await submitCart(sessionId, { expectedVersion: cart.version, idempotencyKey: key() });
+    const [ticket] = (await listKitchenTickets(branchId)).open;
+    await markLineServed(branchId, ticket!.lines[0]!.id);
+    const first = await payBillAction(branchId, sessionId, "card", 800);
+    expect(first).toMatchObject({ ok: false, error: "unserved" });
+    if (first.ok || first.error !== "unserved") throw new Error("expected unserved");
+    expect(first.unserved.map((b) => b.lines.map((l) => l.quantity))).toEqual([[3]]);
+    await markLineServed(branchId, ticket!.lines[1]!.id);
+    expect(await listUnservedBatches(branchId, sessionId)).toEqual([]);
   });
 
   test("an unpaid table is still refused as unpaid first (the unserved prompt only comes once payment isn't the problem)", async () => {

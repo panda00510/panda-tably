@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChefHat, Minus, Plus, ReceiptText, ShoppingBasket, TriangleAlert, Trash2 } from "lucide-react";
+import { Check, ChefHat, Minus, Plus, Receipt, ReceiptText, ShoppingBasket, TriangleAlert, Trash2 } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 import type { Locale } from "@/i18n/routing";
 import type { OrderedOption } from "../schema";
 import type { DisplayLine, GuestStore, GuestView } from "./guest-store";
+import { CloseSheetButton } from "./sheet-close";
+import { Totals, useQuote } from "./totals";
 import { useMoney } from "./use-money";
 
 export type SheetTab = "cart" | "ordered";
@@ -19,6 +21,7 @@ const optionSummary = (options: OrderedOption[], locale: Locale) =>
 
 /** 底部弹层：购物车（同桌共用）和「已点」两个标签。 */
 export function CartSheet({
+  token,
   open,
   onOpenChange,
   tab,
@@ -27,6 +30,7 @@ export function CartSheet({
   view,
   store,
 }: {
+  token: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tab: SheetTab;
@@ -41,11 +45,12 @@ export function CartSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="bottom"
-        closeLabel={t("close")}
+        showCloseButton={false}
         className="max-h-[88dvh] min-h-[min(26rem,88dvh)] gap-0 rounded-t-3xl p-0 sm:mx-auto sm:max-w-lg"
       >
         <div aria-hidden className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/20" />
-        <SheetHeader className="gap-3 border-b p-4 pr-14 pb-0">
+        <CloseSheetButton />
+        <SheetHeader className="gap-3 border-b p-4 pr-16 pb-0">
           <div>
             <SheetTitle className="text-lg font-semibold">{tab === "cart" ? t("cartTitle") : t("orderedTitle")}</SheetTitle>
             <SheetDescription>{tab === "cart" ? t("cartShared", { table: tableCode }) : t("orderedSub")}</SheetDescription>
@@ -62,11 +67,11 @@ export function CartSheet({
         </SheetHeader>
 
         {tab === "ordered" ? (
-          <OrderedList view={view} />
+          <OrderedList token={token} view={view} store={store} />
         ) : sent ? (
           <SentPanel seq={sent.seq} onKeep={() => onOpenChange(false)} onSeeOrdered={() => onTab("ordered")} />
         ) : (
-          <CartPane view={view} store={store} />
+          <CartPane token={token} view={view} store={store} />
         )}
       </SheetContent>
     </Sheet>
@@ -81,7 +86,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
       aria-selected={active}
       onClick={onClick}
       className={cn(
-        "flex h-11 items-center border-b-2 text-sm font-semibold outline-none transition-colors focus-visible:text-primary",
+        "flex h-11 min-w-11 items-center justify-center border-b-2 text-sm font-semibold outline-none transition-colors focus-visible:text-primary",
         active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
       )}
     >
@@ -90,9 +95,9 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-function CartPane({ view, store }: { view: GuestView; store: GuestStore }) {
+function CartPane({ token, view, store }: { token: string; view: GuestView; store: GuestStore }) {
   const t = useTranslations("Guest");
-  const money = useMoney();
+  const quote = useQuote(token, view.subtotalCents);
   const phase = view.submit;
   const blocked = view.problemCount > 0;
   const sending = phase.phase === "sending";
@@ -131,11 +136,12 @@ function CartPane({ view, store }: { view: GuestView; store: GuestStore }) {
       </div>
 
       <SheetFooter className="gap-3 border-t bg-popover p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-baseline justify-between">
-          <span className="text-sm text-muted-foreground">{t("subtotal")}</span>
-          <span className="text-lg font-semibold tabular-nums">{money(view.subtotalCents)}</span>
-        </div>
-        <p className="text-xs text-muted-foreground">{t("taxNote")}</p>
+        {view.subtotalCents > 0 && (
+          <>
+            <Totals subtotalCents={view.subtotalCents} quote={quote} totalLabel={t("estimatedTotal")} />
+            <p className="text-xs text-muted-foreground">{t("estimateNote")}</p>
+          </>
+        )}
         {blocked && (
           <p role="status" className="text-sm text-destructive">
             {t("removeUnavailable")}
@@ -146,10 +152,9 @@ function CartPane({ view, store }: { view: GuestView; store: GuestStore }) {
           size="lg"
           disabled={view.count === 0 || blocked || view.busy || sending}
           onClick={() => void store.submit()}
-          className="h-12 w-full justify-between rounded-xl px-4 text-base shadow-sm transition-all active:scale-[0.98]"
+          className="h-12 w-full rounded-xl px-4 text-base shadow-sm"
         >
-          <span>{sending ? t("sending") : t("send")}</span>
-          <span className="tabular-nums">{money(view.subtotalCents)}</span>
+          {sending ? t("sending") : t("send")}
         </Button>
       </SheetFooter>
     </>
@@ -168,8 +173,9 @@ function LineRow({ line, store }: { line: DisplayLine; store: GuestStore }) {
     <li className={cn("rounded-2xl border bg-card p-3", (problem || line.flagged) && "border-destructive/40 bg-destructive/5", line.pending && "opacity-70")}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className={cn("text-base leading-snug font-semibold", problem && "text-muted-foreground")}>{name}</p>
+          <p className={cn("text-base leading-snug font-semibold break-words", problem && "text-muted-foreground")}>{name}</p>
           {extras && <p className="mt-0.5 text-sm text-muted-foreground">{extras}</p>}
+          {line.note && <p className="mt-0.5 text-sm break-words text-muted-foreground">{t("noteLine", { note: line.note })}</p>}
         </div>
         {line.unitPriceCents !== null && <p className="shrink-0 text-base font-semibold tabular-nums">{money(line.unitPriceCents * line.quantity)}</p>}
       </div>
@@ -180,7 +186,7 @@ function LineRow({ line, store }: { line: DisplayLine; store: GuestStore }) {
               <TriangleAlert aria-hidden className="size-4 shrink-0" />
               {t(`problem.${problem}`)}
             </p>
-            <Button type="button" variant="outline" onClick={() => store.setLineQuantity(line.id, 0)} className="h-11 shrink-0 gap-1.5 rounded-full px-3.5 text-sm">
+            <Button type="button" variant="outline" onClick={() => store.setLineQuantity(line.id, 0)} className="h-11 shrink-0 gap-1.5 rounded-xl px-3.5 text-sm">
               <Trash2 aria-hidden />
               {t("remove")}
               <span className="sr-only"> {name}</span>
@@ -189,13 +195,13 @@ function LineRow({ line, store }: { line: DisplayLine; store: GuestStore }) {
         ) : (
           <>
             <p className="text-sm text-muted-foreground">{line.pending ? t("adding") : line.unitPriceCents !== null && `${money(line.unitPriceCents)} × ${line.quantity}`}</p>
-            <div role="group" aria-label={name} className="flex items-center rounded-full border bg-background shadow-xs">
+            <div role="group" aria-label={name} className="flex items-center rounded-xl border bg-background shadow-xs">
               <button
                 type="button"
                 aria-label={line.quantity === 1 ? t("removeLine", { name }) : t("fewer", { name })}
                 disabled={line.pending}
                 onClick={() => store.changeLine(line.id, -1)}
-                className="flex size-11 items-center justify-center rounded-full transition-all outline-none hover:bg-muted active:scale-90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
+                className="flex size-11 items-center justify-center rounded-xl transition-all outline-none hover:bg-muted active:scale-90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
               >
                 {line.quantity === 1 ? <Trash2 aria-hidden className="size-4 text-destructive" /> : <Minus aria-hidden className="size-4" />}
               </button>
@@ -207,7 +213,7 @@ function LineRow({ line, store }: { line: DisplayLine; store: GuestStore }) {
                 aria-label={t("more", { name })}
                 disabled={line.pending || line.quantity >= 20}
                 onClick={() => store.changeLine(line.id, 1)}
-                className="flex size-11 items-center justify-center rounded-full transition-all outline-none hover:bg-muted active:scale-90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
+                className="flex size-11 items-center justify-center rounded-xl transition-all outline-none hover:bg-muted active:scale-90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
               >
                 <Plus aria-hidden className="size-4" />
               </button>
@@ -241,7 +247,7 @@ function SentPanel({ seq, onKeep, onSeeOrdered }: { seq: number; onKeep: () => v
   const t = useTranslations("Guest");
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-5 px-6 py-10 text-center">
-      <div className="flex size-16 items-center justify-center rounded-full bg-brand-soft text-brand animate-in zoom-in-75 duration-300 motion-reduce:animate-none">
+      <div className="flex size-16 items-center justify-center rounded-full bg-brand-soft text-brand animate-in zoom-in-75 motion-reduce:animate-none">
         <Check aria-hidden className="size-8" strokeWidth={2.5} />
       </div>
       <div className="space-y-1.5">
@@ -262,12 +268,14 @@ function SentPanel({ seq, onKeep, onSeeOrdered }: { seq: number; onKeep: () => v
   );
 }
 
-function OrderedList({ view }: { view: GuestView }) {
+function OrderedList({ token, view, store }: { token: string; view: GuestView; store: GuestStore }) {
   const t = useTranslations("Guest");
   const locale = useLocale();
   const format = useFormatter();
   const money = useMoney();
-  const total = view.orders.reduce((n, o) => n + o.subtotalCents, 0);
+  const subtotal = view.orders.reduce((n, o) => n + o.subtotalCents, 0);
+  const quote = useQuote(token, subtotal);
+  const billAsked = view.requests.some((r) => r.kind === "bill" && r.status === "waiting");
 
   if (view.orders.length === 0)
     return (
@@ -283,7 +291,11 @@ function OrderedList({ view }: { view: GuestView }) {
   return (
     <>
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        {[...view.orders].reverse().map((o) => (
+        {[...view.orders].reverse().map((o) => {
+          const served = o.lines.filter((l) => l.served).length;
+          // 上了一部分：票头写「已上 2/5」，并在上了的菜后面打勾。
+          const partial = o.status !== "served" && served > 0;
+          return (
           <section key={o.seq} aria-labelledby={`order-${o.seq}`} className="rounded-2xl border bg-card">
             <header className="flex items-center justify-between gap-3 border-b px-3.5 py-2.5">
               <div>
@@ -307,32 +319,55 @@ function OrderedList({ view }: { view: GuestView }) {
                   </span>
                 )}
                 {o.status !== "served" && <ChefHat aria-hidden className="size-3" />}
-                {t(o.status === "served" ? "status.served" : "status.submitted")}
+                {partial ? t("status.partial", { done: served, total: o.lines.length }) : t(o.status === "served" ? "status.served" : "status.submitted")}
               </span>
             </header>
             <ul className="divide-y px-3.5">
               {o.lines.map((l, i) => (
                 <li key={i} className="flex justify-between gap-3 py-2.5 text-sm">
                   <div className="min-w-0">
-                    <p className="font-medium">
+                    <p className="font-medium break-words">
                       <span className="mr-1.5 tabular-nums text-muted-foreground">{l.quantity}×</span>
                       {localize(l.name, locale)}
                     </p>
                     {l.options.length > 0 && <p className="mt-0.5 pl-6 text-muted-foreground">{optionSummary(l.options, locale)}</p>}
+                    {l.note && <p className="mt-0.5 pl-6 break-words text-muted-foreground">{t("noteLine", { note: l.note })}</p>}
+                    {l.served ? (
+                      <p className="mt-0.5 flex items-center gap-1 pl-6 text-xs font-medium text-brand">
+                        <Check aria-hidden className="size-3" />
+                        {t("lineServed")}
+                      </p>
+                    ) : (
+                      <p className="mt-0.5 flex items-center gap-1 pl-6 text-xs font-medium text-status-dining-foreground">
+                        <ChefHat aria-hidden className="size-3" />
+                        {t("lineCooking")}
+                      </p>
+                    )}
                   </div>
                   <p className="shrink-0 tabular-nums">{money(l.lineTotalCents)}</p>
                 </li>
               ))}
             </ul>
           </section>
-        ))}
+          );
+        })}
       </div>
-      <SheetFooter className="gap-1 border-t bg-popover p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-baseline justify-between">
-          <span className="text-sm text-muted-foreground">{t("orderedTotal")}</span>
-          <span className="text-lg font-semibold tabular-nums">{money(total)}</span>
+      <SheetFooter className="gap-3 border-t bg-popover p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="space-y-1.5">
+          <p className="text-sm font-semibold">{t("billSoFar")}</p>
+          <Totals subtotalCents={subtotal} quote={quote} totalLabel={t("billTotal")} />
         </div>
-        <p className="text-xs text-muted-foreground">{t("taxNote")}</p>
+        {billAsked ? (
+          <p role="status" className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-soft px-3 text-center text-sm font-medium text-brand">
+            <Check aria-hidden className="size-4 shrink-0" />
+            {t("billAsked")}
+          </p>
+        ) : (
+          <Button type="button" variant="outline" size="lg" onClick={() => store.service("bill", true)} className="h-12 w-full rounded-xl text-base">
+            <Receipt aria-hidden />
+            {t("askBill")}
+          </Button>
+        )}
       </SheetFooter>
     </>
   );

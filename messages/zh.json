@@ -4,35 +4,9 @@
     "description": "在线订座与桌边扫码点单"
   },
   "Home": {
-    "badge": "现代餐饮 · 订座与桌边扫码点单",
-    "headline": "每一餐，都从从容落座开始",
-    "tagline": "30 秒免注册在线订座，到店扫码同桌协作点单，后厨实时同步出餐。",
-    "staffPortal": "员工入口",
-    "preview": {
-      "liveLabel": "实时桌态与点单",
-      "tableLabel": "A08 · 窗边四人桌",
-      "dishSample": "海南鸡饭 · 班兰薏米水",
-      "statusReady": "已同步后厨",
-      "guestsSample": "4 位 · 今晚 19:30",
-      "passTitle": "电子预订票",
-      "tabBooking": "在线订座",
-      "tabOrdering": "扫码点单",
-      "tabFloor": "桌态看板",
-      "tryIt": "点击体验交互",
-      "dish1": "招牌海南鸡饭",
-      "dish2": "手作班兰薏米水",
-      "dish3": "娘惹叻沙面",
-      "ctaBannerTitle": "准备好升级你的餐厅体验了吗？",
-      "ctaBannerDesc": "食客免注册即可完成订座与点单，员工一套系统贯通前厅、后厨与总部经营。"
-    },
-    "features": {
-      "bookingTitle": "30 秒免注册订座",
-      "bookingDesc": "实时查看午市与晚市空位，防撞单锁桌，即时生成电子预订票。",
-      "orderingTitle": "同桌多人扫码点单",
-      "orderingDesc": "无需下载 App，同桌手机实时共享购物车，随时加菜与查看进度。",
-      "kitchenTitle": "前厅后厨毫秒同步",
-      "kitchenDesc": "可视化桌态看板与后厨出单屏无缝联动，大幅减少等位与漏单。"
-    }
+    "staffPortal": "员工登录",
+    "title": "来吃饭，先订个位",
+    "intro": "选一家餐厅，几下就订好，不用注册。"
   },
   "LocaleSwitcher": {
     "label": "语言",
@@ -95,7 +69,8 @@
       "invalid_input": "请输入邮箱和密码。",
       "invalid_credentials": "邮箱或密码不正确，请检查后重试。",
       "rate_limited": "尝试次数过多，请 15 分钟后再试。"
-    }
+    },
+    "insecure": "员工登录只支持 https 地址，或在运行本系统的电脑上用 localhost 打开。用当前这个地址登录会立刻退出。"
   },
   "Forbidden": {
     "title": "你没有权限访问这个页面",
@@ -105,8 +80,8 @@
   },
   "Roles": {
     "hq_admin": "总部管理员",
-    "branch_manager": "分店经理",
-    "branch_staff": "分店员工"
+    "branch_manager": "门店经理",
+    "branch_staff": "门店员工"
   },
   "StaffShell": {
     "navLabel": "主导航",
@@ -121,7 +96,7 @@
     "paused": "已停业",
     "overview": "桌态",
     "signOut": "退出登录",
-    "openingHours": "营业时段",
+    "openingHours": "营业时间",
     "menu": "菜单",
     "bookingRules": "订座规则",
     "specialDates": "特殊日期",
@@ -134,10 +109,15 @@
     "dashboard": "总览",
     "sectionManagement": "品牌管理",
     "sectionOperations": "现场运营",
-    "sectionSettings": "门店设置",
     "quickJump": "快速跳转…",
     "quickJumpEmpty": "没有匹配的页面或门店",
-    "quickJumpHint": "使用 ↑↓ 选择，Enter 跳转，Esc 关闭"
+    "quickJumpHint": "使用 ↑↓ 选择，Enter 跳转，Esc 关闭",
+    "sectionBooking": "订座设置",
+    "sectionSetup": "门店设置",
+    "setup": "开店清单",
+    "newBranch": "新建门店",
+    "newDish": "新建菜品",
+    "qrCodes": "打印二维码"
   },
   "StaffAdmin": {
     "title": "员工账号",
@@ -206,7 +186,13 @@
       "branch_not_found": "这家门店已不存在。",
       "invalid": "请检查：邮箱格式、姓名，以及 10 到 128 位的密码。",
       "failed": "出错了，请重试。"
-    }
+    },
+    "search": "搜姓名、邮箱或门店",
+    "noMatch": "没有匹配的账号。",
+    "pagination": "分页",
+    "previous": "上一页",
+    "next": "下一页",
+    "page": "第 {page} / {pages} 页"
   },
   "BranchStatus": {
     "open": "营业中",
@@ -220,7 +206,10 @@
     "emptyBody": "添加门店后，会在这里显示，并标出当前是否营业。",
     "noAddress": "未填写地址",
     "newBranch": "新建门店",
-    "edit": "编辑{branch}的资料"
+    "edit": "编辑{branch}的资料",
+    "glance": "{tables} 张桌 · 今天 {bookings} 个预订",
+    "setup": "准备 {done}/{total}",
+    "setupLabel": "{branch}的开店清单：已完成 {done}/{total}"
   },
   "Members": {
     "title": "会员",
@@ -306,9 +295,6 @@
       "failed": "出错了，没有任何改动，请重试。"
     }
   },
-  "BranchOverview": {
-    "description": "本店的实时桌态。客人入座时开台，离座时关台。"
-  },
   "StaffError": {
     "title": "页面没能加载出来",
     "body": "我们这边出了问题，请重试。如果一直出现，请联系总部管理员，并告知错误编号 {digest}。",
@@ -334,9 +320,9 @@
   },
   "BranchForm": {
     "newTitle": "新建门店",
-    "newDescription": "先填门店基本资料，下一步设置营业时段。",
+    "newDescription": "先填门店基本资料，接着按开店清单把它准备好。",
     "editDescription": "食客能看到的名称、地址和联系方式。",
-    "hoursLink": "营业时段",
+    "hoursLink": "营业时间",
     "basics": "基本资料",
     "basicsHint": "门店在食客端和订座链接里的样子。",
     "slug": "订座链接名",
@@ -351,13 +337,12 @@
     "phone": "电话",
     "phoneHint": "选填。请带上国家区号。",
     "location": "时区",
-    "locationHint": "营业时段和订座时间都按这个时区计算。",
+    "locationHint": "营业时间和订座时间都按这个时区计算。",
     "timezone": "时区",
     "timezoneHint": "新加坡门店选 Asia/Singapore。",
     "cancel": "取消",
     "create": "创建门店",
     "save": "保存修改",
-    "saving": "正在保存…",
     "saved": "门店资料已保存",
     "errors": {
       "slug": "只能用小写字母、数字和单个连字符，例如 orchard-road。",
@@ -366,7 +351,11 @@
       "address": "每个地址不超过 200 个字。",
       "phone": "电话不超过 30 个字符。",
       "timezone": "请从列表里选择时区。"
-    }
+    },
+    "copyTitle": "参照现有门店",
+    "copyHint": "复制每周营业时间、订座规则和税费，之后随时可以改。",
+    "copyFrom": "从哪家复制",
+    "copyNone": "不复制"
   },
   "BranchActive": {
     "title": "门店状态",
@@ -382,9 +371,9 @@
     "failed": "门店状态没能修改，请重试。"
   },
   "HoursEditor": {
-    "title": "营业时段",
+    "title": "营业时间",
     "description": "{branch}接受订座的时间。午市和晚市分开的，可以给同一天加第二段。",
-    "noHours": "还没有设置营业时段。设置之前，食客无法预订这家门店。",
+    "noHours": "还没有设置营业时间。设置之前，食客无法预订这家门店。",
     "closed": "休息",
     "opensAt": "{day}开门时间",
     "closesAt": "{day}关门时间",
@@ -394,21 +383,20 @@
     "copyToAll": "把{day}的时段复制到每一天",
     "periodLabel": "{day} {from}–{to}",
     "timeZoneNote": "以上时间按 {timeZone} 时区计算。",
-    "fixFirst": "请先修正标红的时间。",
-    "save": "保存营业时段",
-    "saving": "正在保存…",
-    "saved": "营业时段已保存",
+    "save": "保存营业时间",
+    "saved": "营业时间已保存",
     "errors": {
       "incomplete": "请填写开门和关门时间。",
       "sameTime": "开门和关门不能是同一时间。",
       "overlap": "与 {other} 重叠。",
       "rejected": "没有保存：有时段重叠或没填完整。",
-      "failed": "营业时段没能保存，请检查网络后重试。"
-    }
+      "failed": "营业时间没能保存，请检查网络后重试。"
+    },
+    "weekly": "每周营业时间"
   },
   "HqMenu": {
     "title": "菜单",
-    "description": "全品牌共用的菜单。分店可以自行下架、估清或改价。",
+    "description": "全品牌共用的菜单。门店可以自行下架、估清或改价。",
     "newCategory": "新建分类",
     "newDish": "新建菜品",
     "create": "创建",
@@ -439,12 +427,20 @@
     "errors": {
       "categoryName": "至少填一种语言的名称。",
       "categoryNotEmpty": "只能删除空分类。"
-    }
+    },
+    "filterLabel": "查漏补缺",
+    "filters": {
+      "all": "全部",
+      "noPhoto": "缺照片",
+      "noDescription": "缺描述"
+    },
+    "noneWithoutPhoto": "每道菜都有照片了。",
+    "noneWithoutDescription": "每道菜的各语种描述都填好了。"
   },
   "ItemEditor": {
     "newTitle": "新建菜品",
-    "newDescription": "加到品牌菜单里，所有分店立即可售。",
-    "editDescription": "修改对所有分店生效。已下的订单保留原来的菜名和价格。",
+    "newDescription": "加到品牌菜单里，所有门店立即可售。",
+    "editDescription": "修改对所有门店生效。已下的订单保留原来的菜名和价格。",
     "languageTabs": "编辑的语言",
     "missingCount": "缺 {count} 处翻译",
     "defaultLanguageHint": "食客的语言没有翻译时，显示这个语言的内容。",
@@ -458,10 +454,8 @@
     "descriptionIn": "{language}描述",
     "descriptionHint": "选填。一两句话说明用料或做法。",
     "priceAndPhoto": "价格与图片",
-    "priceAndPhotoHint": "未含服务费和消费税的价格。分店可以另设价格。",
+    "priceAndPhotoHint": "未含服务费和消费税的价格，门店可以另设。照片选填。",
     "price": "价格",
-    "imageUrl": "图片链接",
-    "imageUrlHint": "选填。以 https:// 开头的链接。",
     "options": "选项",
     "optionsHint": "食客点这道菜时要做的选择，比如辣度、加料。",
     "noOptions": "这道菜没有选项。",
@@ -486,9 +480,9 @@
     "created": "菜品已创建",
     "saved": "菜品已保存",
     "status": "上架状态",
-    "statusHint": "归档后所有分店都看不到这道菜，历史订单不受影响。",
-    "statusActive": "在菜单上，没有自行下架的分店都在卖。",
-    "statusArchived": "已归档，所有分店都看不到。",
+    "statusHint": "归档后所有门店都看不到这道菜，历史订单不受影响。",
+    "statusActive": "在菜单上，没有自行下架的门店都在卖。",
+    "statusArchived": "已归档，所有门店都看不到。",
     "archive": "归档",
     "confirmArchive": "确认归档",
     "restore": "恢复上架",
@@ -504,14 +498,24 @@
       "name": "至少填一种语言的名称。",
       "description": "描述不能超过 500 字。",
       "price": "请输入价格，例如 6.80。",
-      "imageUrl": "请填以 https:// 开头的链接，或者留空。",
+      "imageUrl": "这个图片链接不能用。请上传照片，或填以 https:// 开头的链接。",
       "groupName": "至少填一种语言的选项组名称。",
       "minSelect": "「至少选」不能大于「最多选」。",
       "maxSelect": "「最多选」不能超过选项数量。",
       "optionName": "至少填一种语言的选项名称。",
       "optionPrice": "请输入加价，例如 1.20，不加价填 0。",
-      "noOptions": "至少加一个选项。"
-    }
+      "noOptions": "至少加一个选项。",
+      "allergens": "素食不能含鱼或虾蟹贝类；纯素还不能含乳制品和蛋。",
+      "photoPending": "新照片还没上传，请先上传或取消，再保存。"
+    },
+    "photo": "照片",
+    "tags": "标签与过敏原",
+    "tagsHint": "会跟菜品一起展示给食客。拿不准的就别勾。",
+    "spice": "辣度",
+    "notStated": "未说明",
+    "diet": "标记",
+    "allergens": "含有",
+    "allergensHint": "勾选菜里含有的过敏原。一个都不勾表示「未说明」，不代表「不含」。"
   },
   "BranchMenu": {
     "title": "菜单",
@@ -558,7 +562,7 @@
       "maxParty": "最多人数"
     },
     "hints": {
-      "slotMinutes": "从每个营业时段的开门时间算起，每隔这么久提供一个可订时间。",
+      "slotMinutes": "从每段营业时间的开门时间算起，每隔这么久提供一个可订时间。",
       "durationMinutes": "一个预订占一张桌多久。预订必须在关门前吃完。",
       "turnoverMinutes": "收拾、重新摆台的时间。这段时间桌子仍被占着，但不计入「必须在关门前吃完」。",
       "minLeadMinutes": "距离现在不足这么久的时间不能订。填 0 表示到开始前一刻都可以订。",
@@ -571,21 +575,30 @@
       "days": "天",
       "guests": "人"
     },
-    "holdSummary": "每个预订一共占桌 {minutes} 分钟。",
     "fixFirst": "请先修正标红的字段。",
     "save": "保存规则",
-    "saving": "正在保存…",
     "saved": "订座规则已保存",
     "errors": {
       "range": "请填写 {min} 到 {max} 之间的整数。",
       "partyOrder": "最多人数不能小于最少人数。",
       "rejected": "没有保存：有数值超出了允许范围。",
       "failed": "订座规则没能保存，请检查网络后重试。"
-    }
+    },
+    "preview": {
+      "title": "按现在的设置",
+      "hold": "{start} 的预订吃到 {end}，桌子占到 {free}。",
+      "slots": "假如 {open} 开门，可选时间是 {first}、{second}、{third}……",
+      "noLead": "开始前一刻还能订。",
+      "lead": "至少要提前 {duration}订。",
+      "ahead": "{days, plural, =0 {只能订当天。} other {最多提前 # 天。}}",
+      "party": "在线可订 {min} 到 {max} 人。"
+    },
+    "unconfirmed": "这是默认规则。看一下合不合适，确认或改掉。",
+    "confirmDefaults": "确认这套规则"
   },
   "SpecialDates": {
     "title": "特殊日期",
-    "description": "{branch}的节假日和临时调整。特殊日期会整天替换那天的常规营业时段。",
+    "description": "{branch}的节假日和临时调整。特殊日期会整天替换那天的常规营业时间。",
     "emptyTitle": "近期没有特殊日期",
     "emptyBody": "可以把公共假期设为休息，或给一次性活动设置不同的营业时间。食客只会在这些日期看到变化。",
     "addDate": "添加日期",
@@ -605,9 +618,7 @@
     "normallyClosed": "平时休息",
     "timeZoneNote": "日期和时间按 {timeZone} 时区计算。",
     "carryNote": "前一天开始、跨午夜的营业仍会营业到原定关门时间。",
-    "fixFirst": "请先修正标红的字段。",
     "save": "保存特殊日期",
-    "saving": "正在保存…",
     "saved": "特殊日期已保存",
     "errors": {
       "pickDate": "请选择日期。",
@@ -619,7 +630,8 @@
       "overlap": "与这一天的另一个时段重叠。",
       "rejected": "没有保存：有日期已过去、重复，或时段重叠。",
       "failed": "特殊日期没能保存，请检查网络后重试。"
-    }
+    },
+    "listTitle": "即将到来的日期"
   },
   "TablesEditor": {
     "title": "桌台与平面图",
@@ -652,7 +664,7 @@
     "zoomOut": "缩小平面图",
     "zoomReset": "重置缩放为 100%",
     "coordinates": "列 {column} · 行 {row}",
-    "tableLabel": "{code} 桌，{seats} 人，第 {column} 列第 {row} 行。方向键可移动。",
+    "tableLabel": "{code} {seats} 人桌，第 {column} 列第 {row} 行。方向键可移动。",
     "unplaced": "未摆上平面图",
     "unplacedHint": "平面图已满，或这些桌台刚刚恢复。选中后点「摆上平面图」。",
     "archivedTitle": "已归档的桌台",
@@ -701,7 +713,8 @@
       "layoutFull": "平面图已经没有空位了。",
       "hasUpcoming": "这张桌还有没结束的预订或用餐，请先取消或结束。",
       "hasLiveSession": "这张桌正在用餐，或还没清台。请先关台并清台再归档。"
-    }
+    },
+    "seatsUnit": "人"
   },
   "QrSheet": {
     "title": "桌台二维码",
@@ -710,15 +723,12 @@
     "print": "打印",
     "empty": "还没有可打印的桌台。",
     "qrAlt": "{code} 桌的二维码",
-    "scan": "扫码点单"
+    "scan": "扫码点单",
+    "emptyBody": "先添加桌台，再回来打印二维码。",
+    "addTables": "去添加桌台"
   },
   "FloorBoard": {
     "seats": "{count} 人桌",
-    "reservedAt": "{time} 到店",
-    "nextBooking": "{time} 有订座",
-    "diningFor": "已用餐 {minutes} 分钟",
-    "diningParty": "{count} 位 · 已用餐 {minutes} 分钟",
-    "cleaningSince": "离座 {minutes} 分钟",
     "open": "开台",
     "move": "换桌",
     "close": "关台",
@@ -735,11 +745,10 @@
     "moved": "已把 {from} 换到 {to}。",
     "closePanel": "关闭面板",
     "cancel": "取消",
-    "minutes": "{minutes} 分钟",
     "openTitle": "给 {code} 开台",
     "openBody": "安排临时到店的客人入座。桌子会按下面的用餐时长保留；可坐 {seats} 人。",
     "guests": "用餐人数",
-    "guestsHint": "选填，这桌坐了几位客人。",
+    "guestsHint": "选填，可用 − ＋ 调整，也可以直接输入。",
     "guestsInvalid": "请输入 1 到 100 的整数，或留空。",
     "duration": "预计用餐时长",
     "durationHint": "用来保留这张桌，避免有人订到这批客人头上。",
@@ -747,13 +756,13 @@
     "bookedLater": "{code} 在 {time} 有订座。请缩短用餐时长，让客人在那之前离开，或换一张桌。",
     "bookedNow": "{code} 此刻正为一个订座保留着，请换一张桌。",
     "bookedUnknown": "{code} 刚刚被订走了这个时段。请缩短用餐时长或换一张桌。",
-    "seatShorter": "改为安排 {minutes} 分钟",
+    "seatShorter": "改为安排 {duration}",
     "moveTitle": "把 {code} 的客人换桌",
     "moveBody": "选一张空桌，客人和用餐记录会一起挪过去。",
     "moveNone": "现在没有空桌。",
     "tooSmall": "坐不下这桌人",
     "closeTitle": "关闭 {code}？",
-    "closeBody": "客人已用餐 {minutes} 分钟。关台后释放这张桌的保留，并标记为待清台。",
+    "closeBody": "客人已用餐 {duration}。关台后释放这张桌的保留，并标记为待清台。",
     "closeAction": "关台",
     "keepOpen": "继续用餐",
     "errors": {
@@ -786,50 +795,82 @@
     "unpaidBody": "这桌点过菜但还没付款。请先打开账单、标记已付，或请经理不收款关台。",
     "unpaidBodyManager": "这桌点过菜但还没付款。请先打开账单、标记已付。不收款关台只用于客人走掉或免单的桌。",
     "closeUnpaidAction": "不收款关台",
-    "overtime": "超时 {minutes} 分钟",
     "extend": "延长 {minutes} 分钟",
     "extended": "{code} 已延长 {minutes} 分钟。",
     "seatNote": "备注",
     "unservedTitle": "{code} 还有 {count} 张单没出",
     "unservedBody": "厨房还没有把这些单标为已出。关台前请先和厨房确认。",
     "unservedRound": "第 {seq} 次下单",
-    "unservedConfirm": "仍然关台"
+    "unservedConfirm": "仍然关台",
+    "partyShort": "{count} 位",
+    "details": "{code} 详情",
+    "hasNote": "有备注",
+    "attentionTitle": "{count} 张桌要处理",
+    "attention": {
+      "booking": "{duration}后有客",
+      "bookingNow": "订座到点了",
+      "bookingLate": "订座晚 {duration}",
+      "forgotten": "忘关？{duration}",
+      "overtime": "超时 {duration}",
+      "cleaning": "待清 {duration}",
+      "help": "叫服务员 · {duration}",
+      "bill": "要买单 · {duration}",
+      "water": "要加水 · {duration}",
+      "billUnserved": "要买单 · {count} 道没上"
+    },
+    "attentionHint": {
+      "booking": "下一拨订座的客人快到或已到点，这张桌还没腾出来。请催一下，或到订座管理给他们换桌。",
+      "forgotten": "开台时间远超预计。客人已经走了的话，请结账或关台。",
+      "overtime": "超过了预计用餐时间。可以延长，或提醒客人。",
+      "cleaning": "客人已经离开，收拾好后点「已清台」。",
+      "help": "客人按了「需要帮忙」。",
+      "bill": "客人要买单。如果还有菜没上，先和客人、厨房确认一下。",
+      "water": "客人要加水。"
+    },
+    "viewLabel": "显示方式",
+    "viewList": "列表",
+    "viewPlan": "平面图",
+    "noLayout": "「{area}」还没有摆平面图，可到门店设置的「桌台」里拖动摆放。",
+    "unplaced": "还没摆上平面图",
+    "detailsParty": "人数",
+    "detailsSeated": "开台时间",
+    "detailsFor": "已用餐",
+    "detailsUntil": "预计用到",
+    "detailsNext": "下一个订座",
+    "detailsLeft": "离座时间",
+    "detailsSince": "待清时长",
+    "walkIn": "按散客开台",
+    "guestsLess": "减一位",
+    "guestsMore": "加一位",
+    "panHint": "左右滑动看完整区域。",
+    "done": "已处理",
+    "doneLabel": "{code} 标为已处理",
+    "attentionRest": "另 {count} 项"
   },
   "Booking": {
     "title": "在线订座",
     "choose": "选择餐厅",
-    "steps": {
-      "partyDate": "人数与日期",
-      "time": "选择时段",
-      "details": "确认信息",
-      "next": "下一步",
-      "back": "上一步"
-    },
-    "copyLink": "复制预订链接",
     "copied": "链接已复制",
     "noBranches": {
       "title": "在线订座暂未开放",
       "body": "目前没有餐厅接受在线订座，请稍后再来。"
     },
-    "bookHere": "在这家订座",
+    "bookHere": "订座",
     "changeBranch": "换一家餐厅",
     "guests": "用餐人数",
     "guestCount": "{count} 位",
-    "fewer": "减少人数",
-    "more": "增加人数",
     "largeParty": "在线订座最多 {max} 位。更多人数请致电 <call>{phone}</call>。",
     "largePartyNoPhone": "在线订座最多 {max} 位。更多人数请联系餐厅。",
     "date": "日期",
     "today": "今天",
     "tomorrow": "明天",
-    "anotherDate": "其他日期",
     "time": "时间",
     "lunch": "午市",
     "dinner": "晚市",
     "empty": {
       "title": "{date}没有空桌",
-      "body": "这一天休息，或{guests}的座位已订满。这几天还有位子：",
-      "nothingNearby": "未来两周都没有适合{guests}的空桌。请减少人数，或换个日期。",
+      "body": "这一天休息，或 {guests}的座位已订满。这几天还有位子：",
+      "nothingNearby": "未来两周都没有适合 {guests}的空桌。请减少人数，或换个日期。",
       "call": "也可以致电 <call>{phone}</call>。"
     },
     "loadFailed": {
@@ -843,18 +884,17 @@
     "phone": "手机号",
     "phonePlaceholder": "9123 4567",
     "phoneHint": "确认信息会通过 WhatsApp 发送。新加坡号码不用加 +65。",
-    "privacy": "我们仅用您的姓名和手机号确认本次订座并发送订座通知，并保留 24 个月。",
+    "privacy": "姓名和手机号只用于这次订座和有变动时联系你，保留 24 个月。",
     "nameError": "请填写预订人姓名。",
     "phoneError": "请填写有效的手机号，例如 9123 4567 或 +44 7700 900123。",
     "yourTable": "你的座位",
-    "pickTime": "请先选一个时间。",
     "confirm": "确认订座",
     "confirming": "正在订座…",
     "retryIn": "{time} 后可重试",
     "alerts": {
       "takenTitle": "这个时间刚被订走了",
       "takenBody": "附近这些时间还有位子：",
-      "takenNone": "{date}没有适合{guests}的其他时间，请换个日期。",
+      "takenNone": "{date}没有适合 {guests}的其他时间，请换个日期。",
       "unavailableTitle": "这个时间无法预订",
       "unavailableBody": "可能刚刚已过，或已不再开放。请选择其他时间。",
       "phoneLimitTitle": "这个手机号的预订数已达上限",
@@ -870,25 +910,27 @@
     "success": {
       "whatsapp": "确认信息会通过 WhatsApp 发送给你。",
       "forName": "预订人：{name}",
-      "where": "地点",
-      "change": "需要修改？请致电 <call>{phone}</call>。",
       "again": "再订一个",
       "title": {
         "confirmed": "订座成功",
         "seated": "用餐愉快",
         "completed": "感谢光临",
         "cancelled": "这个订座已取消",
-        "no_show": "这个订座已过期未到"
+        "no_show": "这次没有到店"
       },
       "lead": {
         "confirmed": "{branch}，期待你的光临。",
         "seated": "欢迎来到{branch}。",
         "completed": "期待在{branch}再次见到你。",
-        "cancelled": "{branch}已取消这个订座，欢迎重新预订其他时间。",
+        "cancelled": "{branch}的这个订座已经取消，欢迎另订时间。",
         "no_show": "{branch}为你保留了桌位，但没有等到你。"
       },
-      "keepLink": "请保留本页链接：它始终显示你最新的订座信息，刷新后依然可用。",
-      "callInactive": "有疑问？请致电 <call>{phone}</call>。"
+      "save": "请保存本页或加到日历，我们不会另外发确认消息。",
+      "calendar": "加到日历",
+      "map": "地图导航",
+      "share": "分享链接",
+      "call": "有疑问？请致电 <call>{phone}</call>。",
+      "started": "会晚到或需要调整？请致电 <call>{phone}</call>。"
     },
     "note": "备注",
     "optional": "（选填）",
@@ -898,18 +940,86 @@
     "lookupLimited": {
       "title": "查询太频繁",
       "body": "请等一分钟后刷新本页。"
+    },
+    "mine": {
+      "title": "你的订座",
+      "view": "查看订座"
+    },
+    "branches": {
+      "todayHours": "今天 {hours}",
+      "closedToday": "今天休息",
+      "next": "{guests}最早可订：{when}",
+      "none": "{guests}近 7 天已订满"
+    },
+    "moreGuests": "更多人数",
+    "moreDates": "更多日期",
+    "continueAt": "订 {time}，下一步",
+    "timeGone": "这个日期和人数订不到 {time} 了，请换一个时间。",
+    "phoneHintCall": "有变动时餐厅会打这个电话。新加坡号码不用加 +65。",
+    "manage": {
+      "change": "改时间",
+      "cancel": "取消订座",
+      "noMoreChanges": "不能再在网上改时间了，请联系餐厅。",
+      "noMoreChangesCall": "要改时间请致电 <call>{phone}</call>。",
+      "cancelTitle": "确定取消这个订座？",
+      "cancelBody": "座位会马上让给其他客人，取消后无法恢复。",
+      "cancelConfirm": "确认取消",
+      "cancelling": "正在取消…",
+      "keep": "保留订座",
+      "changeTitle": "选一个新时间",
+      "changesLeft": "还可以改 {count} 次。确认之前，原来的座位一直保留。",
+      "keepTime": "保留原时间",
+      "pickFirst": "请选新时间",
+      "changeTo": "改到 {when}",
+      "changing": "正在修改…",
+      "changed": "已改到 {when}。",
+      "changedSave": "如果之前加过日历，请重新加一次，时间才会更新。",
+      "changedWhatsapp": "新时间会通过 WhatsApp 发给你。",
+      "takenTitle": "这个时间刚被订走了",
+      "takenBody": "原来的订座没有变。附近这些时间还有位子：",
+      "takenNone": "原来的订座没有变，换一天试试。",
+      "failedTitle": "没有改成功",
+      "errors": {
+        "failed": "请检查网络后再试一次。",
+        "rate_limited": "操作太频繁，请等一分钟再试。",
+        "not_found": "这个订座已经不存在了。",
+        "not_confirmed": "订座状态刚有变化，页面已更新。",
+        "started": "已经到预订时间，不能在网上修改了。",
+        "change_limit": "这个订座的改时间次数已用完。",
+        "slot_unavailable": "这个时间订不了，请换一个。",
+        "phone_limit": "那一天你的订座数已达上限，请换一天。"
+      },
+      "errorsCall": {
+        "not_found": "这个订座已经不存在了。有疑问请致电 <call>{phone}</call>。",
+        "not_confirmed": "订座状态刚有变化，页面已更新。有疑问请致电 <call>{phone}</call>。",
+        "started": "已经到预订时间。要调整请致电 <call>{phone}</call>。",
+        "change_limit": "改时间次数已用完，请致电 <call>{phone}</call>。",
+        "slot_unavailable": "这个时间订不了，请换一个，或致电 <call>{phone}</call>。",
+        "phone_limit": "那一天你的订座数已达上限。请换一天，或致电 <call>{phone}</call>。"
+      }
+    },
+    "ics": {
+      "title": "订座：{branch}（{guests}）",
+      "link": "查看、改时间或取消：{url}"
+    },
+    "back": "改人数或时间",
+    "notReady": {
+      "card": "暂未开放在线订座",
+      "details": "查看门店",
+      "title": "{branch}暂未开放在线订座",
+      "body": "请过一阵子再来看看。",
+      "bodyWithPhone": "想订位请打电话 {phone}。",
+      "call": "打电话订位",
+      "others": "看看其他门店"
     }
   },
   "Guest": {
     "table": "{code} 桌",
-    "tagline": "用手机点单，同桌的人共用一个购物车。",
-    "liveSync": "同桌实时同步",
-    "searchPlaceholder": "搜索菜品名称或关键词…",
+    "searchPlaceholder": "搜索菜品…",
     "searchClear": "清除搜索",
     "searchNoMatch": "没有找到与「{query}」相关的菜品",
     "categories": "菜单分类",
     "close": "关闭",
-    "from": "起",
     "soldOut": "已售罄",
     "add": "加入 {name}",
     "more": "多一份 {name}",
@@ -984,9 +1094,9 @@
     "orderNo": "第 {seq} 次下单",
     "status": {
       "submitted": "已送厨房",
-      "served": "已上菜"
+      "served": "已上菜",
+      "partial": "已上 {done}/{total}"
     },
-    "orderedTotal": "已点合计",
     "notice": {
       "sold_out": "这道菜刚刚售罄了。",
       "unavailable": "这道菜已经不供应了。",
@@ -998,23 +1108,73 @@
     },
     "notSeated": {
       "not_open": {
-        "title": "你的桌台还没开台",
-        "body": "请找服务员入座，然后重新扫码。"
-      },
-      "closed": {
-        "title": "这一桌已经结束用餐",
-        "body": "感谢光临！如需再次点单，请让服务员重新开台。"
+        "title": "这张桌现在还不能点菜",
+        "body": "请让服务员为你安排入座，然后重新扫码。"
       },
       "busy": {
         "title": "请求太频繁",
         "body": "请稍等片刻再试。"
       },
       "retry": "重新查看"
+    },
+    "lineServed": "已上桌",
+    "details": "查看 {name}",
+    "priceFrom": "{price} 起",
+    "sharedCart": "同桌共用购物车",
+    "allergensUnknown": "过敏原未注明",
+    "allergyAdvice": "如有食物过敏，下单前请告诉服务员。",
+    "priceChanged": "价格刚刚更新了。",
+    "noteLabel": "给厨房的备注（选填）",
+    "notePlaceholder": "例如：少冰、不要香菜",
+    "noteLine": "备注：{note}",
+    "lineCooking": "制作中",
+    "estimatedTotal": "预估合计",
+    "estimateNote": "含服务费和消费税的预估，以结账账单为准。",
+    "billSoFar": "到目前为止的账单",
+    "billTotal": "合计（含税费）",
+    "askBill": "请服务员结账",
+    "billAsked": "已叫结账，服务员马上过来。",
+    "service": {
+      "open": "呼叫服务员",
+      "waiting": "服务员马上来",
+      "title": "需要什么？",
+      "body": "点一下，服务员就能看到。",
+      "kind": {
+        "water": "加水",
+        "help": "需要帮忙",
+        "bill": "买单"
+      },
+      "onTheWay": "服务员马上过来",
+      "done": "服务员已处理",
+      "cancel": "撤销",
+      "cancelLabel": "撤销：{what}",
+      "call": "呼叫",
+      "callLabel": "呼叫：{what}",
+      "again": "再叫一次",
+      "handled": "服务员已处理：{what}"
+    },
+    "filters": {
+      "open": "筛选",
+      "title": "筛选菜品",
+      "body": "按菜单上标注的信息筛选。有过敏请务必告诉服务员。",
+      "diet": "饮食与辣度",
+      "without": "不吃",
+      "no": "不含{name}",
+      "clear": "清除筛选",
+      "show": "显示 {count} 道菜",
+      "left": "显示 {count} / {total} 道菜",
+      "none": "没有符合条件的菜",
+      "askAllergens": "过敏原未注明，请问服务员",
+      "askSpice": "辣度未注明，请问服务员"
+    },
+    "ended": {
+      "title": "谢谢光临",
+      "body": "这一桌已经结束用餐。还想点菜的话，请告诉服务员。",
+      "paid": "已付"
     }
   },
   "Reservations": {
     "title": "订座管理",
-    "description": "{branch} 的预订。客人到店时入座，也可以改时间、改桌或取消。",
     "dateNav": "选择日期",
     "prevDay": "前一天",
     "nextDay": "后一天",
@@ -1074,7 +1234,8 @@
       "tableChanged": "{name} 已换到 {code} 桌。",
       "cancelled": "已取消 {name} 的预订。",
       "noShow": "已把 {name} 标记为未到店。",
-      "updated": "已更新 {name} 的订座。"
+      "updated": "已更新 {name} 的订座。",
+      "callGuest": "客人不会自动收到通知，请致电 {phone}。"
     },
     "errors": {
       "failed": "更新预订失败。请检查网络后重试。",
@@ -1124,27 +1285,86 @@
       "pickTime": "请选择时间",
       "submit": "订 {time}",
       "submitting": "订座中…",
-      "created": "已为 {name} 订好 {time}。"
+      "created": "已为 {name} 订好 {time}。",
+      "languageHintManual": "系统不会自动发确认，请在电话里和客人核对。语言会记下来，以后发消息时用。",
+      "atTable": "{code} 号桌",
+      "tableTooSmall": "{code} 号桌只坐 {count} 位，会另挑一张桌。",
+      "anyTable": "不指定桌"
     },
     "edit": {
       "title": "修改 {name} 的订座",
       "body": "修改客人信息。如果新的人数坐不下现在的桌，会在同一时段里换一张桌。",
       "submit": "保存修改"
+    },
+    "timeBodyManual": "选择新的开始时间。原来的桌空着就继续用，否则自动换一张。",
+    "cancelBodyManual": "桌台会立刻释放，取消后无法恢复。",
+    "notNotified": "系统不会自动通知客人，请打电话告知：<call>{phone}</call>",
+    "views": {
+      "label": "视图",
+      "list": "列表",
+      "timeline": "时间轴",
+      "waitlist": "候位"
+    },
+    "waitlistFree": "有 {count} 组候位客人现在可以入座。",
+    "openWaitlist": "查看候位",
+    "search": {
+      "label": "查找预订",
+      "placeholder": "姓名或手机尾号",
+      "none": "没有符合「{query}」的预订。",
+      "toggle": "搜索"
+    },
+    "groups": {
+      "late": "已过时间",
+      "soon": "一小时内到店",
+      "later": "稍后",
+      "done": "已到店和已结束"
+    },
+    "lateBy": "迟到 {duration}",
+    "dueIn": "{duration}后",
+    "call": "打电话",
+    "callName": "打电话给{name}",
+    "room": {
+      "title": "还有位吗？",
+      "party": "人数",
+      "time": "时间",
+      "pickTime": "选时间",
+      "guests": "{count} 位",
+      "yes": "有，{time} 可以坐 {count} 位。",
+      "book": "订 {time}",
+      "no": "{time} 订满了，最近的时间：",
+      "none": "这一天没有能坐 {count} 位的时间了。",
+      "tooBig": "没有单张桌能坐 {count} 位，最大的桌坐 {max} 位。",
+      "checking": "查询中…",
+      "failed": "没查到，换个时间或刷新页面。",
+      "closed": "这一天不营业。",
+      "over": "今天没有可订的时间了。"
+    },
+    "timeline": {
+      "label": "按桌查看预订",
+      "hint": "点预订可以操作，点空白处新建订座。用键盘时按方向键移动。",
+      "table": "桌号",
+      "now": "现在",
+      "seats": "{count} 座",
+      "gap": "新建订座：{time}，{code} 号桌",
+      "booking": "{name} {time} {party}，{status}，{code} 号桌",
+      "walkIn": "散客",
+      "cleaning": "待清台",
+      "noTables": "还没有桌台",
+      "closedTitle": "这一天不营业",
+      "closedBody": "没有营业时间，也没有预订。请检查营业时间或特殊日期。"
     }
   },
   "Kitchen": {
     "title": "出单",
-    "description": "{branch} 等待出菜的单，最早下的排最前。",
     "waiting": "{count, plural, =0 {没有待出的单} other {# 张单待出}}",
     "legend": "超过 {warn} 分钟变琥珀色，超过 {late} 分钟变红色",
     "round": "第 {seq} 次下单",
     "noteLine": "备注：{note}",
-    "markServed": "已出",
+    "markServed": "整单已出",
     "undo": "撤销",
-    "servedAgo": "{minutes, plural, =0 {刚刚出的} other {# 分钟前出的}}",
+    "servedAgo": "{duration}前出的",
     "age": {
-      "justNow": "刚刚",
-      "minutes": "{minutes} 分钟"
+      "justNow": "刚刚"
     },
     "empty": {
       "title": "没有待出的单",
@@ -1165,7 +1385,19 @@
       "on": "提示音：开",
       "off": "提示音：关",
       "tapToEnable": "点一下页面任意位置，开启新单提示音（浏览器要求先点一下才允许出声）。"
-    }
+    },
+    "serveLine": "{quantity}× {name}，标记已出",
+    "undoLine": "撤销 {name}",
+    "lineServed": "已出",
+    "progress": "已出 {done}/{total}",
+    "servedNow": "刚刚出的",
+    "full": {
+      "enter": "全屏",
+      "exit": "退出全屏",
+      "awake": "屏幕保持常亮",
+      "noWakeLock": "这台设备可能会自动息屏，请在系统里关掉自动锁屏。"
+    },
+    "serveLineWith": "{quantity}× {name} {details}，标记已出"
   },
   "Billing": {
     "title": "账单 · {code}",
@@ -1214,7 +1446,7 @@
     "name": "费用名称",
     "rate": "费率（百分比）",
     "cascading": "同时对前面的费用加收",
-    "orderHint": "例：服务费 10% 之后的 GST 9% 若勾选「同时对前面的费用加收」，就按「账单 + 服务费」计算（$100 变成 $119.90）。不收费就填 0%。",
+    "orderHint": "按从上到下的顺序计算。打开「同时对前面的费用加收」，就按「账单 + 前面的费用」计算。不收费就填 0%。",
     "moveUp": "上移",
     "moveDown": "下移",
     "remove": "删除",
@@ -1226,7 +1458,10 @@
       "name": "请输入名称。",
       "rejected": "这些规则未被接受，请检查每一项后重试。",
       "failed": "保存失败，请检查网络后重试。"
-    }
+    },
+    "unconfirmed": "这是默认费用。看一下合不合适，确认或改掉。",
+    "confirmDefaults": "确认这套税费",
+    "example": "$100 的订单，实付 {total}。"
   },
   "Dashboard": {
     "title": "总览",
@@ -1316,8 +1551,8 @@
       "heading": "下载 CSV",
       "daily": "按门店按天明细",
       "dailyHint": "每家门店每天一行",
-      "branches": "分店汇总",
-      "branchesHint": "分店对比表，每家门店一行",
+      "branches": "门店汇总",
+      "branchesHint": "门店对比表，每家门店一行",
       "ledger": "已付账单按天汇总",
       "ledgerHint": "每天的已付账单数、小计、费用和实收",
       "note": "金额为纯数字，单位新加坡元；不含客人姓名和电话。",
@@ -1344,6 +1579,189 @@
         "cancelRate": "取消率（%）",
         "turnover": "翻台率",
         "spendPerCover": "人均消费（SGD）"
+      }
+    },
+    "welcome": {
+      "title": "先建第一家门店",
+      "body": "门店开起来之后，营业额和订座数据会显示在这里。建好门店后，开店清单会带你做完下面几步。",
+      "action": "新建门店"
+    },
+    "emptyAction": "查看门店"
+  },
+  "Duration": {
+    "minutes": "{m} 分钟",
+    "hours": "{h} 小时",
+    "hoursMinutes": "{h} 小时 {m} 分",
+    "days": "{d} 天",
+    "daysHours": "{d} 天 {h} 小时"
+  },
+  "DishTags": {
+    "diet": {
+      "signature": "招牌",
+      "vegetarian": "素食",
+      "vegan": "纯素",
+      "halal": "清真"
+    },
+    "spice": {
+      "0": "不辣",
+      "1": "微辣",
+      "2": "中辣",
+      "3": "特辣"
+    },
+    "allergen": {
+      "nuts": "坚果",
+      "shellfish": "虾蟹贝类",
+      "fish": "鱼",
+      "dairy": "乳制品",
+      "gluten": "麸质",
+      "egg": "蛋",
+      "soy": "大豆"
+    },
+    "contains": "含{list}"
+  },
+  "PhotoField": {
+    "add": "添加照片",
+    "camera": "拍照",
+    "replace": "换一张",
+    "remove": "删除照片",
+    "use": "上传这张",
+    "cancel": "取消",
+    "hint": "支持 JPG、PNG、WebP，不超过 10 MB，按 4:3 裁剪。",
+    "positionX": "拖动照片或滑块，调整左右位置",
+    "positionY": "拖动照片或滑块，调整上下位置",
+    "uploading": "上传中…",
+    "processing": "正在处理照片…",
+    "previewAlt": "新照片预览",
+    "currentAlt": "当前菜品照片",
+    "broken": "这张照片打不开。",
+    "useLink": "改用图片链接",
+    "link": "图片链接（https）",
+    "errors": {
+      "tooLarge": "照片超过 10 MB，请换一张小一点的。",
+      "unsupported": "只支持 JPG、PNG、WebP。iPhone 照片是 HEIC 的话，在「相机」设置里改成「兼容性最佳」。",
+      "animated": "不支持动图，请换一张静态照片。",
+      "tooManyPixels": "这张图片像素太大，缩小后再传。",
+      "corrupt": "这个文件打不开，请换一张照片。",
+      "forbidden": "登录已失效或没有上传权限，请重新登录。",
+      "failed": "上传失败，请检查网络后重试。"
+    }
+  },
+  "Waitlist": {
+    "intro": "今天在门口等位的散客。叫号靠人喊，不会给客人发任何消息。",
+    "add": "登记候位",
+    "waitingLabel": "等位中，等得最久的在前",
+    "emptyTitle": "没有人在等位",
+    "emptyBody": "坐得下的桌都有人时，把这组客人记在这里，有空桌再安排入座。",
+    "closePanel": "关闭面板",
+    "party": "{count} 位",
+    "waited": "已等 {duration}",
+    "quoted": "当时告知 {duration}",
+    "estimate": "大约还要 {duration}（估计）",
+    "nextUp": "有桌空出来就轮到",
+    "noEstimate": "暂时估不出要等多久",
+    "readyNow": "现在就有空桌",
+    "tooBig": "没有单张桌能坐 {count} 位，最大的桌坐 {max} 位。",
+    "tableFree": "{code} 号桌空着",
+    "tableFreeUntil": "{code} 号桌可以坐到 {time}",
+    "seatAt": "安排到 {code}",
+    "chooseTable": "选桌",
+    "callName": "打电话给{name}",
+    "leave": "已离开",
+    "closedSection": "今天已入座或离开（{count}）",
+    "seated": "已入座",
+    "seatedAt": "{code} 号桌",
+    "leftStatus": "已离开",
+    "addTitle": "登记候位",
+    "addBody": "预计等待时间是按现在各桌的用餐情况估的。",
+    "name": "称呼",
+    "nameError": "请填称呼（最多 80 个字）。",
+    "guests": "人数",
+    "partyError": "请填 1 到 100 的整数。",
+    "phone": "手机号",
+    "optional": "（选填）",
+    "phoneHint": "只在等位期间保留。",
+    "phoneError": "请填正确的手机号，或留空。",
+    "note": "备注",
+    "adding": "登记中…",
+    "submit": "加入候位",
+    "back": "返回",
+    "seatTitle": "安排{name}入座",
+    "seatBody": "能坐 {count} 位的空桌。",
+    "seatNone": "现在没有坐得下的空桌。",
+    "seats": "{count} 座",
+    "until": "可坐到 {time}",
+    "leaveTitle": "把{name}从候位名单移除？",
+    "leaveBody": "用于客人已经走了或不想等了。手机号会删除。",
+    "leaveConfirm": "标记为已离开",
+    "keep": "继续等位",
+    "toasts": {
+      "added": "{name} 已加入候位。",
+      "seated": "{name} 已安排到 {code} 号桌。",
+      "left": "{name} 已从候位名单移除。"
+    },
+    "errors": {
+      "failed": "没能更新候位名单，请检查网络后重试。",
+      "bad_state": "这组客人已在别的设备上处理过了，名单已更新。",
+      "not_found": "这组客人或这张桌已经不在了，名单已更新。",
+      "table_too_small": "这张桌坐不下这组客人。",
+      "table_in_use": "这张桌还有客人或还没清台，请换一张。",
+      "table_booked": "这张桌刚被订走，请换一张。",
+      "invalid": "请检查称呼、人数和手机号。"
+    }
+  },
+  "SaveBar": {
+    "saved": "改动都已保存",
+    "unsaved": "有未保存的改动",
+    "unconfirmed": "还没有确认过",
+    "fix": "有 {count} 处需要修改",
+    "saving": "正在保存…",
+    "discard": "放弃改动",
+    "leave": "有改动还没保存，确定要离开吗？"
+  },
+  "DateField": {
+    "pick": "选择日期"
+  },
+  "Setup": {
+    "title": "开店清单",
+    "description": "{branch}接单前还要做完这几步。做完的会自动打勾。",
+    "complete": "{branch}已经准备好了，所有步骤都做完了。",
+    "viewGuestPage": "看看订座页面",
+    "ready": "开店准备 {done}/{total}",
+    "nextStep": "下一步：{step}",
+    "continue": "去完成",
+    "viewAll": "查看全部",
+    "dismiss": "收起这条提醒",
+    "dismissFailed": "没能收起，请重试。",
+    "done": "（已完成）",
+    "todo": "（未完成）",
+    "steps": {
+      "hours": {
+        "title": "营业时间",
+        "body": "食客只能订营业时间内的时段。"
+      },
+      "tables": {
+        "title": "桌台",
+        "body": "建好用餐区域和桌台，填上可坐人数。"
+      },
+      "menu": {
+        "title": "在售菜品",
+        "body": "本店至少有一道在售的菜。"
+      },
+      "rules": {
+        "title": "订座规则",
+        "body": "看一下用餐时长、提前时间和人数范围，确认即可。"
+      },
+      "tax": {
+        "title": "税费",
+        "body": "看一下账单上加收哪些费用，确认即可。"
+      },
+      "staff": {
+        "title": "员工账号",
+        "body": "本店有人能登录后台。"
+      },
+      "qr": {
+        "title": "桌台二维码",
+        "body": "打印出来，每张桌贴一个。"
       }
     }
   }

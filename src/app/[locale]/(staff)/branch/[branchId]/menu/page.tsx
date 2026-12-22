@@ -38,6 +38,9 @@ async function BranchMenu({ params }: Pick<PageProps<"/[locale]/branch/[branchId
         hasBranchPrice: i.priceOverrideCents !== null,
         enabled: i.enabled,
         soldOut: i.soldOut,
+        spiceLevel: i.spiceLevel,
+        tags: i.tags,
+        allergens: i.allergens,
       })),
     }));
 
@@ -61,10 +64,9 @@ function BranchMenuSkeleton() {
         <Skeleton className="h-4 w-96 max-w-full" />
       </div>
       <Skeleton className="h-11 w-80 max-w-full rounded-lg" />
-      <div className="divide-y rounded-xl border bg-card">
+      <div className="divide-y rounded-2xl border bg-card">
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="flex items-center gap-3 px-5 py-3">
-            <Skeleton className="size-11 rounded-lg" />
             <div className="flex-1 space-y-2">
               <Skeleton className="h-4 w-44" />
               <Skeleton className="h-4 w-16" />

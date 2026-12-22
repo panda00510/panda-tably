@@ -28,7 +28,7 @@ export function BranchTable({ rows, total }: { rows: BranchMetrics[]; total: Met
             <span className="font-medium">{money(m.revenueCents)}</span>
             {showShare && total.revenueCents > 0 && (
               <span aria-hidden className="block h-1 w-16 overflow-hidden rounded-full bg-muted">
-                <span className="block h-full rounded-full bg-primary transition-all duration-300" style={{ width: `${share}%` }} />
+                <span className="block h-full rounded-full bg-primary transition-all" style={{ width: `${share}%` }} />
               </span>
             )}
           </div>

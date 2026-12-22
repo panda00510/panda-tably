@@ -10,7 +10,7 @@ export const RECENT_SERVED_MINUTES = 30;
 /** 「最近已出」最多显示多少张。 */
 export const RECENT_SERVED_LIMIT = 50;
 
-export type KitchenLine = { id: number; name: LocalizedText; options: OrderedOption[]; quantity: number; note: string | null };
+export type KitchenLine = { id: number; name: LocalizedText; options: OrderedOption[]; quantity: number; note: string | null; /** 这道菜出单的时间（D32），没出为 null。 */ servedAt: number | null };
 
 /** 一张出单票 = 一个下单批次。时间都是毫秒时间戳。 */
 export type KitchenTicket = {
@@ -32,7 +32,15 @@ export type KitchenActionResult = { ok: true; changed: boolean; state: KitchenSt
 export type KitchenActions = {
   markServed: (batchId: number) => Promise<KitchenActionResult>;
   undo: (batchId: number) => Promise<KitchenActionResult>;
+  serveLine: (lineId: number) => Promise<KitchenActionResult>;
+  undoLine: (lineId: number) => Promise<KitchenActionResult>;
 };
+
+/** 出单页上的一下点按（clientX / clientY；键盘触发的 detail 为 0）。 */
+export type Tap = { at: number; x: number; y: number; detail: number };
+/** 是不是连点：400ms 内、几乎同一个位置的第二下指针点按。点别的地方和键盘操作都不算。 */
+export const isRepeatTap = (last: Tap | null, tap: Tap): boolean =>
+  last !== null && tap.detail > 0 && tap.at - last.at < 400 && Math.hypot(tap.x - last.x, tap.y - last.y) < 24;
 
 export type AgeLevel = "fresh" | "warn" | "late";
 export function ageLevel(ageMs: number): AgeLevel {
@@ -53,16 +61,34 @@ export function takeNewTickets(seen: Set<number>, state: KitchenState): KitchenT
 
 const byAge = (a: KitchenTicket, b: KitchenTicket) => a.createdAt - b.createdAt || a.id - b.id;
 
-/** 乐观更新：把票从待出移到已出（最新的在前）。票不在待出里就原样返回。 */
-export function applyServed(state: KitchenState, id: number, at: number): KitchenState {
-  const ticket = state.open.find((t) => t.id === id);
-  if (!ticket) return state;
-  return { ...state, open: state.open.filter((t) => t.id !== id), served: [{ ...ticket, servedAt: at }, ...state.served] };
+/** 按各行的状态把票放到该在的一边：全出了 → 已出（最新的在前），否则 → 待出（按下单先后）。和服务端 syncBatch 同一条规则。 */
+function place(state: KitchenState, ticket: KitchenTicket, at: number): KitchenState {
+  const open = state.open.filter((t) => t.id !== ticket.id);
+  const served = state.served.filter((t) => t.id !== ticket.id);
+  if (ticket.lines.every((l) => l.servedAt !== null)) {
+    const done = state.served.find((t) => t.id === ticket.id) ?? { ...ticket, servedAt: at };
+    return { ...state, open, served: [{ ...done, lines: ticket.lines }, ...served] };
+  }
+  return { ...state, served, open: [...open, { ...ticket, servedAt: null }].sort(byAge) };
 }
 
-/** 乐观更新：撤销，票回到待出，按下单先后插回原位。 */
+/** 乐观更新：整张票出。票不在待出里就原样返回。 */
+export function applyServed(state: KitchenState, id: number, at: number): KitchenState {
+  const ticket = state.open.find((t) => t.id === id);
+  return ticket ? place(state, { ...ticket, lines: ticket.lines.map((l) => ({ ...l, servedAt: l.servedAt ?? at })) }, at) : state;
+}
+
+/** 乐观更新：撤销整张票（只撤回让它出齐的那一次，和服务端一致），票回到待出原位。 */
 export function applyUndo(state: KitchenState, id: number): KitchenState {
   const ticket = state.served.find((t) => t.id === id);
   if (!ticket) return state;
-  return { ...state, served: state.served.filter((t) => t.id !== id), open: [...state.open, { ...ticket, servedAt: null }].sort(byAge) };
+  return place(state, { ...ticket, lines: ticket.lines.map((l) => (l.servedAt === ticket.servedAt ? { ...l, servedAt: null } : l)) }, 0);
+}
+
+/** 乐观更新：出一道 / 撤销一道（D32）。 */
+export function applyLine(state: KitchenState, lineId: number, served: boolean, at: number): KitchenState {
+  const ticket = [...state.open, ...state.served].find((t) => t.lines.some((l) => l.id === lineId));
+  if (!ticket) return state;
+  const lines = ticket.lines.map((l) => (l.id === lineId ? { ...l, servedAt: served ? (l.servedAt ?? at) : null } : l));
+  return place(state, { ...ticket, lines }, at);
 }

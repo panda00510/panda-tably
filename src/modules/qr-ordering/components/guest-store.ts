@@ -7,9 +7,12 @@ import {
   type GuestAddResult,
   type GuestDish,
   type GuestOrder,
+  type GuestRequest,
+  type GuestRequestResult,
   type GuestSetQuantityResult,
   type GuestState,
   type GuestSubmitResult,
+  type ServiceKind,
   type SubmitInput,
 } from "../guest-types";
 
@@ -26,6 +29,7 @@ export type GuestActions = {
   setQuantity(token: string, lineId: number, quantity: number): Promise<GuestSetQuantityResult>;
   changeQuantity(token: string, lineId: number, delta: number, changeKey: string): Promise<GuestSetQuantityResult>;
   submit(token: string, input: SubmitInput): Promise<GuestSubmitResult>;
+  service(token: string, kind: ServiceKind, on: boolean): Promise<GuestRequestResult>;
 };
 export type PollResult = { status: "ok"; state: GuestState } | { status: "closed" | "limited" | "error" };
 
@@ -56,6 +60,10 @@ export type GuestView = {
   qtyByItem: Record<number, number>;
   /** 菜品 id → 是否售罄（来自最新一次同步）。 */
   soldOut: Record<number, boolean>;
+  /** 菜品 id → 现价（分），同上。 */
+  price: Record<number, number>;
+  /** 叫服务员的状态（含还没确认的乐观改动）。 */
+  requests: GuestRequest[];
   closed: boolean;
   offline: boolean;
   busy: boolean;
@@ -70,9 +78,10 @@ type Pending = {
   name: LocalizedText;
   selection: Record<string, string[]>;
   options: OrderedOption[];
+  note: string | null;
   unitPriceCents: number;
   quantity: number;
-  /** 免选项的菜：卡片上的 +/- 会继续改它的数量。 */
+  /** 免选项、没写备注的菜：卡片上的 +/- 会继续改它的数量。 */
   simple: boolean;
   sentQuantity: number | null;
 };
@@ -89,6 +98,8 @@ type Deps = {
 const MAX_QTY = 20;
 const RETRY_DELAYS = [400, 1200];
 const clamp = (n: number) => Math.min(MAX_QTY, Math.max(0, n));
+/** 没有选项也没有备注：卡片上的 +/- 可以直接改的行。 */
+const isPlain = (l: { options: unknown[]; note: string | null }) => l.options.length === 0 && !l.note;
 
 export function describeSelection(dish: Pick<GuestDish, "optionGroups">, selection: Record<string, string[]>): OrderedOption[] {
   return dish.optionGroups.flatMap((g) =>
@@ -105,6 +116,8 @@ export class GuestStore {
   /** 每行还没被服务端确认的增量：unsent 还没发，sent 在途。显示数量 = 服务端数量 + 两者。 */
   private deltas = new Map<number, { unsent: number; sent: number }>();
   private adds: Pending[] = [];
+  /** 叫服务员的乐观状态：种类 → 要不要叫。 */
+  private asking = new Map<ServiceKind, boolean>();
   private flagged = new Set<number>();
   private inflight = 0;
   private epoch = 0;
@@ -135,18 +148,22 @@ export class GuestStore {
 
   // ---------- 意图 ----------
 
-  /** 从选项弹层加一行（选项菜）。乐观地先显示成「加入中」的行。 */
-  addWithOptions(dish: GuestDish, selection: Record<string, string[]>, quantity: number) {
+  /** 从菜品弹层加一行（选项、数量、备注）。乐观地先显示成「加入中」的行。 */
+  add(dish: GuestDish, selection: Record<string, string[]>, quantity: number, note = "") {
     const priced = checkSelection(dish.optionGroups, selection);
     if (!priced.ok || this.closed) return;
     this.resetSubmit();
-    const p = this.pending(dish, selection, clamp(quantity), false, priced.deltaCents);
+    const text = note.replace(/\s+/g, " ").trim() || null;
+    const p = this.pending(dish, selection, clamp(quantity), dish.optionGroups.length === 0 && !text, priced.deltaCents, text);
     this.adds.push(p);
     this.emit();
     this.enqueue(() => this.sendAdd(p));
   }
 
-  /** 卡片上的 +/-（免选项的菜）：改最后一行的数量，没有就新加一行。 */
+  /**
+   * 卡片上的 +/-（免选项的菜）：改没有备注的最后一行，没有就新加一行。
+   * 「−」在只剩带备注的行时改这道菜的最后一行：卡片上的数字是这道菜的总份数，按了就要少一份。
+   */
   bumpSimple(dish: GuestDish, delta: 1 | -1) {
     if (this.closed) return;
     this.resetSubmit();
@@ -157,13 +174,38 @@ export class GuestStore {
       this.emit();
       return;
     }
-    const primary = this.build().lines.findLast((l) => l.itemId === dish.id && !l.pending && l.options.length === 0 && !l.problem);
+    const mine = this.build().lines.filter((l) => l.itemId === dish.id && !l.pending && !l.problem);
+    const primary = mine.findLast(isPlain) ?? (delta < 0 ? mine.at(-1) : undefined);
     if (primary) return this.changeLine(primary.id, delta);
     if (delta < 0) return;
-    const p = this.pending(dish, {}, 1, true, 0);
+    const p = this.pending(dish, {}, 1, true, 0, null);
     this.adds.push(p);
     this.emit();
     this.enqueue(() => this.sendAdd(p));
+  }
+
+  /** 叫服务员（on）或撤回。已经是这个状态就什么也不做，所以连点只发一次。 */
+  service(kind: ServiceKind, on: boolean) {
+    if (this.closed || this.snapshot.requests.some((r) => r.kind === kind && r.status === "waiting") === on) return;
+    this.asking.set(kind, on);
+    this.emit();
+    this.enqueue(async () => {
+      let r: GuestRequestResult;
+      try {
+        r = await this.retrying(() => this.deps.actions.service(this.deps.token, kind, on));
+      } catch {
+        this.asking.delete(kind);
+        this.fail("network");
+        void this.requestResync();
+        return;
+      }
+      // 之后又点了相反的操作时，保留新的乐观值。
+      if (this.asking.get(kind) === on) this.asking.delete(kind);
+      if (r.ok) this.server = { ...this.server, requests: r.requests };
+      else if (r.reason === "closed") this.closed = true;
+      else if (r.reason === "rate_limited") this.fail("rate_limited", r.retryAfterSeconds);
+      else this.fail("invalid");
+    });
   }
 
   /** 购物车里给某一行 +1 / -1（减到 0 即删除）。发增量，同桌多人同时点会累加。 */
@@ -257,7 +299,7 @@ export class GuestStore {
 
   // ---------- 内部 ----------
 
-  private pending(dish: GuestDish, selection: Record<string, string[]>, quantity: number, simple: boolean, delta: number): Pending {
+  private pending(dish: GuestDish, selection: Record<string, string[]>, quantity: number, simple: boolean, delta: number, note: string | null): Pending {
     return {
       tempId: -++this.tempIds,
       clientKey: this.deps.newKey(),
@@ -265,7 +307,8 @@ export class GuestStore {
       name: dish.name,
       selection,
       options: describeSelection(dish, selection),
-      unitPriceCents: dish.priceCents + delta,
+      note,
+      unitPriceCents: (this.server.availability.find(([id]) => id === dish.id)?.[2] ?? dish.priceCents) + delta,
       quantity,
       simple,
       sentQuantity: null,
@@ -315,7 +358,7 @@ export class GuestStore {
     p.sentQuantity = p.quantity;
     let r: GuestAddResult;
     try {
-      r = await this.retrying(() => this.deps.actions.add(this.deps.token, { itemId: p.itemId, options: p.selection, quantity: p.sentQuantity!, clientKey: p.clientKey }));
+      r = await this.retrying(() => this.deps.actions.add(this.deps.token, { itemId: p.itemId, options: p.selection, quantity: p.sentQuantity!, note: p.note ?? undefined, clientKey: p.clientKey }));
     } catch {
       this.drop(p);
       this.fail("network");
@@ -326,7 +369,7 @@ export class GuestStore {
       this.server = { ...this.server, cart: r.cart };
       // 等待期间卡片上又点了 +/-：新行已经在了，把差额当成对它的数量修改接着发。
       if (p.simple && p.quantity !== p.sentQuantity) {
-        const line = r.cart.lines.findLast((l) => l.itemId === p.itemId && l.options.length === 0);
+        const line = r.cart.lines.findLast((l) => l.itemId === p.itemId && isPlain(l));
         if (line) {
           const entry = this.deltas.get(line.id) ?? { unsent: 0, sent: 0 };
           entry.unsent += p.quantity - p.sentQuantity!;
@@ -425,7 +468,7 @@ export class GuestStore {
           name: p.name,
           options: p.options,
           quantity: p.quantity,
-          note: null,
+          note: p.note,
           unitPriceCents: p.unitPriceCents,
           problem: null,
           pending: true,
@@ -443,6 +486,11 @@ export class GuestStore {
       orders: this.server.orders,
       qtyByItem,
       soldOut: Object.fromEntries(this.server.availability.map(([id, s]) => [id, s === 1])),
+      price: Object.fromEntries(this.server.availability.map(([id, , cents]) => [id, cents])),
+      requests: [
+        ...this.server.requests.filter((r) => !this.asking.has(r.kind)),
+        ...[...this.asking].flatMap(([kind, on]): GuestRequest[] => (on ? [{ kind, status: "waiting" }] : [])),
+      ],
       closed: this.closed,
       offline: this.offline,
       busy: this.inflight > 0,

@@ -4,35 +4,9 @@
     "description": "Reservations and table-side QR ordering"
   },
   "Home": {
-    "badge": "Modern Dining · Reservations & Table QR Ordering",
-    "headline": "Every great meal starts with a seamless seat",
-    "tagline": "Book a table in 30 seconds without signing up, then scan at your seat to order together in real time.",
-    "staffPortal": "Staff Sign In",
-    "preview": {
-      "liveLabel": "Live Floor & Ordering",
-      "tableLabel": "A08 · Window Table for 4",
-      "dishSample": "Hainanese Chicken Rice · Pandan Barley",
-      "statusReady": "Synced to Kitchen",
-      "guestsSample": "4 Guests · Tonight 7:30 PM",
-      "passTitle": "Digital Dining Pass",
-      "tabBooking": "Booking",
-      "tabOrdering": "QR Order",
-      "tabFloor": "Floor OS",
-      "tryIt": "Interactive preview",
-      "dish1": "Signature Chicken Rice",
-      "dish2": "Pandan Barley Drink",
-      "dish3": "Nyonya Laksa",
-      "ctaBannerTitle": "Ready to elevate every table?",
-      "ctaBannerDesc": "Zero-signup booking and QR ordering for guests, unified with live floor, kitchen, and HQ analytics for your team."
-    },
-    "features": {
-      "bookingTitle": "30-Second Table Booking",
-      "bookingDesc": "Live lunch & dinner availability with instant lock-in and a shareable digital dining pass.",
-      "orderingTitle": "Shared Table-Side Ordering",
-      "orderingDesc": "No app required. Everyone at the table adds dishes to one live synced cart from their own phone.",
-      "kitchenTitle": "Live Floor & Kitchen Sync",
-      "kitchenDesc": "Visual floor boards and instant kitchen tickets keep front-of-house and chefs perfectly aligned."
-    }
+    "staffPortal": "Staff sign in",
+    "title": "Book a table",
+    "intro": "Pick a restaurant and book in under a minute. No account needed."
   },
   "LocaleSwitcher": {
     "label": "Language",
@@ -95,7 +69,8 @@
       "invalid_input": "Enter your email and password.",
       "invalid_credentials": "That email and password don't match. Check both and try again.",
       "rate_limited": "Too many attempts. Wait 15 minutes, then try again."
-    }
+    },
+    "insecure": "Staff sign-in only works over https, or on the computer running this system via localhost. At this address you would be signed out straight away."
   },
   "Forbidden": {
     "title": "You don't have access to this page",
@@ -133,11 +108,16 @@
     "taxRules": "Tax & service charge",
     "dashboard": "Overview",
     "sectionManagement": "Brand",
-    "sectionOperations": "Floor Operations",
-    "sectionSettings": "Branch Settings",
+    "sectionOperations": "Floor operations",
     "quickJump": "Quick jump…",
     "quickJumpEmpty": "No matching page or branch",
-    "quickJumpHint": "Use ↑↓ to navigate, Enter to open, Esc to close"
+    "quickJumpHint": "Use ↑↓ to navigate, Enter to open, Esc to close",
+    "sectionBooking": "Booking settings",
+    "sectionSetup": "Branch setup",
+    "setup": "Opening checklist",
+    "newBranch": "New branch",
+    "newDish": "New dish",
+    "qrCodes": "Print QR codes"
   },
   "StaffAdmin": {
     "title": "Staff accounts",
@@ -206,7 +186,13 @@
       "branch_not_found": "That branch no longer exists.",
       "invalid": "Check the fields: a valid email, a name, and a password of 10 to 128 characters.",
       "failed": "Something went wrong. Try again."
-    }
+    },
+    "search": "Search name, email or branch",
+    "noMatch": "No account matches that search.",
+    "pagination": "Pages",
+    "previous": "Previous",
+    "next": "Next",
+    "page": "Page {page} of {pages}"
   },
   "BranchStatus": {
     "open": "Open now",
@@ -220,7 +206,10 @@
     "emptyBody": "Branches you add will show up here with their opening status.",
     "noAddress": "No address yet",
     "newBranch": "New branch",
-    "edit": "Edit {branch} details"
+    "edit": "Edit {branch} details",
+    "glance": "{tables, plural, =0 {No tables} one {# table} other {# tables}} · {bookings, plural, =0 {no bookings today} one {# booking today} other {# bookings today}}",
+    "setup": "{done} of {total} ready",
+    "setupLabel": "Opening checklist for {branch}: {done} of {total} ready"
   },
   "Members": {
     "title": "Members",
@@ -306,9 +295,6 @@
       "failed": "Something went wrong. Nothing was changed. Please try again."
     }
   },
-  "BranchOverview": {
-    "description": "Live table status for this branch. Open a table when guests sit down, close it when they leave."
-  },
   "StaffError": {
     "title": "This page didn't load",
     "body": "Something went wrong on our side. Try again. If it keeps happening, tell your HQ admin and mention code {digest}.",
@@ -334,7 +320,7 @@
   },
   "BranchForm": {
     "newTitle": "New branch",
-    "newDescription": "Add the branch's basics. You'll set opening hours next.",
+    "newDescription": "Add the branch's basics. Next comes a short checklist to get it ready.",
     "editDescription": "Name, address and contact details shown to guests.",
     "hoursLink": "Opening hours",
     "basics": "Basics",
@@ -357,7 +343,6 @@
     "cancel": "Cancel",
     "create": "Create branch",
     "save": "Save changes",
-    "saving": "Saving…",
     "saved": "Branch details saved",
     "errors": {
       "slug": "Use lowercase letters, numbers and single hyphens, like orchard-road.",
@@ -366,7 +351,11 @@
       "address": "Keep each address under 200 characters.",
       "phone": "Keep the phone number under 30 characters.",
       "timezone": "Choose a time zone from the list."
-    }
+    },
+    "copyTitle": "Start from another branch",
+    "copyHint": "Copies weekly opening hours, booking rules and tax. You can change them afterwards.",
+    "copyFrom": "Copy settings from",
+    "copyNone": "Don't copy"
   },
   "BranchActive": {
     "title": "Branch status",
@@ -394,9 +383,7 @@
     "copyToAll": "Copy {day} hours to every day",
     "periodLabel": "{day} {from}–{to}",
     "timeZoneNote": "Times are in {timeZone}.",
-    "fixFirst": "Fix the highlighted times to save.",
     "save": "Save hours",
-    "saving": "Saving…",
     "saved": "Opening hours saved",
     "errors": {
       "incomplete": "Enter both an opening and a closing time.",
@@ -404,7 +391,8 @@
       "overlap": "Overlaps with {other}.",
       "rejected": "These hours weren't saved because some periods overlap or are incomplete.",
       "failed": "Couldn't save opening hours. Check your connection and try again."
-    }
+    },
+    "weekly": "Weekly hours"
   },
   "HqMenu": {
     "title": "Menu",
@@ -439,7 +427,15 @@
     "errors": {
       "categoryName": "Enter a name in at least one language.",
       "categoryNotEmpty": "Only empty categories can be deleted."
-    }
+    },
+    "filterLabel": "Find gaps in the menu",
+    "filters": {
+      "all": "All",
+      "noPhoto": "No photo",
+      "noDescription": "No description"
+    },
+    "noneWithoutPhoto": "Every dish has a photo.",
+    "noneWithoutDescription": "Every dish has a description in every language."
   },
   "ItemEditor": {
     "newTitle": "New dish",
@@ -458,10 +454,8 @@
     "descriptionIn": "Description in {language}",
     "descriptionHint": "Optional. A line or two on what's in it.",
     "priceAndPhoto": "Price and photo",
-    "priceAndPhotoHint": "Price before service charge and GST. Branches can set their own.",
+    "priceAndPhotoHint": "Price before service charge and GST. Branches can set their own. The photo is optional.",
     "price": "Price",
-    "imageUrl": "Photo link",
-    "imageUrlHint": "Optional. A link that starts with https://.",
     "options": "Options",
     "optionsHint": "Choices guests make when adding the dish, like spice level or add-ons.",
     "noOptions": "This dish has no options.",
@@ -504,14 +498,24 @@
       "name": "Enter the name in at least one language.",
       "description": "Keep the description under 500 characters.",
       "price": "Enter a price like 6.80.",
-      "imageUrl": "Use a link that starts with https://, or leave it empty.",
+      "imageUrl": "That photo link doesn’t work. Upload a photo, or use a link that starts with https://.",
       "groupName": "Name this option group in at least one language.",
       "minSelect": "“At least” can't be more than “At most”.",
       "maxSelect": "“At most” can't be more than the number of options.",
       "optionName": "Name this option in at least one language.",
       "optionPrice": "Enter an extra charge like 1.20, or 0.",
-      "noOptions": "Add at least one option."
-    }
+      "noOptions": "Add at least one option.",
+      "allergens": "A vegetarian dish can’t contain fish or shellfish, and a vegan one can’t contain dairy or egg either.",
+      "photoPending": "Upload the new photo or cancel it before saving."
+    },
+    "photo": "Photo",
+    "tags": "Tags and allergens",
+    "tagsHint": "Shown to guests with the dish. Leave anything you’re unsure about blank.",
+    "spice": "Spice level",
+    "notStated": "Not stated",
+    "diet": "Labels",
+    "allergens": "Contains",
+    "allergensHint": "Tick what the dish contains. Nothing ticked means “not stated”, not “free from”."
   },
   "BranchMenu": {
     "title": "Menu",
@@ -571,17 +575,26 @@
       "days": "days",
       "guests": "guests"
     },
-    "holdSummary": "Each booking holds a table for {minutes} minutes in total.",
     "fixFirst": "Fix the highlighted fields to save.",
     "save": "Save rules",
-    "saving": "Saving…",
     "saved": "Booking rules saved",
     "errors": {
       "range": "Enter a whole number from {min} to {max}.",
       "partyOrder": "The largest party can't be smaller than the smallest party.",
       "rejected": "These rules weren't saved because a value is out of range.",
       "failed": "Couldn't save booking rules. Check your connection and try again."
-    }
+    },
+    "preview": {
+      "title": "What this means for guests",
+      "hold": "A {start} booking dines until {end}; the table is held until {free}.",
+      "slots": "If you open at {open}, guests can pick {first}, {second}, {third}…",
+      "noLead": "Guests can book right up to the start time.",
+      "lead": "Guests need to book at least {duration} ahead.",
+      "ahead": "{days, plural, =0 {Only today can be booked.} one {Bookings open # day in advance.} other {Bookings open # days in advance.}}",
+      "party": "Online bookings are for {min} to {max} guests."
+    },
+    "unconfirmed": "These are the default rules. Check them and confirm, or change what doesn't fit.",
+    "confirmDefaults": "Confirm these rules"
   },
   "SpecialDates": {
     "title": "Special dates",
@@ -605,9 +618,7 @@
     "normallyClosed": "Normally closed",
     "timeZoneNote": "Dates and times are in {timeZone}.",
     "carryNote": "A late night that started the day before still runs to its closing time.",
-    "fixFirst": "Fix the highlighted fields to save.",
     "save": "Save special dates",
-    "saving": "Saving…",
     "saved": "Special dates saved",
     "errors": {
       "pickDate": "Pick a date.",
@@ -619,7 +630,8 @@
       "overlap": "Overlaps with another period on this date.",
       "rejected": "Special dates weren't saved because a date has passed, is repeated, or has overlapping periods.",
       "failed": "Couldn't save special dates. Check your connection and try again."
-    }
+    },
+    "listTitle": "Upcoming dates"
   },
   "TablesEditor": {
     "title": "Tables and floor plan",
@@ -652,7 +664,7 @@
     "zoomOut": "Zoom out",
     "zoomReset": "Reset zoom to 100%",
     "coordinates": "Col {column} · Row {row}",
-    "tableLabel": "Table {code}, seats {seats}, column {column}, row {row}. Arrow keys move it.",
+    "tableLabel": "{code} {seats} seats, column {column}, row {row}. Arrow keys move it.",
     "unplaced": "Not on the floor plan",
     "unplacedHint": "The plan is full or these tables were just restored. Select one, then place it.",
     "archivedTitle": "Archived tables",
@@ -701,7 +713,8 @@
       "layoutFull": "The floor plan has no free spot left.",
       "hasUpcoming": "This table has a booking or seated party that hasn't ended. Cancel or finish it first.",
       "hasLiveSession": "A party is seated at this table, or it still needs clearing. Close and clear it before archiving."
-    }
+    },
+    "seatsUnit": "seats"
   },
   "QrSheet": {
     "title": "QR codes for tables",
@@ -710,15 +723,12 @@
     "print": "Print",
     "empty": "No active tables to print yet.",
     "qrAlt": "QR code for table {code}",
-    "scan": "Scan to order"
+    "scan": "Scan to order",
+    "emptyBody": "Add tables first, then come back to print their codes.",
+    "addTables": "Add tables"
   },
   "FloorBoard": {
     "seats": "{count, plural, one {# seat} other {# seats}}",
-    "reservedAt": "Arrives {time}",
-    "nextBooking": "Next booking {time}",
-    "diningFor": "{minutes} min",
-    "diningParty": "{count, plural, one {# guest} other {# guests}} · {minutes} min",
-    "cleaningSince": "Left {minutes} min ago",
     "open": "Open table",
     "move": "Move",
     "close": "Close",
@@ -735,11 +745,10 @@
     "moved": "Moved {from} to {to}.",
     "closePanel": "Close panel",
     "cancel": "Cancel",
-    "minutes": "{minutes} min",
     "openTitle": "Open table {code}",
     "openBody": "Seat guests who walked in. The table is held for the stay below; seats {seats}.",
     "guests": "Guests",
-    "guestsHint": "Optional. How many are at the table.",
+    "guestsHint": "Optional. Adjust with − and +, or type a number.",
     "guestsInvalid": "Enter a whole number from 1 to 100, or leave it empty.",
     "duration": "Expected stay",
     "durationHint": "Holds the table so a booking can't be placed on top of these guests.",
@@ -747,13 +756,13 @@
     "bookedLater": "{code} has a booking at {time}. Shorten the stay so it ends before then, or pick another table.",
     "bookedNow": "{code} is held for a booking right now. Pick another table.",
     "bookedUnknown": "{code} was just booked for that time. Try a shorter stay or another table.",
-    "seatShorter": "Seat for {minutes} min instead",
+    "seatShorter": "Seat for {duration} instead",
     "moveTitle": "Move guests from {code}",
     "moveBody": "Pick an available table. The guests and their stay move with them.",
     "moveNone": "No available tables right now.",
     "tooSmall": "Smaller than the party",
     "closeTitle": "Close table {code}?",
-    "closeBody": "The guests have been here {minutes} min. Closing releases the table's hold and marks it to be cleared.",
+    "closeBody": "The guests have been here {duration}. Closing releases the table's hold and marks it to be cleared.",
     "closeAction": "Close table",
     "keepOpen": "Keep open",
     "errors": {
@@ -786,43 +795,75 @@
     "unpaidBody": "This table ordered food but hasn't paid. Open the bill and mark it paid, or ask a manager to close it without payment.",
     "unpaidBodyManager": "This table ordered food but hasn't paid. Open the bill and mark it paid. Closing without payment is only for walk-outs and comped tables.",
     "closeUnpaidAction": "Close without payment",
-    "overtime": "Overtime {minutes} min",
     "extend": "Extend {minutes} min",
     "extended": "{code} extended by {minutes} minutes.",
     "seatNote": "Note",
     "unservedTitle": "{code}: {count, plural, one {# order} other {# orders}} not served yet",
     "unservedBody": "The kitchen hasn't marked these as served. Check with the kitchen before you close the table.",
     "unservedRound": "Order {seq}",
-    "unservedConfirm": "Close anyway"
+    "unservedConfirm": "Close anyway",
+    "partyShort": "{count, plural, one {# guest} other {# guests}}",
+    "details": "Table {code} details",
+    "hasNote": "Has a note",
+    "attentionTitle": "{count, plural, one {# table needs you} other {# tables need you}}",
+    "attention": {
+      "booking": "Due in {duration}",
+      "bookingNow": "Booking due",
+      "bookingLate": "Due {duration} ago",
+      "forgotten": "Open {duration}?",
+      "overtime": "Over {duration}",
+      "cleaning": "Waiting {duration}",
+      "help": "Help · {duration}",
+      "bill": "Bill · {duration}",
+      "water": "Water · {duration}",
+      "billUnserved": "Bill · {count} unserved"
+    },
+    "attentionHint": {
+      "booking": "The next guests are due and this table isn't free. Wrap up, or give them another table on the Reservations page.",
+      "forgotten": "Open far longer than planned. If the guests have left, take payment or close the table.",
+      "overtime": "Past the planned stay. Extend it, or let the guests know.",
+      "cleaning": "The guests have left. Clear the table and mark it cleared.",
+      "help": "The guests asked for help.",
+      "bill": "The guests asked for the bill. If dishes are still coming, check with them first.",
+      "water": "The guests asked for water."
+    },
+    "viewLabel": "View",
+    "viewList": "List",
+    "viewPlan": "Floor plan",
+    "noLayout": "{area} has no floor plan yet. Arrange its tables under Settings, Tables.",
+    "unplaced": "Not on the floor plan yet",
+    "detailsParty": "Party",
+    "detailsSeated": "Seated at",
+    "detailsFor": "Time here",
+    "detailsUntil": "Expected until",
+    "detailsNext": "Next booking",
+    "detailsLeft": "Left",
+    "detailsSince": "Waiting to be cleared",
+    "walkIn": "Open as walk-in",
+    "guestsLess": "One guest fewer",
+    "guestsMore": "One guest more",
+    "panHint": "Swipe sideways to see the whole area.",
+    "done": "Done",
+    "doneLabel": "{code}: mark handled",
+    "attentionRest": "+{count} more"
   },
   "Booking": {
     "title": "Book a table",
     "choose": "Choose a restaurant",
-    "steps": {
-      "partyDate": "Guests & Date",
-      "time": "Pick a Time",
-      "details": "Your Details",
-      "next": "Continue",
-      "back": "Back"
-    },
-    "copyLink": "Copy booking link",
     "copied": "Link copied",
     "noBranches": {
       "title": "Online booking isn't open yet",
       "body": "No restaurant is taking online bookings right now. Please check back soon."
     },
-    "bookHere": "Book here",
+    "bookHere": "Book",
     "changeBranch": "Change restaurant",
     "guests": "Guests",
     "guestCount": "{count, plural, one {# guest} other {# guests}}",
-    "fewer": "Fewer guests",
-    "more": "More guests",
     "largeParty": "Online booking takes up to {max} guests. For a bigger group, call <call>{phone}</call>.",
     "largePartyNoPhone": "Online booking takes up to {max} guests. For a bigger group, please contact the restaurant.",
     "date": "Date",
     "today": "Today",
     "tomorrow": "Tomorrow",
-    "anotherDate": "Another date",
     "time": "Time",
     "lunch": "Lunch",
     "dinner": "Dinner",
@@ -843,11 +884,10 @@
     "phone": "Mobile number",
     "phonePlaceholder": "9123 4567",
     "phoneHint": "We'll send your confirmation on WhatsApp. Singapore numbers don't need +65.",
-    "privacy": "We use your name and mobile number only to confirm this booking and send booking notifications. We keep them for 24 months.",
+    "privacy": "We use your name and mobile number only for this booking and to reach you if something changes. We keep them for 24 months.",
     "nameError": "Enter a name for the booking.",
     "phoneError": "Enter a valid mobile number, like 9123 4567 or +44 7700 900123.",
     "yourTable": "Your table",
-    "pickTime": "Pick a time to continue.",
     "confirm": "Confirm booking",
     "confirming": "Booking…",
     "retryIn": "Try again in {time}",
@@ -870,8 +910,6 @@
     "success": {
       "whatsapp": "A confirmation is on its way to your WhatsApp.",
       "forName": "Booking for {name}",
-      "where": "Where",
-      "change": "Need to change your booking? Call <call>{phone}</call>.",
       "again": "Make another booking",
       "title": {
         "confirmed": "You're booked",
@@ -884,11 +922,15 @@
         "confirmed": "See you at {branch}.",
         "seated": "Welcome to {branch}.",
         "completed": "We hope to see you again at {branch}.",
-        "cancelled": "{branch} cancelled this booking. You're welcome to book another time.",
+        "cancelled": "This booking at {branch} is cancelled. You're welcome to book another time.",
         "no_show": "The table at {branch} was held but nobody arrived."
       },
-      "keepLink": "Keep this page's link. It always shows your latest booking details, and it works after a refresh.",
-      "callInactive": "Questions? Call <call>{phone}</call>."
+      "save": "Save this page or add it to your calendar. We won't send a separate confirmation.",
+      "calendar": "Add to calendar",
+      "map": "Directions",
+      "share": "Share link",
+      "call": "Questions? Call <call>{phone}</call>.",
+      "started": "Running late or need a change? Call <call>{phone}</call>."
     },
     "note": "Note",
     "optional": "(optional)",
@@ -898,18 +940,86 @@
     "lookupLimited": {
       "title": "Too many lookups",
       "body": "Please wait a minute, then refresh this page."
+    },
+    "mine": {
+      "title": "Your booking",
+      "view": "View your booking"
+    },
+    "branches": {
+      "todayHours": "Today {hours}",
+      "closedToday": "Closed today",
+      "next": "Next table for {guests}: {when}",
+      "none": "No table for {guests} in the next 7 days"
+    },
+    "moreGuests": "More guests",
+    "moreDates": "Later dates",
+    "continueAt": "Continue with {time}",
+    "timeGone": "{time} isn't available for this date and group size. Pick another time.",
+    "phoneHintCall": "The restaurant calls this number if anything changes. Singapore numbers don't need +65.",
+    "manage": {
+      "change": "Change time",
+      "cancel": "Cancel booking",
+      "noMoreChanges": "You can't change the time online again. Please contact the restaurant.",
+      "noMoreChangesCall": "To change the time, call <call>{phone}</call>.",
+      "cancelTitle": "Cancel this booking?",
+      "cancelBody": "The table is offered to other guests right away. This can't be undone.",
+      "cancelConfirm": "Yes, cancel it",
+      "cancelling": "Cancelling…",
+      "keep": "Keep booking",
+      "changeTitle": "Choose a new time",
+      "changesLeft": "{count, plural, one {# change left} other {# changes left}}. Your current table is kept until you confirm.",
+      "keepTime": "Keep current time",
+      "pickFirst": "Pick a new time",
+      "changeTo": "Move to {when}",
+      "changing": "Changing…",
+      "changed": "Moved to {when}.",
+      "changedSave": "If you added it to your calendar, add it again to update the time.",
+      "changedWhatsapp": "We'll send the new time to your WhatsApp.",
+      "takenTitle": "Someone just booked that time",
+      "takenBody": "Your booking hasn't changed. These times nearby are open:",
+      "takenNone": "Your booking hasn't changed. Try another date.",
+      "failedTitle": "That didn't go through",
+      "errors": {
+        "failed": "Check your connection and try again.",
+        "rate_limited": "Too many attempts. Wait a minute and try again.",
+        "not_found": "This booking no longer exists.",
+        "not_confirmed": "This booking has just changed. The page is up to date now.",
+        "started": "The booking time has arrived, so it can't be changed online.",
+        "change_limit": "This booking can't be moved online again.",
+        "slot_unavailable": "That time can't be booked. Pick another one.",
+        "phone_limit": "You already have the maximum bookings for that day. Pick another day."
+      },
+      "errorsCall": {
+        "not_found": "This booking no longer exists. Call <call>{phone}</call> if that's unexpected.",
+        "not_confirmed": "This booking has just changed. The page is up to date now. Questions? <call>{phone}</call>",
+        "started": "The booking time has arrived. To change it, call <call>{phone}</call>.",
+        "change_limit": "This booking can't be moved online again. Call <call>{phone}</call>.",
+        "slot_unavailable": "That time can't be booked. Pick another one, or call <call>{phone}</call>.",
+        "phone_limit": "You already have the maximum bookings for that day. Pick another day, or call <call>{phone}</call>."
+      }
+    },
+    "ics": {
+      "title": "Table at {branch} ({guests})",
+      "link": "View, change or cancel: {url}"
+    },
+    "back": "Change time or guests",
+    "notReady": {
+      "card": "Online booking isn't open yet",
+      "details": "Details",
+      "title": "{branch} isn't taking online bookings yet",
+      "body": "Please check back soon.",
+      "bodyWithPhone": "To reserve a table, call us on {phone}.",
+      "call": "Call the restaurant",
+      "others": "Other branches"
     }
   },
   "Guest": {
     "table": "Table {code}",
-    "tagline": "Order from your phone. Everyone at the table shares one cart.",
-    "liveSync": "Live table sync",
-    "searchPlaceholder": "Search dishes or ingredients…",
+    "searchPlaceholder": "Search dishes…",
     "searchClear": "Clear search",
     "searchNoMatch": "No dishes matching \"{query}\"",
     "categories": "Menu categories",
     "close": "Close",
-    "from": "From",
     "soldOut": "Sold out",
     "add": "Add {name}",
     "more": "One more {name}",
@@ -984,9 +1094,9 @@
     "orderNo": "Order {seq}",
     "status": {
       "submitted": "Sent to kitchen",
-      "served": "Served"
+      "served": "Served",
+      "partial": "{done} of {total} served"
     },
-    "orderedTotal": "Ordered so far",
     "notice": {
       "sold_out": "That dish just sold out.",
       "unavailable": "That dish isn't available any more.",
@@ -998,23 +1108,73 @@
     },
     "notSeated": {
       "not_open": {
-        "title": "Your table isn't open yet",
+        "title": "This table isn't ready for ordering yet",
         "body": "Please ask a member of staff to seat you, then scan the code again."
-      },
-      "closed": {
-        "title": "This table has been closed",
-        "body": "Thanks for dining with us! To order again, ask a member of staff to open the table."
       },
       "busy": {
         "title": "Too many requests",
         "body": "Please wait a moment, then try again."
       },
       "retry": "Check again"
+    },
+    "lineServed": "On the table",
+    "details": "Details for {name}",
+    "priceFrom": "From {price}",
+    "sharedCart": "Shared cart",
+    "allergensUnknown": "Allergens not listed",
+    "allergyAdvice": "If you have a food allergy, please tell our staff before ordering.",
+    "priceChanged": "The price was just updated.",
+    "noteLabel": "Note to the kitchen (optional)",
+    "notePlaceholder": "e.g. less ice, no coriander",
+    "noteLine": "Note: {note}",
+    "lineCooking": "Being prepared",
+    "estimatedTotal": "Estimated total",
+    "estimateNote": "An estimate including charges. Your bill at checkout is final.",
+    "billSoFar": "Your bill so far",
+    "billTotal": "Total with charges",
+    "askBill": "Ask for the bill",
+    "billAsked": "Bill requested. Someone is on the way.",
+    "service": {
+      "open": "Call staff",
+      "waiting": "Staff on the way",
+      "title": "How can we help?",
+      "body": "Tap once and our staff will see it.",
+      "kind": {
+        "water": "Water",
+        "help": "Need help",
+        "bill": "The bill"
+      },
+      "onTheWay": "On the way",
+      "done": "Taken care of",
+      "cancel": "Cancel",
+      "cancelLabel": "Cancel: {what}",
+      "call": "Call",
+      "callLabel": "Call: {what}",
+      "again": "Call again",
+      "handled": "Taken care of: {what}"
+    },
+    "filters": {
+      "open": "Filter",
+      "title": "Filter the menu",
+      "body": "Based on what the menu lists. Always tell our staff about allergies.",
+      "diet": "Diet and spice",
+      "without": "Leave out",
+      "no": "No {name}",
+      "clear": "Clear filters",
+      "show": "{count, plural, one {Show # dish} other {Show # dishes}}",
+      "left": "Showing {count} of {total} dishes",
+      "none": "No dishes match these filters",
+      "askAllergens": "Allergens not listed: ask staff",
+      "askSpice": "Spice level not listed: ask staff"
+    },
+    "ended": {
+      "title": "Thank you",
+      "body": "This visit has ended. If you'd like to order more, just tell a member of staff.",
+      "paid": "Paid"
     }
   },
   "Reservations": {
     "title": "Reservations",
-    "description": "Bookings at {branch}. Seat guests when they arrive, change a time or table, or cancel.",
     "dateNav": "Choose a day",
     "prevDay": "Previous day",
     "nextDay": "Next day",
@@ -1074,7 +1234,8 @@
       "tableChanged": "{name} moved to table {code}.",
       "cancelled": "{name}'s booking was cancelled.",
       "noShow": "{name} was marked as no-show.",
-      "updated": "{name}'s booking was updated."
+      "updated": "{name}'s booking was updated.",
+      "callGuest": "Not notified automatically: please call {phone}."
     },
     "errors": {
       "failed": "Couldn't update the booking. Check your connection and try again.",
@@ -1124,27 +1285,86 @@
       "pickTime": "Pick a time",
       "submit": "Book {time}",
       "submitting": "Booking…",
-      "created": "Booked {name} at {time}."
+      "created": "Booked {name} at {time}.",
+      "languageHintManual": "No confirmation is sent automatically, so confirm the details on the call. The language is kept for later messages.",
+      "atTable": "Table {code}",
+      "tableTooSmall": "Table {code} seats {count}, so another table will be picked.",
+      "anyTable": "Any table"
     },
     "edit": {
       "title": "Edit {name}'s booking",
       "body": "Change the guest details. If the new party size doesn't fit the table, another table is picked for the same time.",
       "submit": "Save changes"
+    },
+    "timeBodyManual": "Pick a new start. The same table is kept when it's free, otherwise another table is assigned.",
+    "cancelBodyManual": "The table is released right away. This can't be undone.",
+    "notNotified": "The guest is not notified automatically. Please call <call>{phone}</call>.",
+    "views": {
+      "label": "View",
+      "list": "List",
+      "timeline": "Timeline",
+      "waitlist": "Waitlist"
+    },
+    "waitlistFree": "{count, plural, one {A waiting party can be seated now.} other {# waiting parties can be seated now.}}",
+    "openWaitlist": "Open waitlist",
+    "search": {
+      "label": "Search bookings",
+      "placeholder": "Name or last digits of phone",
+      "none": "No booking matches “{query}”.",
+      "toggle": "Search"
+    },
+    "groups": {
+      "late": "Late",
+      "soon": "Due within the hour",
+      "later": "Later",
+      "done": "Arrived and closed"
+    },
+    "lateBy": "{duration} late",
+    "dueIn": "in {duration}",
+    "call": "Call",
+    "callName": "Call {name}",
+    "room": {
+      "title": "Is there room?",
+      "party": "Party size",
+      "time": "Time",
+      "pickTime": "Choose a time",
+      "guests": "{count, plural, one {# guest} other {# guests}}",
+      "yes": "Yes, {time} is free for {count}.",
+      "book": "Book {time}",
+      "no": "{time} is full. Nearest:",
+      "none": "Nothing left for {count} on this day.",
+      "tooBig": "No single table seats {count}. The largest seats {max}.",
+      "checking": "Checking…",
+      "failed": "Couldn't check. Try another time or reload.",
+      "closed": "Closed on this day.",
+      "over": "No more times today."
+    },
+    "timeline": {
+      "label": "Bookings by table",
+      "hint": "Tap a booking for actions, or an empty space to add one. With a keyboard, use the arrow keys.",
+      "table": "Table",
+      "now": "now",
+      "seats": "{count, plural, one {# seat} other {# seats}}",
+      "gap": "New booking at {time}, table {code}",
+      "booking": "{name} {time} {party}, {status}, table {code}",
+      "walkIn": "Walk-in",
+      "cleaning": "To clear",
+      "noTables": "No tables yet",
+      "closedTitle": "Closed on this day",
+      "closedBody": "No opening hours and no bookings. Check the opening hours or special dates."
     }
   },
   "Kitchen": {
     "title": "Kitchen",
-    "description": "Orders waiting to go out at {branch}, oldest first.",
     "waiting": "{count, plural, =0 {Nothing waiting} one {# ticket waiting} other {# tickets waiting}}",
     "legend": "Amber after {warn} min, red after {late} min",
     "round": "Round {seq}",
     "noteLine": "Note: {note}",
-    "markServed": "Mark served",
+    "markServed": "All served",
     "undo": "Undo",
-    "servedAgo": "{minutes, plural, =0 {Served just now} other {Served # min ago}}",
+    "servedAgo": "Served {duration} ago",
     "age": {
-      "justNow": "Just now",
-      "minutes": "{minutes} min"
+      "justNow": "Just now"
     },
     "empty": {
       "title": "No orders waiting",
@@ -1165,7 +1385,19 @@
       "on": "Sound on",
       "off": "Sound off",
       "tapToEnable": "Tap anywhere on the page to turn on the new-order sound. Browsers need one tap before they allow sound."
-    }
+    },
+    "serveLine": "{quantity}× {name}, mark served",
+    "undoLine": "Undo {name}",
+    "lineServed": "Served",
+    "progress": "{done} of {total} out",
+    "servedNow": "Served just now",
+    "full": {
+      "enter": "Full screen",
+      "exit": "Exit full screen",
+      "awake": "Screen stays on",
+      "noWakeLock": "This screen may switch off. Turn off auto-lock on the device."
+    },
+    "serveLineWith": "{quantity}× {name} {details}, mark served"
   },
   "Billing": {
     "title": "Bill · {code}",
@@ -1214,7 +1446,7 @@
     "name": "Charge name",
     "rate": "Rate in percent",
     "cascading": "Also charge on earlier charges",
-    "orderHint": "Example: with a 10% service charge, a GST of 9% that also charges on earlier charges is worked out on the bill plus the service charge ($100 becomes $119.90). Use 0% for no charge.",
+    "orderHint": "Charges apply top to bottom. Switch on “Also charge on earlier charges” to work one out on the bill plus the charges above it. Use 0% for no charge.",
     "moveUp": "Move up",
     "moveDown": "Move down",
     "remove": "Remove",
@@ -1226,7 +1458,10 @@
       "name": "Enter a name.",
       "rejected": "Those rules weren't accepted. Check each charge and try again.",
       "failed": "Couldn't save. Check your connection and try again."
-    }
+    },
+    "unconfirmed": "These are the default charges. Check them and confirm, or change what doesn't fit.",
+    "confirmDefaults": "Confirm these charges",
+    "example": "A $100 order comes to {total}."
   },
   "Dashboard": {
     "title": "Overview",
@@ -1344,6 +1579,189 @@
         "cancelRate": "Cancellation rate (%)",
         "turnover": "Table turnover",
         "spendPerCover": "Spend per cover (SGD)"
+      }
+    },
+    "welcome": {
+      "title": "Create your first branch",
+      "body": "Sales and bookings show up here once a branch is running. After creating it, a checklist takes you through these steps.",
+      "action": "Create a branch"
+    },
+    "emptyAction": "View branches"
+  },
+  "Duration": {
+    "minutes": "{m} min",
+    "hours": "{h} h",
+    "hoursMinutes": "{h} h {m} min",
+    "days": "{d} d",
+    "daysHours": "{d} d {h} h"
+  },
+  "DishTags": {
+    "diet": {
+      "signature": "Signature",
+      "vegetarian": "Vegetarian",
+      "vegan": "Vegan",
+      "halal": "Halal"
+    },
+    "spice": {
+      "0": "Not spicy",
+      "1": "Mild",
+      "2": "Medium",
+      "3": "Hot"
+    },
+    "allergen": {
+      "nuts": "nuts",
+      "shellfish": "shellfish",
+      "fish": "fish",
+      "dairy": "dairy",
+      "gluten": "gluten",
+      "egg": "egg",
+      "soy": "soy"
+    },
+    "contains": "Contains {list}"
+  },
+  "PhotoField": {
+    "add": "Add photo",
+    "camera": "Take photo",
+    "replace": "Replace",
+    "remove": "Remove",
+    "use": "Upload photo",
+    "cancel": "Cancel",
+    "hint": "JPG, PNG or WebP up to 10 MB. Cropped to 4:3.",
+    "positionX": "Drag the photo, or use the slider (left / right).",
+    "positionY": "Drag the photo, or use the slider (up / down).",
+    "uploading": "Uploading…",
+    "processing": "Processing photo…",
+    "previewAlt": "Preview of the new photo",
+    "currentAlt": "Current dish photo",
+    "broken": "This photo can't be loaded.",
+    "useLink": "Use a web link instead",
+    "link": "Photo link (https)",
+    "errors": {
+      "tooLarge": "This photo is over 10 MB. Pick a smaller one.",
+      "unsupported": "Only JPG, PNG and WebP photos work. On iPhone, choose “Most Compatible” in Camera settings if yours is HEIC.",
+      "animated": "Animated images aren't supported. Pick a still photo.",
+      "tooManyPixels": "This image has too many pixels. Resize it and try again.",
+      "corrupt": "This file can't be opened as a photo. Try another one.",
+      "forbidden": "You're signed out or not allowed to upload. Sign in again.",
+      "failed": "Upload failed. Check your connection and try again."
+    }
+  },
+  "Waitlist": {
+    "intro": "Walk-ins waiting at the door today. Call them by name: nothing is sent to their phone.",
+    "add": "Add to waitlist",
+    "waitingLabel": "Waiting, longest first",
+    "emptyTitle": "No one is waiting",
+    "emptyBody": "When every fitting table is taken, note the party here and seat them as tables free up.",
+    "closePanel": "Close panel",
+    "party": "{count, plural, one {# guest} other {# guests}}",
+    "waited": "waiting {duration}",
+    "quoted": "told {duration}",
+    "estimate": "About {duration} more (estimate)",
+    "nextUp": "Next in line when a table frees up",
+    "noEstimate": "Can't estimate the wait yet",
+    "readyNow": "A table is free now",
+    "tooBig": "No single table seats {count}. The largest seats {max}.",
+    "tableFree": "Table {code} is free",
+    "tableFreeUntil": "Table {code} is free until {time}",
+    "seatAt": "Seat at {code}",
+    "chooseTable": "Choose table",
+    "callName": "Call {name}",
+    "leave": "Left",
+    "closedSection": "Seated or left today ({count})",
+    "seated": "Seated",
+    "seatedAt": "Table {code}",
+    "leftStatus": "Left",
+    "addTitle": "Add to waitlist",
+    "addBody": "The wait shown is an estimate from who is at the tables now.",
+    "name": "Name",
+    "nameError": "Enter a name (up to 80 characters).",
+    "guests": "Guests",
+    "partyError": "Enter a whole number from 1 to 100.",
+    "phone": "Phone",
+    "optional": "(optional)",
+    "phoneHint": "Only kept while they wait.",
+    "phoneError": "Enter a valid mobile number, or leave it empty.",
+    "note": "Note",
+    "adding": "Adding…",
+    "submit": "Add to waitlist",
+    "back": "Back",
+    "seatTitle": "Seat {name}",
+    "seatBody": "Free tables for {count, plural, one {# guest} other {# guests}}.",
+    "seatNone": "No fitting table is free right now.",
+    "seats": "{count, plural, one {# seat} other {# seats}}",
+    "until": "until {time}",
+    "leaveTitle": "Take {name} off the waitlist?",
+    "leaveBody": "For parties that have gone or no longer want to wait. Their phone number is deleted.",
+    "leaveConfirm": "Mark as left",
+    "keep": "Keep waiting",
+    "toasts": {
+      "added": "{name} added to the waitlist.",
+      "seated": "{name} is seated at table {code}.",
+      "left": "{name} was taken off the waitlist."
+    },
+    "errors": {
+      "failed": "Couldn't update the waitlist. Check your connection and try again.",
+      "bad_state": "This party was already handled on another device. The list is up to date now.",
+      "not_found": "That party or table no longer exists. The list is up to date now.",
+      "table_too_small": "That table is too small for the party.",
+      "table_in_use": "That table still has guests or needs clearing. Pick another.",
+      "table_booked": "That table has just been booked. Pick another.",
+      "invalid": "Check the name, number of guests and phone number."
+    }
+  },
+  "SaveBar": {
+    "saved": "All changes saved",
+    "unsaved": "Unsaved changes",
+    "unconfirmed": "Not confirmed yet",
+    "fix": "{count, plural, one {# field needs fixing} other {# fields need fixing}}",
+    "saving": "Saving…",
+    "discard": "Discard changes",
+    "leave": "You have unsaved changes. Leave without saving?"
+  },
+  "DateField": {
+    "pick": "Choose a date"
+  },
+  "Setup": {
+    "title": "Opening checklist",
+    "description": "What {branch} still needs before it can take bookings and orders. Steps tick themselves off.",
+    "complete": "{branch} is ready: every step is done.",
+    "viewGuestPage": "See the booking page",
+    "ready": "{done} of {total} ready",
+    "nextStep": "Next: {step}",
+    "continue": "Continue",
+    "viewAll": "View all steps",
+    "dismiss": "Hide this reminder",
+    "dismissFailed": "Couldn't hide it. Try again.",
+    "done": " (done)",
+    "todo": " (to do)",
+    "steps": {
+      "hours": {
+        "title": "Opening hours",
+        "body": "Guests can only book inside these hours."
+      },
+      "tables": {
+        "title": "Tables",
+        "body": "Add areas and tables with their seat counts."
+      },
+      "menu": {
+        "title": "Menu on sale",
+        "body": "At least one dish is on sale at this branch."
+      },
+      "rules": {
+        "title": "Booking rules",
+        "body": "Check table time, notice and party sizes, then confirm."
+      },
+      "tax": {
+        "title": "Tax & service charge",
+        "body": "Check what gets added to the bill, then confirm."
+      },
+      "staff": {
+        "title": "Staff account",
+        "body": "Someone at this branch can sign in."
+      },
+      "qr": {
+        "title": "Table QR codes",
+        "body": "Print them and put one on each table."
       }
     }
   }

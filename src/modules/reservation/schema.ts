@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, date, index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { brandScope, timestamps } from "@/lib/db/columns";
+import { diningTables } from "@/modules/branch-tables/schema";
 import { branches } from "@/modules/branches/schema";
 import { tableSessions } from "@/modules/qr-ordering/schema";
 
@@ -71,6 +72,8 @@ export const reservations = pgTable(
      * 自增 id 不对外。
      */
     publicCode: text("public_code").notNull().default(sql`substr(replace(gen_random_uuid()::text, '-', ''), 1, 24)`),
+    /** 客人在确认页自助改过几次时间（D28，上限见 guest.ts 的 MAX_GUEST_CHANGES）；员工改时间不计。 */
+    guestChanges: integer("guest_changes").notNull().default(0),
     ...timestamps,
   },
   (t) => [
@@ -83,5 +86,48 @@ export const reservations = pgTable(
     check("reservations_party_valid", sql`${t.partySize} BETWEEN 1 AND 100`),
     check("reservations_range_valid", sql`${t.endAt} > ${t.startAt}`),
     check("reservations_note_len", sql`${t.note} IS NULL OR char_length(${t.note}) <= 200`),
+  ],
+);
+
+export const WAITLIST_STATUSES = ["waiting", "seated", "left"] as const;
+export type WaitStatus = (typeof WAITLIST_STATUSES)[number];
+
+/**
+ * 现场候位（D33）：门口等位的散客，按门店 + 营业日。
+ * 个人数据只为叫号而存：离开「等待中」时手机号立即清掉；营业日过去后姓名和备注也清掉（waitlist.ts 的 purge）。
+ */
+export const waitlistEntries = pgTable(
+  "waitlist_entries",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    ...brandScope,
+    branchId: integer("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "cascade" }),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    name: text("name").notNull(),
+    partySize: integer("party_size").notNull(),
+    /** E.164，选填。 */
+    phone: text("phone"),
+    note: text("note"),
+    status: text("status").$type<WaitStatus>().notNull().default("waiting"),
+    /** 登记时告诉客人的预计等待分钟数；估不出为空。 */
+    quotedMinutes: integer("quoted_minutes"),
+    /** 入座的桌和开出的会话。 */
+    tableId: integer("table_id").references(() => diningTables.id, { onDelete: "set null" }),
+    sessionId: integer("session_id").references(() => tableSessions.id, { onDelete: "set null" }),
+    /** 客户端幂等键：弱网重复提交只会登记一次。 */
+    clientKey: text("client_key").notNull(),
+    /** 入座或离开的时间。 */
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("waitlist_client_key_uq").on(t.brandId, t.clientKey),
+    index("waitlist_branch_date_idx").on(t.branchId, t.businessDate),
+    check("waitlist_status_valid", sql`${t.status} IN ('waiting', 'seated', 'left')`),
+    check("waitlist_party_valid", sql`${t.partySize} BETWEEN 1 AND 100`),
+    check("waitlist_name_len", sql`char_length(${t.name}) BETWEEN 1 AND 80`),
+    check("waitlist_note_len", sql`${t.note} IS NULL OR char_length(${t.note}) <= 200`),
   ],
 );

@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, smallint, text } from "drizzle-orm/pg-core";
 import { brandScope, localizedText, timestamps } from "@/lib/db/columns";
 import { branches } from "@/modules/branches/schema";
 import type { OptionGroup } from "./options";
+import type { Allergen, DietTag, SpiceLevel } from "./tags";
 
 /** 品牌菜单分类。有菜品时不能删（外键 restrict）。 */
 export const menuCategories = pgTable(
@@ -35,12 +36,17 @@ export const menuItems = pgTable(
     imageUrl: text("image_url"),
     optionGroups: jsonb("option_groups").$type<OptionGroup[]>().notNull().default([]),
     isActive: boolean("is_active").notNull().default(true),
+    /** null = 未说明（见 tags.ts）。 */
+    spiceLevel: smallint("spice_level").$type<SpiceLevel>(),
+    tags: text("tags").array().$type<DietTag[]>().notNull().default([]),
+    allergens: text("allergens").array().$type<Allergen[]>().notNull().default([]),
     sortOrder: integer("sort_order").notNull().default(0),
     ...timestamps,
   },
   (t) => [
     index("menu_items_category_idx").on(t.categoryId, t.sortOrder),
     check("menu_items_price_nonneg", sql`${t.priceCents} >= 0`),
+    check("menu_items_spice_range", sql`${t.spiceLevel} IS NULL OR ${t.spiceLevel} BETWEEN 0 AND 3`),
   ],
 );
 

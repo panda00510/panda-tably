@@ -1,13 +1,10 @@
-import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { PageHeader } from "@/components/page-header";
-import { localize } from "@/i18n/localized-text";
 import { requireBranchAccess } from "@/modules/auth";
 import { getBranch } from "@/modules/branches";
 import { listKitchenTickets } from "@/modules/qr-ordering";
 import { KitchenBoard, KitchenSkeleton } from "@/modules/qr-ordering/components";
-import { markServedAction, undoServedAction } from "./actions";
+import { markServedAction, serveLineAction, undoLineAction, undoServedAction } from "./actions";
 
 export default function KitchenPage({ params }: PageProps<"/[locale]/branch/[branchId]/kitchen">) {
   return (
@@ -26,15 +23,19 @@ async function Kitchen({ params }: Pick<PageProps<"/[locale]/branch/[branchId]/k
   const branch = await getBranch(id);
   if (!branch) notFound();
 
-  const [t, locale, initial] = await Promise.all([getTranslations("Kitchen"), getLocale(), listKitchenTickets(id)]);
+  const initial = await listKitchenTickets(id);
 
   return (
-    <div className="space-y-6">
-      <PageHeader title={t("title")} description={t("description", { branch: localize(branch.name, locale) })} />
+    <div className="lg:-mx-4 lg:-mt-4">
       <KitchenBoard
         initial={initial}
         pollUrl={`/api/branch/${id}/kitchen`}
-        actions={{ markServed: markServedAction.bind(null, id), undo: undoServedAction.bind(null, id) }}
+        actions={{
+          markServed: markServedAction.bind(null, id),
+          undo: undoServedAction.bind(null, id),
+          serveLine: serveLineAction.bind(null, id),
+          undoLine: undoLineAction.bind(null, id),
+        }}
       />
     </div>
   );

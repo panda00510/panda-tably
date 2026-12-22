@@ -219,7 +219,7 @@ export function FloorPlan({
                 height: tileSize,
               }}
               className={cn(
-                "pointer-events-none absolute z-10 rounded-xl border-2 border-dashed transition-[left,top] duration-100 motion-reduce:transition-none",
+                "pointer-events-none absolute z-10 rounded-xl border-2 border-dashed transition-[left,top] motion-reduce:transition-none",
                 drag.ok ? "border-primary/70 bg-brand-soft/65" : "border-destructive bg-destructive/15",
               )}
             />
@@ -251,13 +251,13 @@ export function FloorPlan({
                 }}
                 className={cn(
                   "absolute flex touch-none cursor-grab flex-col items-center justify-center gap-0.5 rounded-xl border bg-card px-1 shadow-xs outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                  !dragging && "transition-[left,top,transform,box-shadow] duration-150 ease-out hover:border-primary/45 hover:shadow-sm motion-reduce:transition-none",
+                  !dragging && "transition-[left,top,transform,box-shadow] ease-out hover:border-primary/45 hover:shadow-sm motion-reduce:transition-none",
                   selected && "border-primary bg-brand-soft ring-2 ring-primary/60",
                   dragging && "z-20 cursor-grabbing shadow-lg ring-2 ring-primary/50",
                   dragging && !drag.ok && "border-destructive bg-destructive/10 ring-2 ring-destructive",
                 )}
               >
-                <span className={cn("max-w-full truncate leading-none font-semibold", zoom < 1 ? "text-xs" : "text-sm")}>{table.code}</span>
+                <span className={cn("max-w-full truncate leading-none font-semibold", zoom < 1 ? "text-xs" : "text-sm")}>{table.code}</span>{" "}
                 <span className={cn("flex items-center gap-0.5 leading-none text-muted-foreground tabular-nums", zoom < 1 ? "text-[10px]" : "text-xs")}>
                   <Users aria-hidden className={zoom < 1 ? "size-2.5" : "size-3"} />
                   {seatsLabel(table)}

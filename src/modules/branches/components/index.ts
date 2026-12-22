@@ -3,3 +3,5 @@ export { BranchActiveToggle } from "./branch-active-toggle";
 export { BranchForm, type BranchFormInitial } from "./branch-form";
 export { HoursEditor, type SaveHoursResult } from "./hours-editor";
 export { SpecialDatesEditor, type SaveSpecialDatesResult } from "./special-dates-editor";
+export { SetupBanner } from "./setup-banner";
+export { SetupChecklist } from "./setup-checklist";

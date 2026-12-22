@@ -280,7 +280,8 @@ describe("changeReservationTime", () => {
     expect(sat).toEqual([at("00:00", "2026-12-19"), at("00:30", "2026-12-19"), at("01:00", "2026-12-19")].map((d) => d.getTime()));
     // 凌晨的时间格可以真的改过去
     succeeded(await changeReservationTime(branchId, r.reservation.id, at("00:30", "2026-12-19"), { now: NOW }));
-    expect((await listReservationsOnDate(branchId, "2026-12-19")).map((x) => x.id)).toEqual([r.reservation.id]);
+    // 列表按营业日：周五晚的 00:30 仍在周五那页
+    expect((await listReservationsOnDate(branchId, "2026-12-18")).map((x) => x.id)).toEqual([r.reservation.id]);
   });
 
   test("only confirmed bookings can be rescheduled; reschedule slots ignore the booking's own hold", async () => {

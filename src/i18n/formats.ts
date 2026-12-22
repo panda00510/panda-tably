@@ -10,6 +10,8 @@ export const formats = {
   },
   dateTime: {
     time: { hour: "numeric", minute: "2-digit" },
+    // 桌态看板的小卡片里放不下「上午 / PM」，用 24 小时制。
+    clock: { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
     date: { weekday: "short", day: "numeric", month: "short" },
   },
 } satisfies Formats;

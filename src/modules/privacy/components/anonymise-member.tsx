@@ -55,7 +55,7 @@ export function AnonymiseMember({ memberId }: { memberId: number }) {
       </Button>
       <Sheet open={open} onOpenChange={change}>
         <SheetContent side="right" closeLabel={t("close")} className="data-[side=right]:w-full data-[side=right]:sm:max-w-sm">
-          <SheetHeader className="pr-12">
+          <SheetHeader className="pr-14">
             <SheetTitle>{t("title")}</SheetTitle>
             <SheetDescription>{t("body")}</SheetDescription>
           </SheetHeader>
@@ -81,7 +81,7 @@ export function AnonymiseMember({ memberId }: { memberId: number }) {
               <ul className="space-y-1.5 text-sm text-muted-foreground">
                 {(["kept1", "kept2"] as const).map((k) => (
                   <li key={k} className="flex items-start gap-2">
-                    <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-status-free" />
+                    <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                     <span>{t(k)}</span>
                   </li>
                 ))}

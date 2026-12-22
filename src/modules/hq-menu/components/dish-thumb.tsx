@@ -1,21 +1,24 @@
 "use client";
 
-import { UtensilsCrossed } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
-/** 菜品缩略图。没图或图片打不开时显示占位图标，不留破图。 */
+/**
+ * 菜品缩略图（4:3）。没有图或图片打不开时什么都不渲染：列表行直接变成纯文字行，不放占位灰块（§41 原则 6）。
+ * 所以它要放在文字右边，有图没图的行文字才能对齐。
+ */
 export function DishThumb({ src, className }: { src: string | null; className?: string }) {
   const [broken, setBroken] = useState<string | null>(null);
+  if (!src || broken === src) return null;
   return (
-    <div className={cn("flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted", className)}>
-      {src && broken !== src ? (
-        // 图片地址由总部随意填写（任意域名），不走 next/image 的域名白名单和优化。
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" loading="lazy" onError={() => setBroken(src)} className="size-full object-cover" />
-      ) : (
-        <UtensilsCrossed aria-hidden className="size-4 text-muted-foreground" />
-      )}
-    </div>
+    // 外链图片可能来自任意域名，不走 next/image；本站上传的图已经压到 200KB 以内。
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      onError={() => setBroken(src)}
+      className={cn("h-9 w-12 shrink-0 rounded-lg bg-muted object-cover sm:h-12 sm:w-16", className)}
+    />
   );
 }

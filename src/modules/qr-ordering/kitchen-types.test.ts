@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { takeNewTickets, type KitchenState, type KitchenTicket } from "./kitchen-types";
-import { parseSoundPref } from "./components/kitchen-sound";
+import { isRepeatTap, takeNewTickets, type KitchenState, type KitchenTicket } from "./kitchen-types";
+import { parseSoundPref } from "@/lib/alert-sound";
 
 const ticket = (id: number): KitchenTicket => ({ id, seq: id, tableId: 1, tableCode: "A1", createdAt: id, servedAt: null, lines: [] });
 const state = (open: number[], served: number[] = []): KitchenState => ({ now: 0, open: open.map(ticket), served: served.map(ticket) });
@@ -38,5 +38,16 @@ describe("sound preference", () => {
     expect(parseSoundPref("on")).toBe(true);
     expect(parseSoundPref("garbage")).toBe(true);
     expect(parseSoundPref("off")).toBe(false);
+  });
+});
+
+describe("double taps on the kitchen screen", () => {
+  const first = { at: 100, x: 200, y: 300, detail: 1 }; // 页面刚打开时的第一下
+  test("the first tap always counts; only a quick second tap on the same spot is ignored", () => {
+    expect(isRepeatTap(null, first)).toBe(false);
+    expect(isRepeatTap(first, { ...first, at: 250, x: 205, detail: 2 })).toBe(true);
+    expect(isRepeatTap(first, { ...first, at: 250, y: 360 })).toBe(false); // 另一道菜
+    expect(isRepeatTap(first, { ...first, at: 600 })).toBe(false);
+    expect(isRepeatTap(first, { ...first, at: 250, x: 0, y: 0, detail: 0 })).toBe(false); // 键盘
   });
 });

@@ -49,6 +49,7 @@ export {
   applyExtend,
   applyMove,
   applyOpen,
+  applyResolve,
   applySeat,
   countByState,
   deriveFloor,
@@ -66,11 +67,15 @@ export {
   type FloorActionError,
   type FloorActionResult,
   type FloorActions,
+  type FloorRequest,
+  type FloorRequestKind,
   type FloorReservation,
   type FloorSession,
   type FloorTable,
   type TableState,
   type UnservedBatch,
 } from "./board";
+// 「哪张桌需要处理」的规则和阈值（M7.3）。
+export { ATTENTION, ATTENTION_KINDS, floorAttention, tableAttention, type Attention, type AttentionKind } from "./attention";
 // 经营统计（M5.2）：各店在用桌台数（翻台率分母）。
 export { countActiveTablesByBranch } from "./stats";

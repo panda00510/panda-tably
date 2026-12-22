@@ -1,0 +1,121 @@
+import { expect, test, type Page } from "@playwright/test";
+import { qrTokenOf, query, whileLocked } from "./db";
+import { authFile } from "./env";
+import { guestPhone, openTable, raceBranchId, resetTable } from "./helpers";
+import { msg } from "./i18n";
+
+// 食客页在断网和慢网下：购物车不丢、重试不重复下单、慢的时候显示骨架屏。
+const t = (key: string, vars?: Record<string, string | number>) => msg("en", key, vars);
+
+test.use({ storageState: authFile("admin"), actionTimeout: 15_000 });
+
+const addBarley = (guest: Page) => guest.getByRole("button", { name: t("Guest.add", { name: "Barley Water" }), exact: true });
+const viewCart = (guest: Page) => guest.getByRole("button", { name: t("Guest.viewCart") });
+
+const inDatabase = async () =>
+  (
+    await query<{ cart: number; batches: number; ordered: number }>(
+      `select (select coalesce(sum(quantity), 0)::int from cart_lines where session_id = s.id) as cart,
+              (select count(*)::int from order_batches where session_id = s.id) as batches,
+              (select coalesce(sum(l.quantity), 0)::int from order_lines l join order_batches b on b.id = l.batch_id where b.session_id = s.id) as ordered
+         from table_sessions s join dining_tables d on d.id = s.table_id
+        where d.branch_id = $1 and s.status = 'open'`,
+      [raceBranchId()],
+    )
+  )[0]!;
+
+test("断网时加菜、发送：说清楚、购物车不丢；恢复后再点只下一单", async ({ page: staff, browser }) => {
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  try {
+    await openTable(staff, raceBranchId(), "R1");
+    await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
+
+    await phone.context.setOffline(true);
+    await addBarley(guest).click();
+    await expect(guest.getByText(t("Guest.notice.network"), { exact: true })).toBeVisible();
+    await expect(viewCart(guest)).toBeHidden(); // 乐观显示的那份撤回
+    await expect(guest.getByText(t("Guest.offline"), { exact: true })).toBeVisible();
+
+    await phone.context.setOffline(false);
+    await addBarley(guest).click();
+    await viewCart(guest).click();
+    const sheet = guest.getByRole("dialog");
+    await expect.poll(async () => (await inDatabase()).cart).toBe(1);
+
+    await phone.context.setOffline(true);
+    await sheet.getByRole("button", { name: t("Guest.send") }).click();
+    await expect(sheet.getByText(t("Guest.submitError.networkTitle"), { exact: true })).toBeVisible();
+    await expect(sheet.getByText("Barley Water", { exact: true })).toBeVisible(); // 购物车还在
+
+    await phone.context.setOffline(false);
+    await sheet.getByRole("button", { name: t("Guest.send") }).click();
+    await expect(guest.getByRole("status").filter({ hasText: t("Guest.sent.title", { seq: 1 }) })).toBeVisible();
+    expect(await inDatabase()).toEqual({ cart: 0, batches: 1, ordered: 1 });
+  } finally {
+    await phone.context.close();
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
+test("服务器办了、回信丢了：自动重试不会多加一份、多下一单", async ({ page: staff, browser }) => {
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  let drop = false;
+  let dropped = 0;
+  try {
+    await openTable(staff, raceBranchId(), "R1");
+    // 下一个 server action：照常送到服务器，回应扔掉。
+    await guest.route("**/t/**", async (route) => {
+      if (!drop || !route.request().headers()["next-action"]) return route.fallback();
+      drop = false;
+      dropped++;
+      await route.fetch();
+      await route.abort("failed");
+    });
+    await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
+
+    drop = true;
+    await addBarley(guest).click();
+    await viewCart(guest).click();
+    const sheet = guest.getByRole("dialog");
+    await expect(sheet.getByRole("button", { name: t("Guest.send") })).toBeEnabled(); // 重试完了
+    expect(await inDatabase()).toMatchObject({ cart: 1, batches: 0 });
+
+    drop = true;
+    await sheet.getByRole("button", { name: t("Guest.send") }).click();
+    await expect(guest.getByRole("status").filter({ hasText: t("Guest.sent.title", { seq: 1 }) })).toBeVisible();
+    expect(await inDatabase()).toEqual({ cart: 0, batches: 1, ordered: 1 });
+    expect(dropped).toBe(2);
+  } finally {
+    await phone.context.close();
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
+test("响应慢的时候先出骨架屏（订座页、点单页）", async ({ page: staff, browser }) => {
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  const skeleton = guest.locator('[data-slot="skeleton"]').first();
+  try {
+    await openTable(staff, raceBranchId(), "R1");
+    const url = `/t/${await qrTokenOf(raceBranchId(), "R1")}`;
+
+    // 锁住表 = 数据库迟迟不回。
+    await whileLocked("menu_items", async () => {
+      await guest.goto(url, { waitUntil: "commit" });
+      await expect(skeleton).toBeVisible();
+      await expect(addBarley(guest)).toHaveCount(0);
+    });
+    await expect(addBarley(guest)).toBeVisible();
+
+    await whileLocked("reservations", async () => {
+      await guest.goto("/book/e2e-race", { waitUntil: "commit" });
+      await expect(skeleton).toBeVisible();
+    });
+    await expect(guest.getByRole("group", { name: t("Booking.time"), exact: true })).toBeVisible();
+  } finally {
+    await phone.context.close();
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});

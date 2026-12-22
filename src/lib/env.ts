@@ -18,12 +18,18 @@ const secret = z.string().min(16, "至少 16 个字符（建议 openssl rand -ba
 const templateName = z.string().regex(/^[a-z0-9_]{1,512}$/, "只能是小写字母、数字和下划线（Meta 后台里的模板名）");
 const languageCode = z.string().regex(/^[a-z]{2,3}(_[A-Za-z]{2,4})?$/, "形如 en、zh_CN");
 
+/** http + 私网 IPv4（10/8、172.16/12、192.168/16、169.254/16）。 */
+const LAN_HTTP = /^http:\/\/(10(\.\d{1,3}){3}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|(192\.168|169\.254)(\.\d{1,3}){2})(:\d+)?$/;
+
 const schema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\/.+/, "必须是 postgres:// 或 postgresql:// 开头的连接串"),
     // 站点对外地址（二维码、WhatsApp 链接用）。生产必填，见下面的 superRefine。
     APP_URL: optional(z.url({ protocol: /^https?$/ }).transform((v) => v.replace(/\/+$/, ""))),
+    // 只给 `pnpm local --lan` 用（脚本自动设置）：允许生产构建的 APP_URL 是局域网 IP 的 http 地址，让同一 Wi-Fi 的手机扫码点单。
+    // 不放松登录 cookie：仍带 Secure，别的设备经 http 登不上员工账号。绝不要写进正式部署的 .env。
+    ALLOW_LAN_HTTP: optional(z.literal("1")),
     // WhatsApp：入站回调。WEBHOOK_SECRET = 自建简易回调的共享密钥；APP_SECRET = Meta 应用密钥（X-Hub-Signature-256 验签）；
     // VERIFY_TOKEN = Meta 配置回调地址时的 GET 握手口令。
     WHATSAPP_WEBHOOK_SECRET: optional(secret),
@@ -61,7 +67,7 @@ const schema = z
     if (env.NODE_ENV !== "production" || process.env.NEXT_PHASE === "phase-production-build") return;
     if (!env.APP_URL) {
       issue("APP_URL", "生产环境必须设置（含 https://，不带结尾斜杠），否则二维码和 WhatsApp 里的链接会取当时请求的域名");
-    } else if (!env.APP_URL.startsWith("https://") && !/^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(env.APP_URL)) {
+    } else if (!env.APP_URL.startsWith("https://") && !/^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(env.APP_URL) && !(env.ALLOW_LAN_HTTP && LAN_HTTP.test(env.APP_URL))) {
       issue("APP_URL", "生产环境必须是 https:// 地址（员工登录 cookie 带 Secure 属性，http 下登不上）；本机试跑可用 http://localhost");
     }
   });

@@ -26,7 +26,7 @@ type Result = { ok: true } | { ok: false; error: StaffAdminError };
 function PanelShell({ title, description, error, children, footer }: { title: ReactNode; description: ReactNode; error: string | null; children: ReactNode; footer: ReactNode }) {
   return (
     <>
-      <SheetHeader className="pr-12">
+      <SheetHeader className="pr-14">
         <SheetTitle>{title}</SheetTitle>
         <SheetDescription>{description}</SheetDescription>
       </SheetHeader>

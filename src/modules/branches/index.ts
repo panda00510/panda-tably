@@ -39,3 +39,6 @@ export {
   type BranchFieldError,
   type BranchFormState,
 } from "./form-state";
+// 开店清单（M7.6）。
+export { canBeBooked, SETUP_STEPS, setupProgress, type SetupFacts, type SetupProgress, type SetupStep } from "./setup";
+export { getSetupState, markSetup, type SetupMark, type SetupState } from "./setup-state";

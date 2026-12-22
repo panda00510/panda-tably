@@ -61,13 +61,14 @@
   --shadow-md: 0 8px 20px -4px oklch(0.3 0.03 155 / 0.1), 0 3px 6px -3px oklch(0.3 0.03 155 / 0.05);
   --shadow-lg: 0 16px 36px -8px oklch(0.3 0.04 155 / 0.14), 0 6px 12px -6px oklch(0.3 0.04 155 / 0.07);
   --shadow-float: 0 14px 36px -8px oklch(0.3 0.05 155 / 0.28), 0 4px 10px -4px oklch(0.3 0.04 155 / 0.12);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  /* 圆角只有三级：控件（按钮、输入框、分段控件）、卡片（成组内容的盒子）、浮层（弹层、整页大卡）。 */
+  --radius-sm: var(--radius-control);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-control);
+  --radius-xl: var(--radius-control);
+  --radius-2xl: var(--radius-card);
+  --radius-3xl: var(--radius-overlay);
+  --radius-4xl: var(--radius-overlay);
 }
 
 /*
@@ -133,7 +134,9 @@
   --series-8: #ec4647;
   --series-other: var(--chart-5);
 
-  --radius: 0.75rem;
+  --radius-control: 0.75rem;
+  --radius-card: 1rem;
+  --radius-overlay: 1.5rem;
 
   --sidebar: oklch(0.978 0.005 140);
   --sidebar-foreground: oklch(0.155 0.005 150);
@@ -241,16 +244,6 @@
   }
 }
 
-@keyframes subtle-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
-}
-
 @keyframes fade-up {
   from {
     opacity: 0;
@@ -263,20 +256,18 @@
 }
 
 @layer utilities {
+  /* 动效只有一个时长（和过渡的默认值同一个 token），不靠动画拖住操作。 */
   .animate-pop-bump {
-    animation: pop-bump 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-  .animate-subtle-float {
-    animation: subtle-float 4.5s ease-in-out infinite;
+    animation: pop-bump var(--default-transition-duration) ease-out both;
   }
   .animate-fade-up {
-    animation: fade-up 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: fade-up var(--default-transition-duration) ease-out both;
   }
   .animate-fade-up-delay-1 {
-    animation: fade-up 460ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+    animation: fade-up var(--default-transition-duration) ease-out 40ms both;
   }
   .animate-fade-up-delay-2 {
-    animation: fade-up 460ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+    animation: fade-up var(--default-transition-duration) ease-out 80ms both;
   }
   .bg-ambient-pandan {
     background-image:
@@ -293,30 +284,29 @@
   .bg-brand-banner {
     background-color: var(--primary);
     background-image:
-      radial-gradient(70% 120% at 100% 0%, color-mix(in oklch, var(--primary-foreground) 18%, transparent) 0%, transparent 65%),
+      radial-gradient(70% 120% at 100% 0%, color-mix(in oklch, var(--primary-foreground) 8%, transparent) 0%, transparent 65%),
       radial-gradient(50% 90% at 0% 100%, color-mix(in oklch, var(--foreground) 16%, transparent) 0%, transparent 65%);
-  }
-  .bg-dot-grid {
-    background-image: radial-gradient(color-mix(in oklch, var(--border) 95%, transparent) 1px, transparent 1px);
-    background-size: 20px 20px;
-  }
-  .bg-dot-grid-inverse {
-    background-image: radial-gradient(color-mix(in oklch, var(--primary-foreground) 22%, transparent) 1px, transparent 1px);
-    background-size: 18px 18px;
   }
   .card-surface {
     @apply rounded-2xl border bg-card shadow-xs;
   }
   .card-interactive {
-    @apply rounded-2xl border bg-card shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md active:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0;
+    @apply rounded-2xl border bg-card shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md active:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0;
   }
   @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+    }
     .animate-pop-bump,
-    .animate-subtle-float,
+    .animate-in,
+    .animate-out,
+    .animate-pulse,
     .animate-fade-up,
     .animate-fade-up-delay-1,
     .animate-fade-up-delay-2 {
-      animation: none;
+      animation: none !important;
     }
   }
 }

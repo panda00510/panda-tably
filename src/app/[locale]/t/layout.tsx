@@ -21,9 +21,9 @@ export default function GuestTableLayout({ children }: LayoutProps<"/[locale]/t"
           </div>
           <div className="flex items-center gap-2">
             <Suspense fallback={<div aria-hidden className="h-11 w-28" />}>
-              <LocaleSwitcher touch />
+              <LocaleSwitcher />
             </Suspense>
-            <ThemeToggle touch />
+            <ThemeToggle />
           </div>
         </div>
       </header>

@@ -44,3 +44,6 @@ export const bookingRulesSchema = z
   .refine((r) => r.maxParty >= r.minParty, { path: ["maxParty"], message: "Max party size must be at least the min" });
 
 export type BookingRulesInput = z.infer<typeof bookingRulesSchema>;
+
+/** 客人在确认页自助改时间的次数上限（D28）。 */
+export const MAX_GUEST_CHANGES = 3;

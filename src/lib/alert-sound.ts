@@ -1,7 +1,8 @@
-// 出单页的新单提示音（D17）。设置存在本机 localStorage（每台设备各一份，默认开）；声音用 Web Audio 合成，不需要音频文件。
+// 现场页的提示音：出单页的新单（D17）、桌态看板的客人请求（D31）。两处共用同一个开关，存本机 localStorage（默认开）；
+// 声音用 Web Audio 合成，不需要音频文件。
 // 浏览器的自动播放规则：AudioContext 必须在用户操作（点击 / 按键）里创建或恢复，之前一律是 suspended——
 // 所以页面在第一次点击 / 按键时解锁；解锁前来的新单只能静默（页面上提示「点一下页面启用」）。
-import { useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 const STORAGE_KEY = "panda-tably:kitchen-sound";
 const EVENT = "kitchen-sound-change";
@@ -73,4 +74,43 @@ export function playDing(): boolean {
     osc.stop(start + 0.55);
   }
   return true;
+}
+
+/**
+ * 页面上用提示音需要的全部东西。
+ * ring：开着开关才响（还没解锁时静默）；ready = 已经解锁（页面可以提示「点一下启用」）；toggle：开关，顺便解锁。
+ */
+export function useChime() {
+  const on = useSoundPref();
+  const [ready, setReady] = useState(false);
+  const onRef = useRef(on);
+  useEffect(() => {
+    onRef.current = on;
+  }, [on]);
+  // 浏览器要求先有用户操作才允许出声：第一次点击 / 按键时解锁（或页面上点开关）。
+  // 监听 click 而不是 pointerdown：解锁后「点一下页面启用」那行提示会消失、下面的内容整体上移，
+  // 如果在按下的瞬间就移走，第一下点「已出」会落空（按下和抬起不在同一个按钮上，点击丢失）。
+  useEffect(() => {
+    const unlock = () => {
+      if (unlockAudio()) setReady(true);
+    };
+    window.addEventListener("click", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+    return () => {
+      window.removeEventListener("click", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
+  const ring = useCallback(() => {
+    if (onRef.current) playDing();
+  }, []);
+  const toggle = () => {
+    // 点开关本身就是用户操作：顺便解锁声音，开的时候响一声让人确认听得到。
+    const next = !on;
+    setSoundPref(next);
+    if (unlockAudio()) setReady(true);
+    if (next) setTimeout(playDing, 150); // 等 resume 生效
+  };
+  return { on, ready, ring, toggle };
 }

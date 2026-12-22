@@ -11,7 +11,7 @@ export function GuestErrorView({ error, retry }: { error: unknown; retry: () => 
   useEffect(() => console.error(error), [error]);
   return (
     <div role="alert" className="mx-auto flex max-w-md flex-col items-center px-6 py-16 text-center sm:py-24">
-      <div className="flex size-16 items-center justify-center rounded-3xl bg-destructive/10 text-destructive">
+      <div className="flex size-16 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
         <TriangleAlert aria-hidden className="size-8" />
       </div>
       <h1 className="mt-6 text-xl font-semibold tracking-tight text-balance">{t("title")}</h1>

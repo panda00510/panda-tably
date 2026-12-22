@@ -4,6 +4,7 @@ import { ChevronDown, Globe } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useTransition } from "react";
 import { toast } from "sonner";
+import { confirmLeave } from "@/components/unsaved";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { routing, type Locale } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
@@ -13,9 +14,9 @@ const nativeName = (l: Locale) => new Intl.DisplayNames([l], { type: "language" 
 
 /**
  * onSave：已登录员工切换时，把选择记到账号上（server action）。保存失败不拦着切换，只提示一下。
- * 用到 onSave 的页面必须挂了 <Toaster />。touch：食客页用，点击区域做到 44px。
+ * 用到 onSave 的页面必须挂了 <Toaster />。
  */
-export function LocaleSwitcher({ className, onSave, touch }: { className?: string; onSave?: (locale: Locale) => Promise<void>; touch?: boolean }) {
+export function LocaleSwitcher({ className, onSave }: { className?: string; onSave?: (locale: Locale) => Promise<void> }) {
   const t = useTranslations("LocaleSwitcher");
   const locale = useLocale();
   const router = useRouter();
@@ -33,12 +34,13 @@ export function LocaleSwitcher({ className, onSave, touch }: { className?: strin
         aria-label={t("label")}
         onChange={(e) => {
           const next = e.target.value as Locale;
+          if (!confirmLeave()) return; // 受控的 <select> 会自己弹回原值
           startTransition(async () => {
             if (onSave) await onSave(next).catch(() => toast.error(t("saveFailed")));
             router.replace(pathname, { locale: next });
           });
         }}
-        className={cn("cursor-pointer appearance-none rounded-lg border border-input bg-background pr-8 pl-8 font-medium text-foreground shadow-xs transition-colors outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-wait disabled:opacity-60", touch ? "h-11" : "h-9")}
+        className="h-11 cursor-pointer appearance-none rounded-lg border border-input bg-background pr-8 pl-8 font-medium text-foreground shadow-xs transition-colors outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-wait disabled:opacity-60"
       >
         {routing.locales.map((l) => (
           <option key={l} value={l}>

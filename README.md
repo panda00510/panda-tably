@@ -33,7 +33,9 @@ pnpm dev                 # http://localhost:3000
 | `pnpm dev` / `pnpm build` / `pnpm start` | 开发 / 生产构建 / 启动生产构建（`start` 在 standalone 输出下会有一条提示，仍可用于本机验证） |
 | `pnpm check` | 提交前必跑：lint + 类型检查 + 全部测试 |
 | `pnpm test` / `pnpm test:watch` | Vitest。只连 `TEST_DATABASE_URL` 指向的测试库，绝不碰开发库 |
-| `pnpm e2e` | Playwright 端到端冒烟（订座 → 入座 → 点单 → 出单 → 结账 → 清台，中英各一遍 + 总部页）。用专用库 `panda_tably_e2e`，每次重建；`E2E_SKIP_BUILD=1` 跳过构建。新加坡时间 23:15 后当天时间格不够，会直接报错 |
+| `pnpm e2e` | Playwright 端到端测试，见「端到端与验收测试」。用专用库 `panda_tably_e2e`，每次重建；`E2E_SKIP_BUILD=1` 跳过构建。端口 3200 被占会说明是谁占着（不会代为结束进程）。任何时刻都能跑：测试门店放在一个「现在约上午 10 点」的固定偏移时区 |
+| `pnpm local` | 本机一键运行生产构建（网站 + worker），见「本机一键运行」 |
+| `pnpm demo` / `pnpm demo:start` | 重建演示库 `panda_tably_demo`（周五晚高峰现场，密码打印一次）/ 用它起开发服务器 |
 | `pnpm db:up` / `db:down` | 起 / 停本地数据库容器 |
 | `pnpm db:generate` | 改了某个模块的 `schema.ts` 后生成迁移文件 |
 | `pnpm db:migrate` | 应用迁移（开发和生产都用它） |
@@ -43,6 +45,17 @@ pnpm dev                 # http://localhost:3000
 | `pnpm worker` | 通知 worker（常驻进程） |
 | `pnpm backup` | 数据库备份（`pg_dump -Fc`，保留最近 N 份），见「备份与恢复演练」 |
 | `pnpm backup:check` | 恢复演练：把最新备份恢复到临时库、核对行数、删掉临时库 |
+
+### 端到端与验收测试
+
+| 文件（`e2e/`） | 查什么 |
+|---|---|
+| `smoke.spec.ts` | 订座 → 入座 → 点单 → 出单 → 结账 → 清台、客人自助改时间和取消（中英）；订座 ≤ 4 次点击且 < 30 秒 |
+| `ordering` / `reservations` / `menu` / `setup` / `hq` `.spec.ts` | 叫服务员与结账、时间轴订座与候位、菜品照片、开店清单、总部页与权限 |
+| `acceptance.spec.ts` | 1024×768 不滚动看得见 ≥ 15 张桌、时间轴 ≥ 7 行；散客开台 ≤ 2 次点击；无选项的菜 1 次点击进购物车 |
+| `a11y.spec.ts` | 食客页与员工主要页面：360 / 375 / 768 / 1024 无横向溢出、点按目标 ≥ 44px、axe 无严重问题（含弹层开着时）；订座到结账纯键盘走一遍 |
+| `concurrency.spec.ts` | 两个浏览器同时：抢最后一张桌、同桌同时下单、两人安排同一组候位、收款时又下单 |
+| `network.spec.ts` | 点单页断网、回信丢失不会丢购物车或重复下单；响应慢时出骨架屏 |
 
 ### 目录
 
@@ -55,6 +68,38 @@ scripts/              seed、worker、create-staff
 drizzle/              迁移文件（drizzle-kit 生成，进版本库）
 messages/             界面文案：en.json、zh.json
 ```
+
+## 本机一键运行（接近生产）
+
+`pnpm dev` 是开发服务器；要在这台电脑上像正式环境那样用，跑：
+
+```bash
+pnpm db:up        # Docker Desktop 开着
+pnpm local        # 生产构建 → 迁移 .env 里的库 → 起网站和通知 worker，http://localhost:3310
+```
+
+按 Ctrl-C 同时停掉两个进程。worker 意外退出会打印原因并自动重启；网站进程退出则整套停掉。数据库连不上、端口被占、迁移失败时直接说明原因，不启动任何进程。
+
+| 参数 | 作用 |
+|---|---|
+| `--demo` | 改用演示库 `panda_tably_demo`，不碰自己的数据，不带 WhatsApp 凭据。先跑一次 `pnpm demo`（员工密码打印一次）。演示现场的时间是相对造数据那一刻的：想看「正忙的晚市」，看之前重跑 `pnpm demo`（会清掉演示库） |
+| `--lan` | 监听局域网，二维码指向本机的局域网地址，同一 Wi-Fi 的手机能扫码点单。限制见下 |
+| `--skip-build` | 直接启动上一次的构建，约 1 秒起来 |
+| `--port N` | 端口，默认 3310；也可以在 `.env` 写 `LOCAL_PORT` |
+
+- 产物全在项目的 `.local/`（不进版本库），和 `.next` 分开，所以开发服务器不用停。`.local/` 里没有 `.env`，密钥只通过进程环境变量传。删掉它只是下次要重新构建。另一个 `pnpm local` 还在跑时不能重建（换端口加 `--skip-build` 可以）。
+- 改了代码要重跑 `pnpm local`（不带 `--skip-build`）才生效。
+- **数据备份**：`pnpm local`（不带 `--demo`）用的就是 `.env` 里的库，`pnpm backup` 备的也是它，应用开着也能备。备份默认写到项目里的 `backups/`（不进版本库），要再复制到这台电脑之外；恢复步骤见「备份与恢复演练」。
+- **开机自动启动**：脚本不装任何开机启动项或系统服务。需要的话自己用 macOS 的 launchd（或「登录项」）调 `pnpm local --skip-build`，并确保 Docker Desktop 也随开机启动。
+
+### `--lan` 走的是明文 http
+
+同一个网络里的任何人都能打开订座页、点单页和员工登录页，只在信得过的 Wi-Fi 上用。另外：
+
+- **员工只能在这台电脑上经 `http://localhost:3310` 登录。** 别的设备登录看似成功，下一步就被踢回登录页：登录 cookie 带 `Secure` 属性，浏览器在局域网 http 地址上不保存它。没有放开这一条；要在平板上用员工端，得配 HTTPS（见「部署」）。
+- 食客点单、订座照常。订座成功页的「分享 / 复制链接」和点单页的屏幕常亮在 http 下不可用。
+- 电脑换了网络、IP 变了要重启，桌上的二维码也要重打。
+- 生产模式本来要求 `APP_URL` 是 https。`pnpm local --lan` 会设 `ALLOW_LAN_HTTP=1`，只放行私网 IPv4 的 http 地址；正式部署不要设它。
 
 ## 环境变量
 

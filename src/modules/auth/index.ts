@@ -16,6 +16,7 @@ export {
   type Staff,
 } from "./service";
 export {
+  countActiveStaffByBranch,
   createStaffAccount,
   listStaff,
   resetStaffPassword,

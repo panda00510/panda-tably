@@ -1,55 +1,62 @@
 "use client";
 
-import { Check, Minus, Plus } from "lucide-react";
+import { Check, Minus, Plus, TriangleAlert } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetTitle } from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
 import { localize } from "@/i18n/localized-text";
 import { cn } from "@/lib/utils";
-import { checkSelection, type GuestDish, type GuestOptionGroup } from "../guest-types";
-import { DishPhoto } from "./dish-photo";
+import { allergenText, DishTagList } from "@/modules/hq-menu/components";
+import { checkSelection, NOTE_MAX, type GuestDish, type GuestOptionGroup } from "../guest-types";
+import { CloseSheetButton } from "./sheet-close";
 import { useMoney } from "./use-money";
 
+type AddDish = (dish: GuestDish, selection: Record<string, string[]>, quantity: number, note: string) => void;
+
 /**
- * 选项弹层：必选 / 可选 / 最多 N 个，实时显示总价；没选齐必选项时「加入」按钮不可点，并说明缺哪一组。
- * 规则和服务端的 priceSelection 一致，服务端提交时还会再校验一次，这里只是让食客少走弯路。
+ * 菜品详情弹层：大图、完整描述、标签和过敏原、选项、给厨房的备注、数量。
+ * 没选齐必选项时「加入」按钮不可点，并说明缺哪一组；规则和服务端的 priceSelection 一致，服务端还会再校验一次。
+ * dish 由外面按 id 从最新菜单里取：弹层开着时售罄或改价，这里马上跟着变。
  */
-export function OptionSheet({
+export function DishSheet({
   dish,
+  soldOut,
   open,
   onOpenChange,
   onAdd,
 }: {
   dish: GuestDish | null;
+  soldOut: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAdd: (dish: GuestDish, selection: Record<string, string[]>, quantity: number) => void;
+  onAdd: AddDish;
 }) {
-  const t = useTranslations("Guest");
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="bottom"
-        closeLabel={t("close")}
-        className="max-h-[92dvh] gap-0 rounded-t-3xl p-0 sm:mx-auto sm:max-w-lg"
-      >
-        <div aria-hidden className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/20" />
+      <SheetContent side="bottom" showCloseButton={false} className="max-h-[92dvh] gap-0 overflow-hidden rounded-t-3xl p-0 sm:mx-auto sm:max-w-lg">
+        <CloseSheetButton />
         {/* 内容用 key 重置：每次打开都是干净的选择。 */}
-        {dish && <OptionForm key={dish.id} dish={dish} onAdd={onAdd} />}
+        {dish && <DishForm key={dish.id} dish={dish} soldOut={soldOut} onAdd={onAdd} />}
       </SheetContent>
     </Sheet>
   );
 }
 
-function OptionForm({ dish, onAdd }: { dish: GuestDish; onAdd: (dish: GuestDish, selection: Record<string, string[]>, quantity: number) => void }) {
+function DishForm({ dish, soldOut, onAdd }: { dish: GuestDish; soldOut: boolean; onAdd: AddDish }) {
   const t = useTranslations("Guest");
+  const td = useTranslations("DishTags");
   const locale = useLocale();
   const money = useMoney();
   const [selection, setSelection] = useState<Record<string, string[]>>({});
   const [quantity, setQuantity] = useState(1);
+  const [note, setNote] = useState("");
+  const [broken, setBroken] = useState(false);
+  const [openedPrice] = useState(dish.priceCents);
   const name = localize(dish.name, locale);
   const description = localize(dish.description, locale);
+  const allergens = allergenText(dish.allergens, td, locale);
 
   const check = checkSelection(dish.optionGroups, selection);
   const missing = check.ok ? null : dish.optionGroups.find((g) => g.id === check.groupId);
@@ -72,15 +79,33 @@ function OptionForm({ dish, onAdd }: { dish: GuestDish; onAdd: (dish: GuestDish,
 
   return (
     <>
-      <SheetHeader className="flex-row items-start gap-3 border-b p-4 pr-14">
-        <DishPhoto src={dish.imageUrl} className="size-16 shrink-0 rounded-xl" />
-        <div className="min-w-0">
-          <SheetTitle className="text-lg leading-snug font-semibold text-balance">{name}</SheetTitle>
-          <SheetDescription className={cn("mt-0.5", !description && "sr-only")}>{description || name}</SheetDescription>
-        </div>
-      </SheetHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {dish.imageUrl && !broken ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={dish.imageUrl} alt="" onError={() => setBroken(true)} className="aspect-[4/3] max-h-[40dvh] w-full bg-muted object-cover" />
+        ) : (
+          <div aria-hidden className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-muted-foreground/20" />
+        )}
+        <div className="space-y-6 px-4 py-5">
+          <header className="space-y-2">
+            <SheetTitle className="pr-12 text-xl leading-snug font-semibold text-balance break-words">{name}</SheetTitle>
+            <p className="text-lg font-semibold tabular-nums">{money(dish.priceCents)}</p>
+            {dish.priceCents !== openedPrice && (
+              <p role="status" className="text-sm font-medium text-status-dining-foreground">
+                {t("priceChanged")}
+              </p>
+            )}
+            <SheetDescription className={cn("text-base leading-relaxed break-words", !description && "sr-only")}>{description || name}</SheetDescription>
+            <DishTagList dish={{ spiceLevel: dish.spiceLevel, tags: dish.tags, allergens: [] }} />
+            <div className="flex gap-2.5 rounded-2xl border bg-muted/40 p-3 text-sm">
+              <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-status-dining-foreground" />
+              <p>
+                <span className="font-medium">{allergens ?? t("allergensUnknown")}</span>
+                <span className="block text-muted-foreground">{t("allergyAdvice")}</span>
+              </p>
+            </div>
+          </header>
 
-      <div className="flex-1 space-y-6 overflow-y-auto px-4 py-5">
         {dish.optionGroups.map((g) => {
           const picks = selection[g.id] ?? [];
           const full = g.maxSelect > 1 && picks.length >= g.maxSelect;
@@ -111,13 +136,15 @@ function OptionForm({ dish, onAdd }: { dish: GuestDish; onAdd: (dish: GuestDish,
                     <label
                       key={o.id}
                       className={cn(
-                        "flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border bg-card px-3.5 py-2.5 shadow-xs transition-all duration-150 active:scale-[0.99] has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+                        "flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border bg-card px-3.5 py-2.5 shadow-xs transition-all active:scale-[0.99] has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
                         checked ? "border-primary bg-brand-soft ring-1 ring-primary/15" : "hover:border-primary/40",
                         full && !checked && "cursor-not-allowed opacity-50 active:scale-100",
                       )}
                     >
                       <input
-                        type="checkbox"
+                        // 必选的单选组是单选框；可不选的要能再点一下取消，仍用复选框。
+                        type={g.minSelect === 1 && g.maxSelect === 1 ? "radio" : "checkbox"}
+                        name={`option-${g.id}`}
                         checked={checked}
                         disabled={full && !checked}
                         onChange={() => toggle(g, o.id)}
@@ -142,21 +169,33 @@ function OptionForm({ dish, onAdd }: { dish: GuestDish; onAdd: (dish: GuestDish,
             </fieldset>
           );
         })}
+          <div className="space-y-2">
+            <label htmlFor="dish-note" className="flex items-baseline justify-between gap-3">
+              <span className="text-base font-semibold">{t("noteLabel")}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {note.length}/{NOTE_MAX}
+              </span>
+            </label>
+            <Textarea id="dish-note" value={note} maxLength={NOTE_MAX} rows={2} placeholder={t("notePlaceholder")} onChange={(e) => setNote(e.target.value)} className="min-h-20 rounded-xl text-base md:text-base" />
+          </div>
+        </div>
       </div>
 
       <SheetFooter className="gap-3 border-t bg-popover p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        {/* 提示行始终占位，选齐前后弹层高度不跳动。 */}
-        <p role="status" className="min-h-5 text-sm text-muted-foreground">
-          {missing && t("chooseGroup", { group: localize(missing.name, locale) })}
-        </p>
+        {/* 有必选项时提示行始终占位，选齐前后弹层高度不跳动；没有必选项就不留空白。 */}
+        {dish.optionGroups.some((g) => g.minSelect > 0) && (
+          <p role="status" className="min-h-5 text-sm text-muted-foreground">
+            {!soldOut && missing && t("chooseGroup", { group: localize(missing.name, locale) })}
+          </p>
+        )}
         <div className="flex items-center gap-3">
-          <div role="group" aria-label={t("quantity")} className="flex items-center rounded-full border bg-background shadow-xs">
+          <div role="group" aria-label={t("quantity")} className="flex items-center rounded-xl border bg-background shadow-xs">
             <button
               type="button"
               aria-label={t("fewer", { name })}
               disabled={quantity <= 1}
               onClick={() => setQuantity((q) => q - 1)}
-              className="flex size-11 items-center justify-center rounded-full transition-all outline-none hover:bg-muted active:scale-90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
+              className="flex size-11 items-center justify-center rounded-xl transition-all outline-none hover:bg-muted active:scale-90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
             >
               <Minus aria-hidden className="size-4" />
             </button>
@@ -168,7 +207,7 @@ function OptionForm({ dish, onAdd }: { dish: GuestDish; onAdd: (dish: GuestDish,
               aria-label={t("more", { name })}
               disabled={quantity >= 20}
               onClick={() => setQuantity((q) => q + 1)}
-              className="flex size-11 items-center justify-center rounded-full transition-all outline-none hover:bg-muted active:scale-90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
+              className="flex size-11 items-center justify-center rounded-xl transition-all outline-none hover:bg-muted active:scale-90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
             >
               <Plus aria-hidden className="size-4" />
             </button>
@@ -176,11 +215,11 @@ function OptionForm({ dish, onAdd }: { dish: GuestDish; onAdd: (dish: GuestDish,
           <Button
             type="button"
             size="lg"
-            disabled={!check.ok}
-            onClick={() => onAdd(dish, selection, quantity)}
+            disabled={!check.ok || soldOut}
+            onClick={() => onAdd(dish, selection, quantity, note)}
             className="h-12 flex-1 justify-between rounded-xl px-4 text-base shadow-sm transition-all active:scale-[0.98]"
           >
-            <span>{t("addToCart")}</span>
+            <span>{soldOut ? t("soldOut") : t("addToCart")}</span>
             <span className="tabular-nums">{money(unit * quantity)}</span>
           </Button>
         </div>

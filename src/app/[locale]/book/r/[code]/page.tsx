@@ -7,8 +7,12 @@ import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localize } from "@/i18n/localized-text";
 import { clientIp } from "@/lib/client-ip";
-import { checkPublicLookup, getReservationByPublicCode, isPublicCode } from "@/modules/reservation";
+import { zonedParts } from "@/lib/time";
+import { getActiveBranchBySlug } from "@/modules/branches";
+import { canSendWhatsApp } from "@/modules/notifications";
+import { checkPublicLookup, getBookingRules, getReservationByPublicCode, isPublicCode } from "@/modules/reservation";
 import { BookingSuccess } from "@/modules/reservation/components";
+import { cancelBookingAction, changeBookingAction, changeSlotsAction } from "./actions";
 
 // 订座确认页：编号不可猜，页面不进搜索引擎；刷新、以后从 WhatsApp 链接点进来都是它。
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -38,13 +42,23 @@ async function Confirmation({ params }: Pick<PageProps<"/[locale]/book/r/[code]"
   const found = await getReservationByPublicCode(code);
   if (!found) notFound(); // 不存在和格式不对对外没有区别
 
-  const locale = await getLocale();
   const { branch } = found;
+  // 门店暂停接单时还能取消，但不能改时间。
+  const [locale, active] = await Promise.all([getLocale(), getActiveBranchBySlug(branch.slug)]);
+  const rules = active ? await getBookingRules(active.id) : null;
+  const now = new Date();
   return (
     <BookingSuccess
+      code={code}
       status={found.status}
       branch={{ slug: branch.slug, name: localize(branch.name, locale), address: localize(branch.address, locale), phone: branch.phone, timeZone: branch.timeZone }}
       reservation={{ startAt: found.startAt.toISOString(), endAt: found.endAt.toISOString(), partySize: found.partySize, guestName: found.guestName, note: found.note }}
+      upcoming={found.startAt > now}
+      changesLeft={found.changesLeft}
+      today={zonedParts(now, branch.timeZone).date}
+      maxDaysAhead={rules?.maxDaysAhead ?? null}
+      notifies={{ confirmed: canSendWhatsApp("reservation_confirmed"), rescheduled: canSendWhatsApp("reservation_rescheduled") }}
+      actions={{ cancel: cancelBookingAction.bind(null, code), change: changeBookingAction.bind(null, code), slots: changeSlotsAction.bind(null, code) }}
     />
   );
 }

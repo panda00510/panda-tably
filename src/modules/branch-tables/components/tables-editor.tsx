@@ -6,6 +6,7 @@ import { useEffect, useOptimistic, useRef, useState, useTransition } from "react
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { confirmLeave } from "@/components/unsaved";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Link } from "@/i18n/navigation";
@@ -109,14 +110,30 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
       } else toast.error(result ? t(`errors.${result.error}`) : t("errors.failed"));
     });
 
-  const newArea = (
-    <Button variant="outline" className="h-9" onClick={() => setAddingArea(true)} disabled={addingArea}>
+  // 换一张桌编辑 / 换区域前，先问一句没保存的改动。
+  const open = (next: Panel) => {
+    if (panel?.kind === "edit" && next?.kind === "edit" && next.id === panel.id) return;
+    if (confirmLeave()) setPanel(next);
+  };
+
+  const newArea = (variant: "default" | "outline") => (
+    <Button
+      variant={variant}
+      className="h-9"
+      disabled={addingArea}
+      onClick={() => {
+        if (!confirmLeave()) return;
+        setPanel(null);
+        setAddingArea(true);
+      }}
+    >
       <FolderPlus aria-hidden />
       {t("newArea")}
     </Button>
   );
 
   const select = (a: EditorArea) => {
+    if (a.id === area?.id || !confirmLeave()) return;
     setAreaPick(a.id);
     setPanel(null);
     setRenaming(false);
@@ -130,7 +147,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
         description={t("description")}
         actions={
           <>
-            {areas.length > 0 && newArea}
+            {areas.length > 0 && newArea("outline")}
             {view.some((x) => x.isActive) && (
               <Button variant="outline" className="h-9" nativeButton={false} render={<Link href={qrSheetHref} />}>
                 <Printer aria-hidden />
@@ -142,7 +159,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
       />
 
       {addingArea && (
-        <div className="rounded-xl border bg-card p-4 sm:p-5">
+        <div className="rounded-2xl border bg-card p-4 sm:p-5">
           <h2 className="mb-3 text-sm font-semibold">{t("newArea")}</h2>
           <AreaNameForm
             locales={locales}
@@ -161,7 +178,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
       )}
 
       {areas.length === 0 && !addingArea && (
-        <EmptyState icon={LayoutGrid} title={t("emptyTitle")} description={t("emptyBody")} action={newArea} />
+        <EmptyState icon={LayoutGrid} title={t("emptyTitle")} description={t("emptyBody")} action={newArea("default")} />
       )}
 
       {area && (
@@ -193,7 +210,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
             <section aria-label={areaName(area)} className="min-w-0 space-y-4">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 {renaming ? (
-                  <div className="w-full rounded-xl border bg-card p-4">
+                  <div className="w-full rounded-2xl border bg-card p-4">
                     <AreaNameForm
                       locales={locales}
                       initial={area.name}
@@ -207,7 +224,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
                     <h2 className="truncate text-sm font-semibold">{areaName(area)}</h2>
                     <p className="text-sm text-muted-foreground">{t("summary", { tables: active.length, seats })}</p>
                     <div className="ml-auto flex items-center gap-1">
-                      <Button className="h-9" onClick={() => setPanel({ kind: "new" })}>
+                      <Button className="h-9" onClick={() => open({ kind: "new" })}>
                         <Plus aria-hidden />
                         {t("addTable")}
                       </Button>
@@ -235,7 +252,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
               </div>
 
               {deleting && (
-                <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-destructive/5 px-4 py-3">
+                <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl bg-destructive/5 px-4 py-3">
                   <p className="flex-1 text-sm">
                     {inArea.length > 0
                       ? t("deleteBlocked", { count: inArea.length })
@@ -257,7 +274,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
                   <FloorPlan
                     tables={placed}
                     selectedId={selectedId}
-                    onSelect={(id) => setPanel({ kind: "edit", id })}
+                    onSelect={(id) => open({ kind: "edit", id })}
                     onMove={move}
                   />
                   <p className="text-sm text-muted-foreground">{t("planHint")}</p>
@@ -268,7 +285,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
                   title={t("noTablesTitle", { area: areaName(area) })}
                   description={t("noTablesBody")}
                   action={
-                    <Button className="h-9" onClick={() => setPanel({ kind: "new" })}>
+                    <Button className="h-9" onClick={() => open({ kind: "new" })}>
                       <Plus aria-hidden />
                       {t("addTable")}
                     </Button>
@@ -277,16 +294,16 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
               )}
 
               {unplaced.length > 0 && (
-                <TableChips title={t("unplaced")} hint={t("unplacedHint")} tables={unplaced} onPick={(id) => setPanel({ kind: "edit", id })} selectedId={editing?.id} />
+                <TableChips title={t("unplaced")} hint={t("unplacedHint")} tables={unplaced} onPick={(id) => open({ kind: "edit", id })} selectedId={editing?.id} />
               )}
               {archived.length > 0 && (
-                <details className="group rounded-xl border bg-card">
+                <details className="group rounded-2xl border bg-card">
                   <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-4 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
                     {t("archivedTitle")}
                     <span className="text-muted-foreground tabular-nums">{archived.length}</span>
                   </summary>
                   <div className="border-t p-4">
-                    <TableChips tables={archived} onPick={(id) => setPanel({ kind: "edit", id })} selectedId={editing?.id} />
+                    <TableChips tables={archived} onPick={(id) => open({ kind: "edit", id })} selectedId={editing?.id} />
                   </div>
                 </details>
               )}
@@ -319,7 +336,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
                 />
               )}
               {!panel && (
-                <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{t("panelEmpty")}</p>
+                <p className="rounded-2xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{t("panelEmpty")}</p>
               )}
             </div>
           </div>

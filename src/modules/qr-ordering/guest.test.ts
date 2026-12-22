@@ -6,6 +6,7 @@ import { diningTables, tableBlocks } from "@/modules/branch-tables/schema"; // e
 import { menuCategories, menuItems } from "@/modules/hq-menu/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createArea, createTable } from "@/modules/branch-tables";
 import { createCategory, createItem, setBranchItem } from "@/modules/hq-menu";
+import { listKitchenTickets, markLineServed } from "./kitchen";
 import { guestAddLine, guestLimit, guestPoll, guestSetQuantity, guestSubmit, getGuestMenu, isGuestToken, withGuestSession } from "./guest";
 import { orderBatches, tableSessions } from "./schema";
 import { closeSession, openTable } from "./service";
@@ -113,6 +114,17 @@ describe("guest entry points", () => {
     expect(await guestSubmit(token, undefined, { expectedVersion: 3, idempotencyKey: key() })).toMatchObject({ ok: false, reason: "empty" });
   });
 
+  test("the ordered list says which dishes are on the table (D32)", async () => {
+    const { branchId, token } = await setup();
+    await guestAddLine(token, undefined, { itemId: tea, clientKey: key() });
+    await guestAddLine(token, undefined, { itemId: tea, quantity: 2, clientKey: key() });
+    await guestSubmit(token, undefined, { expectedVersion: 2, idempotencyKey: key() });
+    const [ticket] = (await listKitchenTickets(branchId)).open;
+    await markLineServed(branchId, ticket!.lines[1]!.id);
+    const poll = await guestPoll(token, undefined);
+    expect(poll).toMatchObject({ ok: true, state: { orders: [{ status: "submitted", lines: [{ quantity: 1, served: false }, { quantity: 2, served: true }] }] } });
+  });
+
   test("rejects bad input and dishes that can't be added without throwing", async () => {
     const { token, branchId } = await setup();
     expect(await guestAddLine(token, undefined, { itemId: "x", clientKey: "k" })).toEqual({ ok: false, reason: "invalid" });
@@ -128,11 +140,11 @@ describe("guest entry points", () => {
     await setBranchItem(branchId, tea, { soldOut: true, priceOverrideCents: 250 });
     const r = await guestPoll(token, undefined);
     if (!r.ok) throw new Error();
-    expect(r.state.availability).toEqual(expect.arrayContaining([[tea, 1], [rice, 0]]));
+    expect(r.state.availability).toEqual(expect.arrayContaining([[tea, 1, 250], [rice, 0, 680]]));
     const menu = (await getGuestMenu(branchId)).flatMap((c) => c.items);
     const teaItem = menu.find((i) => i.id === tea)!;
     expect(teaItem).toMatchObject({ soldOut: true, priceCents: 250 });
-    expect(Object.keys(teaItem).sort()).toEqual(["description", "id", "imageUrl", "name", "optionGroups", "priceCents", "soldOut"]);
+    expect(Object.keys(teaItem).sort()).toEqual(["allergens", "description", "id", "imageUrl", "name", "optionGroups", "priceCents", "soldOut", "spiceLevel", "tags"]);
     await setBranchItem(branchId, tea, { soldOut: false, priceOverrideCents: null });
     await setBranchItem(branchId, rice, { enabled: false });
     expect((await getGuestMenu(branchId)).flatMap((c) => c.items).some((i) => i.id === rice)).toBe(false);

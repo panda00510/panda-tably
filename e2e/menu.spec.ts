@@ -1,0 +1,53 @@
+import { expect, test } from "@playwright/test";
+import sharp from "sharp";
+import { authFile } from "./env";
+import { msg } from "./i18n";
+
+// 菜品照片和标签：总部管理员给一道菜上传照片（现场生成的测试图）、打标签，列表里看得到；删掉照片后地址 404。
+test.describe("菜品照片", () => {
+  test.use({ storageState: authFile("admin") });
+
+  test("上传 → 列表缩略图 → /media 输出 → 删除", async ({ page }) => {
+    const photo = await sharp({ create: { width: 1600, height: 900, channels: 3, background: { r: 120, g: 70, b: 30 } } })
+      .jpeg()
+      .toBuffer();
+    const openDish = () => page.getByRole("link", { name: /^Teh Tarik/ }).click();
+    const save = async () => {
+      await page.getByRole("button", { name: msg("en", "ItemEditor.save"), exact: true }).click();
+      await expect(page).toHaveURL(/\/hq\/menu$/);
+    };
+    const thumbnail = page.getByRole("link", { name: /^Teh Tarik/ }).locator("img");
+
+    await page.goto("/hq/menu");
+    await expect(thumbnail).toHaveCount(0);
+    await openDish();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: msg("en", "PhotoField.add"), exact: true }).click();
+    await (await chooser).setFiles({ name: "teh.jpg", mimeType: "image/jpeg", buffer: photo });
+
+    // 选了照片还没上传就保存：拦住，不丢图。
+    await page.getByRole("button", { name: msg("en", "ItemEditor.save"), exact: true }).click();
+    await expect(page.getByText(msg("en", "ItemEditor.errors.photoPending"))).toBeVisible();
+    await page.getByRole("button", { name: msg("en", "PhotoField.use"), exact: true }).click();
+    await expect(page.getByRole("button", { name: msg("en", "PhotoField.replace"), exact: true })).toBeVisible();
+    await page.getByRole("button", { name: msg("en", "DishTags.diet.signature"), exact: true }).click();
+    await save();
+
+    await expect(thumbnail).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Teh Tarik/ }).getByText(msg("en", "DishTags.diet.signature"), { exact: true })).toBeVisible();
+    const src = (await thumbnail.getAttribute("src"))!;
+    expect(src).toMatch(/^\/media\/[0-9a-f]{64}\.webp$/);
+    const served = await page.request.get(src);
+    expect(served.status()).toBe(200);
+    expect(served.headers()["content-type"]).toBe("image/webp");
+    expect(served.headers()["cache-control"]).toContain("immutable");
+    const meta = await sharp(await served.body()).metadata();
+    expect([meta.width, meta.height]).toEqual([1200, 900]);
+
+    await openDish();
+    await page.getByRole("button", { name: msg("en", "PhotoField.remove"), exact: true }).click();
+    await save();
+    await expect(thumbnail).toHaveCount(0);
+    expect((await page.request.get(src)).status()).toBe(404);
+  });
+});

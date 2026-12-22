@@ -26,7 +26,7 @@ export function BrandMark({
     <span
       aria-hidden
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center shadow-sm transition-transform duration-200 group-hover:scale-105 motion-reduce:transition-none motion-reduce:group-hover:scale-100",
+        "relative inline-flex shrink-0 items-center justify-center shadow-sm transition-transform group-hover:scale-105 motion-reduce:transition-none motion-reduce:group-hover:scale-100",
         inverse
           ? "bg-primary-foreground text-primary ring-1 ring-primary-foreground/30"
           : "bg-brand-banner text-primary-foreground ring-1 ring-primary/20",

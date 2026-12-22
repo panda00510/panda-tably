@@ -1,16 +1,18 @@
-import { getLocale, getTranslations } from "next-intl/server";
+import { getLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { BranchStatusBadge } from "@/components/branch-status-badge";
-import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localize } from "@/i18n/localized-text";
 import { hasRole, requireBranchAccess } from "@/modules/auth";
 import { getBranch, isBranchOpenAt } from "@/modules/branches";
 import { FloorSkeleton } from "@/modules/branch-tables/components";
+import { SetupBanner } from "@/modules/branches/components";
 import { getBookingRules, getStaffFloor } from "@/modules/reservation";
+import { dismissSetupAction } from "../../_setup/actions";
+import { loadChecklist } from "../../_setup/load";
 import { BranchFloor } from "./branch-floor";
-import { clearSessionAction, closeSessionAction, extendSessionAction, loadBillAction, moveSessionAction, openTableAction, payBillAction, seatReservationAction } from "./actions";
+import { clearSessionAction, closeSessionAction, extendSessionAction, loadBillAction, moveSessionAction, openTableAction, payBillAction, resolveRequestAction, seatReservationAction } from "./actions";
 
 export default function BranchPage({ params }: PageProps<"/[locale]/branch/[branchId]">) {
   return (
@@ -29,18 +31,26 @@ async function Branch({ params }: Pick<PageProps<"/[locale]/branch/[branchId]">,
   const branch = await getBranch(id);
   if (!branch) notFound();
 
-  const [t, locale, floor, rules, open] = await Promise.all([
-    getTranslations("BranchOverview"),
+  const [locale, floor, rules, open] = await Promise.all([
     getLocale(),
     getStaffFloor(id),
     getBookingRules(id),
     isBranchOpenAt(branch, new Date()),
   ]);
   const status = !branch.isActive ? "paused" : open ? "open" : "closed";
+  // 开店清单：经理和总部在做完或收起之前看得到。
+  const setup = hasRole(staff, "branch_manager") ? await loadChecklist(id, { admin: staff.role === "hq_admin" }) : null;
 
   return (
-    <div className="space-y-6">
-      <PageHeader title={localize(branch.name, locale)} description={t("description")} actions={<BranchStatusBadge status={status} />} />
+    <div className="space-y-3 lg:-mx-4 lg:-mt-4">
+      {/* 这页要一屏看全场，标题只占一行，不用带说明的 PageHeader */}
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h1 className="min-w-0 text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">{localize(branch.name, locale)}</h1>
+        <BranchStatusBadge status={status} />
+      </header>
+      {setup?.next && !setup.dismissed && (
+        <SetupBanner progress={setup} nextHref={setup.hrefs[setup.next]} listHref={`/branch/${id}/settings/setup`} dismiss={dismissSetupAction.bind(null, id)} />
+      )}
       <BranchFloor
         initial={floor}
         pollUrl={`/api/branch/${id}/floor`}
@@ -55,6 +65,7 @@ async function Branch({ params }: Pick<PageProps<"/[locale]/branch/[branchId]">,
           close: closeSessionAction.bind(null, id),
           extend: extendSessionAction.bind(null, id),
           clear: clearSessionAction.bind(null, id),
+          resolve: resolveRequestAction.bind(null, id),
         }}
       />
     </div>
@@ -63,11 +74,8 @@ async function Branch({ params }: Pick<PageProps<"/[locale]/branch/[branchId]">,
 
 function BranchSkeleton() {
   return (
-    <div aria-busy className="space-y-6">
-      <div className="space-y-2 border-b pb-5">
-        <Skeleton className="h-7 w-56" />
-        <Skeleton className="h-4 w-72 max-w-full" />
-      </div>
+    <div aria-busy className="space-y-3 lg:-mx-4 lg:-mt-4">
+      <Skeleton className="h-7 w-56" />
       <FloorSkeleton />
     </div>
   );

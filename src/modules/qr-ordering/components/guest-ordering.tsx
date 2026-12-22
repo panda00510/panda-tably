@@ -1,27 +1,30 @@
 "use client";
 
-import { ChevronUp, ReceiptText, Search, ShoppingBasket, WifiOff, X } from "lucide-react";
+import { BellRing, ChevronUp, ReceiptText, Search, ShoppingBasket, SlidersHorizontal, WifiOff, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { localize } from "@/i18n/localized-text";
 import { cn } from "@/lib/utils";
-import type { GuestCategory, GuestDish, GuestState } from "../guest-types";
+import type { GuestCategory, GuestDish, GuestRequest, GuestState } from "../guest-types";
 import { CartSheet, type SheetTab } from "./cart-sheet";
 import { DishCard } from "./dish-card";
+import { DishSheet } from "./dish-sheet";
+import { FilterSheet } from "./filter-sheet";
 import { GuestStore, type GuestActions, type PollResult } from "./guest-store";
-import { NotSeated } from "./not-seated";
-import { OptionSheet } from "./option-sheet";
+import { askStaff, filterCount, NO_FILTERS, visibleMenu, type MenuFilters } from "./menu-filter";
+import { ServiceSheet } from "./service-sheet";
 import { useMoney } from "./use-money";
+import { rememberVisit, VisitEnded } from "./visit-ended";
 
 const POLL_MS = 4000;
 
 // 幂等键 / clientKey：crypto.getRandomValues 在局域网 http 调试页也能用（randomUUID 不行）。
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-async function fetchState(token: string): Promise<PollResult> {
-  const res = await fetch(`/api/t/${encodeURIComponent(token)}/state`, { cache: "no-store" });
+async function fetchState(token: string, sessionKey: string): Promise<PollResult> {
+  const res = await fetch(`/api/t/${encodeURIComponent(token)}/state?s=${encodeURIComponent(sessionKey)}`, { cache: "no-store" });
   if (res.status === 404 || res.status === 410) return { status: "closed" };
   if (res.status === 429) return { status: "limited" };
   if (!res.ok) return { status: "error" };
@@ -29,12 +32,14 @@ async function fetchState(token: string): Promise<PollResult> {
 }
 
 /**
- * 食客扫码点单（免登录）：分类吸顶 → 菜品卡片 → 选项弹层 → 底部悬浮购物车 → 购物车 / 已点弹层。
+ * 食客扫码点单（免登录）：窄页头（门店、桌号、叫服务员）→ 吸顶的搜索 / 筛选 / 分类 → 菜单 → 底部悬浮购物车。
+ * 菜品详情、购物车与账单、叫服务员、筛选各是一个底部弹层。
  * 状态都在 GuestStore 里（乐观更新、串行提交、轮询同步）；这里只负责展示和把点按转成意图。
  * 菜名等多语言内容整份传过来，在浏览器里按本机语种选字，同桌不同手机可以各用各的语种。
  */
 export function GuestOrdering({
   token,
+  sessionKey,
   branchName,
   tableCode,
   menu,
@@ -42,6 +47,8 @@ export function GuestOrdering({
   actions,
 }: {
   token: string;
+  /** 这一拨客人的会话凭据：轮询带上它，换了一拨客人后这个页面就结束。 */
+  sessionKey: string;
   branchName: string;
   tableCode: string;
   menu: GuestCategory[];
@@ -52,14 +59,19 @@ export function GuestOrdering({
   const locale = useLocale();
   const router = useRouter();
   const money = useMoney();
-  const [store] = useState(() => new GuestStore({ token, initial, actions, fetchState: () => fetchState(token), newKey }));
+  const [store] = useState(() => new GuestStore({ token, initial, actions, fetchState: () => fetchState(token, sessionKey), newKey }));
   const view = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 
   const [cartOpen, setCartOpen] = useState(false);
   const [tab, setTab] = useState<SheetTab>("cart");
-  const [optionDish, setOptionDish] = useState<GuestDish | null>(null);
-  const [optionOpen, setOptionOpen] = useState(false);
+  const [dishId, setDishId] = useState<number | null>(null);
+  const [dishOpen, setDishOpen] = useState(false);
+  const [serviceOpen, setServiceOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filters, setFilters] = useState<MenuFilters>(NO_FILTERS);
   const [query, setQuery] = useState("");
+
+  useEffect(() => rememberVisit(token, sessionKey), [token, sessionKey]);
 
   // 每 4 秒对一次账；标签页在后台就暂停，切回来马上补一次。
   useEffect(() => {
@@ -91,22 +103,27 @@ export function GuestOrdering({
     toast.error(t(`notice.${n.kind}`, { seconds: n.seconds ?? 5, max: 50 }));
   }, [view.notice, t]);
 
-  const normalizedQuery = query.trim().toLowerCase();
-  const visibleMenu = useMemo(() => {
-    if (!normalizedQuery) return menu;
-    return menu
-      .map((c) => ({
-        ...c,
-        items: c.items.filter((d) => {
-          const name = localize(d.name, locale).toLowerCase();
-          const desc = localize(d.description, locale).toLowerCase();
-          return name.includes(normalizedQuery) || desc.includes(normalizedQuery);
-        }),
-      }))
-      .filter((c) => c.items.length > 0);
-  }, [menu, normalizedQuery, locale]);
+  // 服务员处理完了：给个回音（不管弹层开没开）。
+  const lastRequests = useRef<GuestRequest[]>(initial.requests);
+  useEffect(() => {
+    for (const r of view.requests)
+      if (r.status === "done" && lastRequests.current.some((x) => x.kind === r.kind && x.status === "waiting"))
+        toast.success(t("service.handled", { what: t(`service.kind.${r.kind}`) }));
+    lastRequests.current = view.requests;
+  }, [view.requests, t]);
 
-  if (view.closed) return <NotSeated variant="closed" />;
+  // 售罄和价格以最新一次同步为准（弹层开着时改价、售罄也马上反映）。
+  const live = useMemo(
+    () => menu.map((c) => ({ ...c, items: c.items.map((d) => ({ ...d, soldOut: view.soldOut[d.id] ?? d.soldOut, priceCents: view.price[d.id] ?? d.priceCents })) })),
+    [menu, view.soldOut, view.price],
+  );
+  const shown = useMemo(() => visibleMenu(live, query, filters, locale, (d) => d.soldOut), [live, query, filters, locale]);
+  const total = live.reduce((n, c) => n + c.items.length, 0);
+  const left = shown.reduce((n, c) => n + c.items.length, 0);
+  const narrowed = filterCount(filters) > 0;
+  const dish = live.flatMap((c) => c.items).find((d) => d.id === dishId) ?? null;
+
+  if (view.closed) return <VisitEnded token={token} sessionKey={sessionKey} />;
 
   const openCart = (to: SheetTab) => {
     setTab(to);
@@ -116,99 +133,128 @@ export function GuestOrdering({
     setCartOpen(open);
     if (!open) store.resetSubmit(); // 关掉弹层 = 看过了结果（已发送 / 过期提示）
   };
-  const pickOptions = (dish: GuestDish) => {
-    setOptionDish(dish);
-    setOptionOpen(true);
+  const openDish = (d: GuestDish) => {
+    setDishId(d.id);
+    setDishOpen(true);
+  };
+  const hint = (d: GuestDish) => {
+    const ask = askStaff(d, filters);
+    return [ask.allergens && t("filters.askAllergens"), ask.spice && t("filters.askSpice")].filter(Boolean).join(" · ") || undefined;
   };
   const hasOrders = view.orders.length > 0;
   const showBar = view.lines.length > 0 || hasOrders;
+  const waiting = view.requests.filter((r) => r.status === "waiting").length;
 
   return (
     <div className={cn("pb-6", showBar && "pb-28")}>
-      <div className="mx-auto max-w-4xl px-4 pt-4 pb-3 sm:pt-6">
-        <div className="relative overflow-hidden rounded-3xl bg-brand-banner p-5 text-primary-foreground shadow-lg sm:p-7">
-          <div aria-hidden className="pointer-events-none absolute inset-0 bg-dot-grid-inverse opacity-45" />
-          <div className="relative flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex shrink-0 items-center rounded-full bg-primary-foreground px-3 py-1 text-xs font-semibold whitespace-nowrap text-primary shadow-xs">
-              {t("table", { code: tableCode })}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-foreground/15 px-2.5 py-1 text-xs font-medium backdrop-blur-xs">
-              <span className="relative flex size-2">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary-foreground opacity-75 motion-reduce:animate-none" />
-                <span className="relative inline-flex size-2 rounded-full bg-primary-foreground" />
-              </span>
-              {t("liveSync")}
-            </span>
-          </div>
-          <h1 className="relative mt-4 font-display text-2xl font-semibold tracking-tight text-balance sm:text-4xl">{branchName}</h1>
-          <p className="relative mt-1.5 text-sm opacity-90">{t("tagline")}</p>
+      <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 pt-3 pb-1">
+        <div className="min-w-0">
+          <h1 className="font-display text-lg leading-snug font-semibold tracking-tight [overflow-wrap:anywhere]">{branchName}</h1>
+          <p className="text-sm text-muted-foreground">
+            <span className="font-semibold text-foreground">{t("table", { code: tableCode })}</span> · {t("sharedCart")}
+          </p>
         </div>
-
-        {menu.length > 0 && (
-          <div className="relative z-10 mx-2 -mt-5 sm:mx-4">
-            <Search aria-hidden className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("searchPlaceholder")}
-              aria-label={t("searchPlaceholder")}
-              className="h-12 w-full rounded-full border border-border/80 bg-card pr-11 pl-11 text-base text-foreground shadow-md outline-none transition-all placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label={t("searchClear")}
-                onClick={() => setQuery("")}
-                className="absolute top-1/2 right-2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <X aria-hidden className="size-4" />
-              </button>
-            )}
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={() => setServiceOpen(true)}
+          className={cn(
+            "flex h-11 shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-medium shadow-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+            waiting > 0 ? "border-primary bg-brand-soft text-brand" : "bg-card hover:bg-muted",
+          )}
+        >
+          <BellRing aria-hidden className="size-4" />
+          {waiting > 0 ? t("service.waiting") : t("service.open")}
+        </button>
       </div>
 
       {view.offline && (
-        <div className="mx-auto max-w-4xl px-4 pb-3">
-          <div role="status" className="flex items-center gap-2 rounded-xl border border-status-dining/40 bg-status-dining-soft px-3 py-2 text-sm text-status-dining-foreground">
+        <div className="mx-auto max-w-4xl px-4 py-2">
+          <div role="status" className="flex items-center gap-2 rounded-2xl border border-status-dining/40 bg-status-dining-soft px-3 py-2 text-sm text-status-dining-foreground">
             <WifiOff aria-hidden className="size-4 shrink-0" />
             {t("offline")}
           </div>
         </div>
       )}
 
-      {!normalizedQuery && <CategoryTabs menu={menu} />}
+      {menu.length > 0 && (
+        <div className="sticky top-14 z-10 border-b bg-background/95 backdrop-blur">
+          <div className="mx-auto flex max-w-4xl gap-2 px-4 pt-2 pb-2">
+            <div className="relative min-w-0 flex-1">
+              <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("searchPlaceholder")}
+                aria-label={t("searchPlaceholder")}
+                className="h-11 w-full rounded-xl border border-border/80 bg-card pr-11 pl-10 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:hidden"
+              />
+              {query && (
+                <button type="button" aria-label={t("searchClear")} onClick={() => setQuery("")} className="absolute top-0 right-0 flex size-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground">
+                  <X aria-hidden className="size-4" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setFilterOpen(true)}
+              className={cn(
+                "flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3.5 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                narrowed ? "border-primary bg-brand-soft text-brand" : "bg-card hover:bg-muted",
+              )}
+            >
+              <SlidersHorizontal aria-hidden className="size-4" />
+              {t("filters.open")}
+              {narrowed && <span className="tabular-nums">{filterCount(filters)}</span>}
+            </button>
+          </div>
+          {narrowed && (
+            <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 pb-1">
+              <p role="status" className="text-sm text-muted-foreground">
+                {t("filters.left", { count: left, total })}
+              </p>
+              <button type="button" onClick={() => setFilters(NO_FILTERS)} className="flex h-11 shrink-0 items-center gap-1 rounded-full px-3 text-sm font-semibold text-brand outline-none hover:bg-brand-soft focus-visible:ring-3 focus-visible:ring-ring/50">
+                <X aria-hidden className="size-4" />
+                {t("filters.clear")}
+              </button>
+            </div>
+          )}
+          {!query.trim() && <CategoryTabs menu={shown} />}
+        </div>
+      )}
 
-      <div className="mx-auto max-w-4xl space-y-8 px-4 pt-5">
+      <div className="mx-auto max-w-4xl space-y-7 px-4 pt-4">
         {menu.length === 0 ? (
           <div className="rounded-2xl border border-dashed bg-card px-6 py-14 text-center">
             <h2 className="text-base font-semibold">{t("menuEmpty.title")}</h2>
             <p className="mx-auto mt-1 max-w-xs text-sm text-muted-foreground">{t("menuEmpty.body")}</p>
           </div>
-        ) : visibleMenu.length === 0 ? (
+        ) : shown.length === 0 ? (
           <div className="rounded-2xl border border-dashed bg-card px-6 py-12 text-center">
             <Search aria-hidden className="mx-auto size-7 text-muted-foreground/60" />
-            <p className="mt-3 text-sm font-medium text-muted-foreground">{t("searchNoMatch", { query: query.trim() })}</p>
+            <p className="mt-3 text-sm font-medium text-muted-foreground">{query.trim() ? t("searchNoMatch", { query: query.trim() }) : t("filters.none")}</p>
+            {narrowed && (
+              <button type="button" onClick={() => setFilters(NO_FILTERS)} className="mt-3 h-11 rounded-full border bg-card px-5 text-sm font-semibold outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
+                {t("filters.clear")}
+              </button>
+            )}
           </div>
         ) : (
-          visibleMenu.map((c) => (
-            <section key={c.id} id={`cat-${c.id}`} aria-labelledby={`cat-title-${c.id}`} className="scroll-mt-32">
-              <div className="mb-3.5 flex items-center justify-between gap-2">
-                <h2 id={`cat-title-${c.id}`} className="text-lg font-semibold tracking-tight">
-                  {localize(c.name, locale)}
-                </h2>
-                <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">{c.items.length}</span>
-              </div>
-              <ul className="grid gap-3.5 md:grid-cols-2">
-                {c.items.map((dish) => (
+          shown.map((c) => (
+            <section key={c.id} id={`cat-${c.id}`} aria-labelledby={`cat-title-${c.id}`} className="scroll-mt-44">
+              <h2 id={`cat-title-${c.id}`} className="mb-3 text-lg font-semibold tracking-tight">
+                {localize(c.name, locale)}
+              </h2>
+              <ul className="grid gap-3 md:grid-cols-2">
+                {c.items.map((d) => (
                   <DishCard
-                    key={dish.id}
-                    dish={dish}
-                    soldOut={view.soldOut[dish.id] ?? dish.soldOut}
-                    quantity={view.qtyByItem[dish.id] ?? 0}
-                    onBump={(d, delta) => store.bumpSimple(d, delta)}
-                    onPickOptions={pickOptions}
+                    key={d.id}
+                    dish={d}
+                    soldOut={d.soldOut}
+                    quantity={view.qtyByItem[d.id] ?? 0}
+                    hint={hint(d)}
+                    onBump={(x, delta) => store.bumpSimple(x, delta)}
+                    onOpen={openDish}
                   />
                 ))}
               </ul>
@@ -217,52 +263,66 @@ export function GuestOrdering({
         )}
       </div>
 
-      <OptionSheet
-        dish={optionDish}
-        open={optionOpen}
-        onOpenChange={setOptionOpen}
-        onAdd={(dish, selection, quantity) => {
-          store.addWithOptions(dish, selection, quantity);
-          setOptionOpen(false);
+      <DishSheet
+        dish={dish}
+        soldOut={dish?.soldOut ?? false}
+        open={dishOpen && dish !== null}
+        onOpenChange={setDishOpen}
+        onAdd={(d, selection, quantity, note) => {
+          store.add(d, selection, quantity, note);
+          setDishOpen(false);
         }}
       />
-
-      <CartSheet open={cartOpen} onOpenChange={onCartOpenChange} tab={tab} onTab={setTab} tableCode={tableCode} view={view} store={store} />
+      <FilterSheet open={filterOpen} onOpenChange={setFilterOpen} filters={filters} onChange={setFilters} left={left} />
+      <ServiceSheet open={serviceOpen} onOpenChange={setServiceOpen} requests={view.requests} onAsk={(kind, on) => store.service(kind, on)} />
+      <CartSheet token={token} open={cartOpen} onOpenChange={onCartOpenChange} tab={tab} onTab={setTab} tableCode={tableCode} view={view} store={store} />
 
       {showBar && (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="mx-auto max-w-4xl">
+          <div className="mx-auto flex max-w-4xl gap-2">
             {view.lines.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => openCart("cart")}
-                className="pointer-events-auto flex h-14 w-full items-center gap-3 rounded-2xl bg-primary px-4 text-primary-foreground shadow-float ring-1 ring-primary-foreground/15 outline-none transition-all duration-150 animate-in slide-in-from-bottom-4 fade-in hover:brightness-105 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.985] motion-reduce:animate-none motion-reduce:transition-none"
-              >
-                <span className="relative flex size-9 items-center justify-center rounded-full bg-primary-foreground/15">
-                  <ShoppingBasket aria-hidden className="size-5" />
-                  {view.count > 0 && (
-                    <span
-                      key={view.count}
-                      aria-hidden
-                      className="absolute -top-1 -right-1 flex min-w-5 items-center justify-center rounded-full bg-primary-foreground px-1 text-xs font-bold text-primary tabular-nums animate-pop-bump"
-                    >
-                      {view.count}
-                    </span>
-                  )}
-                </span>
-                <span className="flex-1 text-left text-base font-semibold">
-                  {t("viewCart")}
-                  <span className="sr-only"> ({t("itemCount", { count: view.count })})</span>
-                  {view.problemCount > 0 && <span className="ml-2 rounded-md bg-primary-foreground/20 px-1.5 py-0.5 text-xs font-medium">{t("needsAttention")}</span>}
-                </span>
-                <span className="text-base font-semibold tabular-nums">{money(view.subtotalCents)}</span>
-                <ChevronUp aria-hidden className="size-5 opacity-70" />
-              </button>
+              <>
+                {hasOrders && (
+                  <button
+                    type="button"
+                    aria-label={t("viewOrdered")}
+                    onClick={() => openCart("ordered")}
+                    className="pointer-events-auto flex size-14 shrink-0 items-center justify-center rounded-2xl border bg-card text-brand shadow-float outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    <ReceiptText aria-hidden className="size-5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openCart("cart")}
+                  className="pointer-events-auto flex h-14 min-w-0 flex-1 items-center gap-3 rounded-2xl bg-primary px-4 text-primary-foreground shadow-float ring-1 ring-primary-foreground/15 outline-none transition-transform animate-in slide-in-from-bottom-4 fade-in focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.985] motion-reduce:animate-none motion-reduce:transition-none"
+                >
+                  <span className="relative flex size-9 items-center justify-center rounded-full bg-primary-foreground/15">
+                    <ShoppingBasket aria-hidden className="size-5" />
+                    {view.count > 0 && (
+                      <span
+                        key={view.count}
+                        aria-hidden
+                        className="absolute -top-1 -right-1 flex min-w-5 items-center justify-center rounded-full bg-primary-foreground px-1 text-xs font-bold text-primary tabular-nums animate-pop-bump motion-reduce:animate-none"
+                      >
+                        {view.count}
+                      </span>
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1 text-left text-base font-semibold">
+                    {t("viewCart")}
+                    <span className="sr-only"> ({t("itemCount", { count: view.count })})</span>
+                    {view.problemCount > 0 && <span className="ml-2 rounded-md bg-primary-foreground/20 px-1.5 py-0.5 text-xs font-medium">{t("needsAttention")}</span>}
+                  </span>
+                  <span className="text-base font-semibold tabular-nums">{money(view.subtotalCents)}</span>
+                  <ChevronUp aria-hidden className="size-5 opacity-70" />
+                </button>
+              </>
             ) : (
               <button
                 type="button"
                 onClick={() => openCart("ordered")}
-                className="pointer-events-auto flex h-14 w-full items-center gap-3 rounded-2xl border bg-card px-4 shadow-float outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.99]"
+                className="pointer-events-auto flex h-14 w-full items-center gap-3 rounded-2xl border bg-card px-4 shadow-float outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.99] motion-reduce:active:scale-100"
               >
                 <ReceiptText aria-hidden className="size-5 text-brand" />
                 <span className="flex-1 text-left text-base font-semibold">{t("viewOrdered")}</span>
@@ -276,11 +336,12 @@ export function GuestOrdering({
   );
 }
 
-/** 分类吸顶标签：点击滚到对应分类，滚动时高亮当前所在分类，并把高亮的标签带进可视范围。 */
+/** 分类标签（在吸顶区里）：点击滚到对应分类，滚动时高亮当前所在分类，并把高亮的标签带进可视范围。 */
 function CategoryTabs({ menu }: { menu: GuestCategory[] }) {
   const t = useTranslations("Guest");
   const locale = useLocale();
-  const [active, setActive] = useState<number | null>(menu[0]?.id ?? null);
+  const [scrolled, setActive] = useState<number | null>(null);
+  const active = menu.some((c) => c.id === scrolled) ? scrolled : (menu[0]?.id ?? null);
   const barRef = useRef<HTMLDivElement>(null);
   const clickedAt = useRef(0);
 
@@ -289,11 +350,14 @@ function CategoryTabs({ menu }: { menu: GuestCategory[] }) {
     const update = () => {
       frame = 0;
       if (Date.now() - clickedAt.current < 700) return; // 点击后的平滑滚动期间不跟着乱跳
+      const line = (barRef.current?.getBoundingClientRect().bottom ?? 0) + 32;
       let current = menu[0]?.id ?? null;
       for (const c of menu) {
         const el = document.getElementById(`cat-${c.id}`);
-        if (el && el.getBoundingClientRect().top <= 140) current = c.id;
+        if (el && el.getBoundingClientRect().top <= line) current = c.id;
       }
+      // 滚到底了：最后一个分类可能永远到不了吸顶线，直接高亮它。
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) current = menu.at(-1)?.id ?? current;
       setActive(current);
     };
     const onScroll = () => {
@@ -306,15 +370,17 @@ function CategoryTabs({ menu }: { menu: GuestCategory[] }) {
     };
   }, [menu]);
 
+  const smooth = () => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
   useEffect(() => {
-    const el = barRef.current?.querySelector<HTMLElement>(`[data-cat="${active}"]`);
-    if (el && barRef.current) barRef.current.scrollTo({ left: el.offsetLeft - barRef.current.clientWidth / 2 + el.clientWidth / 2, behavior: "smooth" });
+    const bar = barRef.current;
+    const el = bar?.querySelector<HTMLElement>(`[data-cat="${active}"]`);
+    if (el && bar) bar.scrollTo({ left: el.offsetLeft - bar.clientWidth / 2 + el.clientWidth / 2, behavior: smooth() });
   }, [active]);
 
   if (menu.length < 2) return null;
   return (
-    <nav aria-label={t("categories")} className="sticky top-14 z-10 border-b bg-background/90 backdrop-blur">
-      <div ref={barRef} className="mx-auto flex max-w-4xl gap-2 overflow-x-auto px-4 py-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <nav aria-label={t("categories")}>
+      <div ref={barRef} className="relative mx-auto flex max-w-4xl gap-2 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {menu.map((c) => (
           <button
             key={c.id}
@@ -324,13 +390,11 @@ function CategoryTabs({ menu }: { menu: GuestCategory[] }) {
             onClick={() => {
               clickedAt.current = Date.now();
               setActive(c.id);
-              document.getElementById(`cat-${c.id}`)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+              document.getElementById(`cat-${c.id}`)?.scrollIntoView({ behavior: smooth(), block: "start" });
             }}
             className={cn(
-              "h-10 shrink-0 rounded-full border px-4 text-sm font-medium transition-all duration-150 outline-none select-none active:scale-95 focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none",
-              active === c.id
-                ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                : "bg-card text-muted-foreground hover:border-primary/40 hover:bg-brand-soft hover:text-foreground",
+              "h-11 min-w-11 shrink-0 rounded-full border px-4 text-sm font-medium outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50",
+              active === c.id ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
             {localize(c.name, locale)}

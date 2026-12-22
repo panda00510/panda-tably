@@ -83,3 +83,13 @@ export function getAvailableSlots(input: AvailabilityInput): Date[] {
   }
   return [...starts].sort((a, b) => a - b).map((t) => new Date(t));
 }
+
+/** 时间被占了时给出的备选：离想要的时间最近的几个起点（不含它本身），按时间升序。 */
+export function nearestSlots(slots: readonly Date[], around: Date, count = 3): Date[] {
+  const gap = (s: Date) => Math.abs(s.getTime() - around.getTime());
+  return slots
+    .filter((s) => gap(s) > 0)
+    .sort((a, b) => gap(a) - gap(b))
+    .slice(0, count)
+    .sort((a, b) => a.getTime() - b.getTime());
+}

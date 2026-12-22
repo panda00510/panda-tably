@@ -19,6 +19,8 @@ import { getMember, getMemberByPhone, listMembers, maskPhone } from "@/modules/m
 import { members } from "@/modules/members/schema"; // eslint-disable-line no-restricted-imports -- 测试清理与断言
 import { notificationOutbox } from "@/modules/notifications/schema"; // eslint-disable-line no-restricted-imports -- 测试清理与断言
 import {
+  addToWaitlist,
+  getWaitlist,
   cancelReservation,
   completeReservationForSession,
   createReservation,
@@ -227,6 +229,23 @@ describe("anonymiseMemberData", () => {
       UNION ALL SELECT 'reservations' FROM reservations WHERE phone = ${phone} OR guest_name LIKE ${`%${PAT}%`}
       UNION ALL SELECT 'outbox' FROM notification_outbox WHERE recipient = ${phone} OR params::text LIKE ${`%${PAT}%`} OR last_error LIKE ${`%${phone.slice(3)}%`}`);
     expect(leaks.rows).toEqual([]);
+  });
+
+  test("also scrubs a waitlist entry that still holds the number", async () => {
+    const branchId = await setup();
+    const phone = nextPhone();
+    const booked = await createReservation(
+      { branchId, startAt: at("19:00"), partySize: 2, guestName: `${PAT} waiting`, phone, locale: "en", idempotencyKey: nextKey() },
+      { now: NOW },
+    );
+    if (!booked.ok) throw new Error(booked.reason);
+    ok(await cancelReservation(branchId, booked.reservation.id, { now: NOW }));
+    const member = (await getMemberByPhone(phone))!;
+    memberIds.push(member.id);
+    await addToWaitlist(branchId, { name: `${PAT} waiting`, partySize: 2, phone, note: "", key: nextKey() }, { now: NOW });
+    await anon(member.id);
+    expect((await getWaitlist(branchId, NOW)).entries).toMatchObject([{ name: ANONYMISED_NAME, phone: null, status: "waiting" }]);
+    expect((await auditFor(member.id))[0]!.meta).toMatchObject({ waitlist: 1 });
   });
 
   test("is idempotent: a second call changes nothing and writes no second audit row", async () => {

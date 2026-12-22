@@ -39,7 +39,7 @@ export {
 } from "./cart";
 export type { OptionSelection, OrderedOption } from "./schema";
 // 出单列表（M4.5）。
-export { listKitchenTickets, listUnservedBatches, markBatchServed, undoBatchServed, type KitchenOpResult } from "./kitchen";
+export { listKitchenTickets, listUnservedBatches, markBatchServed, markLineServed, undoBatchServed, undoLineServed, type KitchenOpResult } from "./kitchen";
 export {
   LATE_AFTER_MINUTES,
   RECENT_SERVED_MINUTES,
@@ -60,6 +60,8 @@ export {
   guestChangeQuantity,
   guestSetQuantity,
   guestSubmit,
+  guestRequest,
+  getEndedVisit,
   isGuestToken,
   withGuestSession,
   type GuestLimitKind,
@@ -72,10 +74,13 @@ export type {
   GuestDish,
   GuestFailure,
   GuestOrder,
+  GuestRequestResult,
   GuestSetQuantityResult,
   GuestState,
   GuestSubmitResult,
   SubmitInput,
 } from "./guest-types";
+// 桌边请求（D31）：员工端处理。客人端走上面的 guestRequest。
+export { resolveRequest, setServiceRequest } from "./requests";
 // 经营统计（M5.2）：开台数与到店人数按门店 / 日。
 export { getSessionStatsByBranchDay, type DailySessions } from "./stats";

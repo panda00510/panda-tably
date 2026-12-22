@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { ZodError } from "zod";
 import { requireBranchAccess, requireRole } from "@/modules/auth";
+import { markSetup } from "@/modules/branches";
 import { updateBookingRules, type BookingRulesInput } from "@/modules/reservation";
 import type { SaveRulesResult } from "@/modules/reservation/components";
 
@@ -16,6 +17,7 @@ export async function saveBookingRulesAction(branchId: number, rules: BookingRul
     if (e instanceof ZodError) return { ok: false, error: "invalid" };
     throw e;
   }
+  await markSetup(branchId, "rulesReviewedAt"); // 经理保存过 = 看过了（开店清单）
   refresh();
   return { ok: true };
 }

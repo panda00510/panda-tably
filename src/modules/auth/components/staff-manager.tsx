@@ -1,14 +1,16 @@
 "use client";
 
-import { KeyRound, MoreHorizontal, Pencil, Plus, UserCheck, UserCog, UserX } from "lucide-react";
+import { KeyRound, MoreHorizontal, Pencil, Plus, Search, UserCheck, UserCog, UserX } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { StaffRole } from "../schema";
+import { pageOfStaff } from "./staff-filter";
 import { ResetPasswordPanel, StaffFormPanel, ToggleActivePanel, type BranchOption } from "./staff-panels";
 
 /** 页面（服务端）传给列表的一行：日期是 ISO 字符串，不含任何密码相关字段。 */
@@ -63,6 +65,9 @@ export function StaffManager({
   const view = panel ?? last;
   const row = view && view.kind !== "create" ? rows.find((r) => r.id === view.id) : undefined;
   const close = () => setPanel(null);
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const shown = pageOfStaff(rows, query, page);
 
   const newButton = (
     <Button className="h-9" onClick={() => setPanel({ kind: "create" })}>
@@ -77,15 +82,48 @@ export function StaffManager({
         <EmptyState icon={UserCog} title={t("emptyTitle")} description={t("emptyBody")} action={newButton} />
       ) : (
         <>
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">{t("count", { count: rows.length })}</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {rows.length > 8 && (
+              <span className="relative min-w-0 flex-1 basis-56 sm:max-w-xs">
+                <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  aria-label={t("search")}
+                  placeholder={t("search")}
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setPage(1);
+                  }}
+                  className="h-10 pl-9"
+                />
+              </span>
+            )}
+            <p role="status" className="mr-auto text-sm text-muted-foreground">
+              {t("count", { count: shown.total })}
+            </p>
             {newButton}
           </div>
-          <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-xs">
-            {rows.map((r) => (
-              <StaffItem key={r.id} r={r} showBranch={showBranch} onAction={(kind) => setPanel({ kind, id: r.id })} />
-            ))}
-          </ul>
+          {shown.total === 0 ? (
+            <p className="rounded-2xl border border-dashed px-5 py-10 text-center text-sm text-muted-foreground">{t("noMatch")}</p>
+          ) : (
+            <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-xs">
+              {shown.rows.map((r) => (
+                <StaffItem key={r.id} r={r} showBranch={showBranch} onAction={(kind) => setPanel({ kind, id: r.id })} />
+              ))}
+            </ul>
+          )}
+          {shown.pages > 1 && (
+            <nav aria-label={t("pagination")} className="flex items-center justify-center gap-3">
+              <Button variant="outline" className="h-10" disabled={shown.page === 1} onClick={() => setPage(shown.page - 1)}>
+                {t("previous")}
+              </Button>
+              <span className="text-sm text-muted-foreground tabular-nums">{t("page", { page: shown.page, pages: shown.pages })}</span>
+              <Button variant="outline" className="h-10" disabled={shown.page === shown.pages} onClick={() => setPage(shown.page + 1)}>
+                {t("next")}
+              </Button>
+            </nav>
+          )}
         </>
       )}
 

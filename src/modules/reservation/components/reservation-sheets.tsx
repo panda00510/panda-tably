@@ -2,20 +2,23 @@
 
 import { Loader2 } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { useEffect, useId, useState } from "react";
-import { FormField } from "@/components/form-section";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
+import { isAnonymisedPhone } from "@/lib/anonymised";
 import { cn } from "@/lib/utils";
-import type { ReservationActions, ReservationDetails, ReservationView, TableOption } from "../manage-types";
-import { EditPanel, NewPanel } from "./reservation-forms";
+import { isOpen, type ReservationActions, type ReservationDetails, type ReservationNotifies, type ReservationView, type TableOption } from "../manage-types";
+import { BookingActions } from "./reservation-list";
+import { EditPanel, NewPanel, NotNotified, type Prefill } from "./reservation-forms";
+import { DatePicker } from "./slot-picker";
+import { StatusBadge } from "./status-badge";
 
 /** 列表上打开的操作面板。conflict：改约时新时间刚被订走，带上附近仍可订的起点。 */
 export type SheetState =
-  | { kind: "new" }
+  | { kind: "new"; prefill?: Prefill }
+  | { kind: "view"; id: number }
   | { kind: "edit"; id: number }
   | { kind: "time"; id: number; conflict?: { alternatives: number[] } }
   | { kind: "table"; id: number }
@@ -40,19 +43,28 @@ export function ReservationSheets({
   rows,
   date,
   today,
+  now,
   timeZone,
   actions,
+  notifies,
   handlers,
+  onSeat,
+  onSheet,
   onDismiss,
 }: {
   sheet: SheetState | null;
   rows: ReservationView[];
-  /** 列表当前看的日期：代客订座默认选这一天。 */
+  /** 列表当前看的营业日：代客订座默认选这一天。 */
   date: string;
+  /** 门店本地的今天（自然日）：日期选择从这天起。 */
   today: string;
+  now: number;
   timeZone: string;
   actions: Pick<ReservationActions, "slotsFor" | "tablesFor" | "create" | "slotsForNew">;
+  notifies: ReservationNotifies;
   handlers: SheetHandlers;
+  onSeat: (r: ReservationView) => void;
+  onSheet: (s: SheetState) => void;
   onDismiss: () => void;
 }) {
   const t = useTranslations("Reservations");
@@ -66,19 +78,20 @@ export function ReservationSheets({
       <SheetContent side="right" closeLabel={t("closePanel")} className="data-[side=right]:w-full data-[side=right]:sm:max-w-sm">
         {view?.kind === "new" && (
           <div key="new" className="flex min-h-0 flex-1 flex-col">
-            <NewPanel date={date} today={today} timeZone={timeZone} actions={actions} onCreated={handlers.created} onCancel={onDismiss} />
+            <NewPanel prefill={view.prefill} date={date} today={today} timeZone={timeZone} actions={actions} notifiesGuest={notifies.confirmed} onCreated={handlers.created} onCancel={onDismiss} />
           </div>
         )}
         {view && view.kind !== "new" && r && (
           // key：换了预订或换了操作就重新挂载，草稿不会带到下一次。
           <div key={`${view.kind}-${r.id}`} className="flex min-h-0 flex-1 flex-col">
+            {view.kind === "view" && <ViewPanel r={r} now={now} timeZone={timeZone} onSeat={onSeat} onSheet={onSheet} />}
             {view.kind === "edit" && <EditPanel r={r} onSave={(d) => handlers.update(r, d)} onCancel={onDismiss} />}
             {view.kind === "time" && (
-              <TimePanel r={r} today={today} timeZone={timeZone} conflict={view.conflict} slotsFor={actions.slotsFor} onPick={(ms) => handlers.changeTime(r, ms)} onCancel={onDismiss} />
+              <TimePanel r={r} notifiesGuest={notifies.rescheduled} today={today} timeZone={timeZone} conflict={view.conflict} slotsFor={actions.slotsFor} onPick={(ms) => handlers.changeTime(r, ms)} onCancel={onDismiss} />
             )}
             {view.kind === "table" && <TablePanel r={r} tablesFor={actions.tablesFor} onPick={(o) => handlers.changeTable(r, o)} />}
             {view.kind === "cancel" && (
-              <Confirm title={t("cancelTitle", { name: r.guestName })} body={t("cancelBody")} action={t("cancelAction")} keep={t("keepBooking")} destructive onConfirm={() => handlers.cancel(r)} onCancel={onDismiss} />
+              <Confirm title={t("cancelTitle", { name: r.guestName })} body={t(notifies.cancelled ? "cancelBody" : "cancelBodyManual")} call={notifies.cancelled ? undefined : r.phone} action={t("cancelAction")} keep={t("keepBooking")} destructive onConfirm={() => handlers.cancel(r)} onCancel={onDismiss} />
             )}
             {view.kind === "noShow" && (
               <Confirm title={t("noShowTitle", { name: r.guestName })} body={t("noShowBody")} action={t("noShowAction")} keep={t("keepBooking")} destructive onConfirm={() => handlers.noShow(r)} onCancel={onDismiss} />
@@ -90,12 +103,40 @@ export function ReservationSheets({
   );
 }
 
-function Confirm({
+/** 时间轴上点开一条预订：详情 + 和列表行一样的操作。 */
+function ViewPanel({ r, now, timeZone, onSeat, onSheet }: { r: ReservationView; now: number; timeZone: string; onSeat: (r: ReservationView) => void; onSheet: (s: SheetState) => void }) {
+  const t = useTranslations("Reservations");
+  const format = useFormatter();
+  const time = (ms: number) => format.dateTime(new Date(ms), "time", { timeZone });
+  return (
+    <>
+      <SheetHeader className="pr-14">
+        <SheetTitle>{r.guestName}</SheetTitle>
+        <SheetDescription>
+          {time(r.startAt)} {t("until", { time: time(r.endAt) })} · {t("party", { count: r.partySize })} · {r.table ? t("tableCode", { code: r.table.code }) : t("noTable")}
+        </SheetDescription>
+      </SheetHeader>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
+        <StatusBadge r={r} now={now} />
+        {!isAnonymisedPhone(r.phone) && <p className="text-sm tabular-nums">{r.phone}</p>}
+        {r.note && <p className="rounded-lg bg-muted p-3 text-sm break-words whitespace-pre-wrap">{r.note}</p>}
+        {isOpen(r) && (
+          <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+            <BookingActions r={r} late={now > r.startAt} busy={false} onSeat={onSeat} onSheet={onSheet} />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function Confirm({
   title,
   body,
   action,
   keep,
   destructive,
+  call,
   onConfirm,
   onCancel,
 }: {
@@ -104,16 +145,18 @@ function Confirm({
   action: string;
   keep: string;
   destructive?: boolean;
+  /** 通知发不出去时：要员工打给客人的号码。 */
+  call?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   return (
     <>
-      <SheetHeader className="pr-12">
+      <SheetHeader className="pr-14">
         <SheetTitle>{title}</SheetTitle>
         <SheetDescription>{body}</SheetDescription>
       </SheetHeader>
-      <div className="flex-1" />
+      <div className="flex-1 px-4">{call && <NotNotified phone={call} />}</div>
       <SheetFooter>
         <Button type="button" variant={destructive ? "destructive" : "default"} className="h-11" onClick={onConfirm}>
           {action}
@@ -130,6 +173,7 @@ type Slots = { date: string; times: number[] | null }; // times = null：加载�
 
 function TimePanel({
   r,
+  notifiesGuest,
   today,
   timeZone,
   conflict,
@@ -138,6 +182,7 @@ function TimePanel({
   onCancel,
 }: {
   r: ReservationView;
+  notifiesGuest: boolean;
   today: string;
   timeZone: string;
   conflict?: { alternatives: number[] };
@@ -147,7 +192,6 @@ function TimePanel({
 }) {
   const t = useTranslations("Reservations");
   const format = useFormatter();
-  const uid = useId();
   const [date, setDate] = useState(() => dayOf(r.startAt, timeZone));
   const [slots, setSlots] = useState<Slots | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -179,29 +223,26 @@ function TimePanel({
 
   return (
     <>
-      <SheetHeader className="pr-12">
+      <SheetHeader className="pr-14">
         <SheetTitle>{t("timeTitle", { name: r.guestName })}</SheetTitle>
-        <SheetDescription>{t("timeBody")}</SheetDescription>
+        <SheetDescription>{t(notifiesGuest ? "timeBody" : "timeBodyManual")}</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+        {!notifiesGuest && <NotNotified phone={r.phone} />}
         {conflict && (
           <div role="alert" className="rounded-lg border border-status-reserved/40 bg-status-reserved-soft p-3 text-sm text-status-reserved-foreground">
             {conflict.alternatives.length > 0 ? t("timeTaken") : t("timeTakenNone")}
           </div>
         )}
-        <FormField id={`${uid}-date`} label={t("date")}>
-          <Input
-            id={`${uid}-date`}
-            type="date"
-            min={today}
-            value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
-              setPick(null);
-            }}
-            className="h-11 text-base"
-          />
-        </FormField>
+        <DatePicker
+          today={today}
+          maxDaysAhead={365}
+          value={date}
+          onChange={(d) => {
+            setDate(d);
+            setPick(null);
+          }}
+        />
 
         <div aria-live="polite" aria-busy={loading}>
           {loading ? (
@@ -219,25 +260,23 @@ function TimePanel({
           ) : visible.length === 0 ? (
             <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">{t("slotsNone")}</p>
           ) : (
-            <ul role="listbox" aria-label={t("slotsLabel")} className="grid grid-cols-3 gap-2">
+            <div role="group" aria-label={t("slotsLabel")} className="grid grid-cols-3 gap-2">
               {visible.map((ms) => (
-                <li key={ms}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={selected === ms}
-                    onClick={() => setPick({ ms, at: conflict })}
-                    className={cn(
-                      "h-11 w-full rounded-lg border text-sm font-medium tabular-nums outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
-                      selected === ms ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
-                      ms === r.startAt && "text-muted-foreground",
-                    )}
-                  >
-                    {time(ms)}
-                  </button>
-                </li>
+                <button
+                  key={ms}
+                  type="button"
+                  aria-pressed={selected === ms}
+                  onClick={() => setPick({ ms, at: conflict })}
+                  className={cn(
+                    "h-11 w-full rounded-lg border text-sm font-medium tabular-nums outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                    selected === ms ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
+                    ms === r.startAt && "text-muted-foreground",
+                  )}
+                >
+                  {time(ms)}
+                </button>
               ))}
-            </ul>
+            </div>
           )}
         </div>
       </div>
@@ -277,7 +316,7 @@ function TablePanel({ r, tablesFor, onPick }: { r: ReservationView; tablesFor: R
   const list = ready?.list ?? null;
   return (
     <>
-      <SheetHeader className="pr-12">
+      <SheetHeader className="pr-14">
         <SheetTitle>{t("tableTitle", { name: r.guestName })}</SheetTitle>
         <SheetDescription>{t("tableBody", { count: r.partySize })}</SheetDescription>
       </SheetHeader>
@@ -295,7 +334,7 @@ function TablePanel({ r, tablesFor, onPick }: { r: ReservationView; tablesFor: R
             </Button>
           </div>
         ) : list.length === 0 ? (
-          <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{t("tablesNone")}</p>
+          <p className="rounded-2xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{t("tablesNone")}</p>
         ) : (
           <ul className="grid grid-cols-2 gap-2">
             {list.map((o) => (

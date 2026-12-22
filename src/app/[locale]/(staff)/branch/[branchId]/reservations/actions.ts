@@ -3,24 +3,33 @@
 import { z, ZodError } from "zod";
 import { requireBranchAccess } from "@/modules/auth";
 import {
+  addToWaitlist,
   cancelReservation,
   changeReservationTable,
   changeReservationTime,
   createReservationByStaff,
+  getBranchAvailability,
   getRescheduleSlots,
   getStaffBookingSlots,
   getTableOptions,
+  getWaitlist,
+  leaveWaitlist,
   listReservationsOnDate,
   markNoShow,
   reservationDetailsInput,
+  seatFromWaitlist,
   seatReservation,
   updateReservationDetails,
+  waitInput,
   type ManageActionResult,
   type ManageResult,
   type ReservationDetails,
   type StaffBookingInput,
   type StaffBookingResult,
   type TableOption,
+  type WaitInput,
+  type WaitReason,
+  type WaitResult,
 } from "@/modules/reservation";
 
 // 预订管理的操作。server action 可被任何页面调用，所以每个都自己查权限：本店所有员工都能做（和开台、估清一样）。
@@ -94,6 +103,7 @@ const staffBookingInput = z.object({
   note: z.string().max(1000),
   locale: z.string().max(10),
   key: z.string().regex(/^[A-Za-z0-9_.-]{8,100}$/),
+  tableId: tableInput.optional(),
 });
 
 /**
@@ -148,4 +158,39 @@ export async function tablesForAction(branchId: number, id: number): Promise<Tab
   const ok = idInput.safeParse(id);
   if (!ok.success) return [];
   return getTableOptions(branchId, ok.data);
+}
+
+/** 「到时间有没有位」：某营业日某人数员工口径下能订的起点（毫秒）。和新建订座同一套可订判断。 */
+export async function roomAction(branchId: number, date: string, partySize: number): Promise<number[]> {
+  await requireBranchAccess(branchId);
+  const ok = z.object({ date: dateInput, partySize: z.int().min(1).max(100) }).safeParse({ date, partySize });
+  if (!ok.success) return [];
+  return (await getBranchAvailability(branchId, ok.data.date, ok.data.partySize, new Date(), { staff: true })).map((d) => d.getTime());
+}
+
+// ---------- 现场候位（D33） ----------
+
+async function waitResult(branchId: number, outcome: { ok: true } | { ok: false; reason: WaitReason }): Promise<WaitResult> {
+  const waitlist = await getWaitlist(branchId);
+  return outcome.ok ? { ok: true, waitlist } : { ok: false, reason: outcome.reason, waitlist };
+}
+
+export async function addWaitAction(branchId: number, input: WaitInput) {
+  await requireBranchAccess(branchId);
+  const ok = waitInput.safeParse(input);
+  const added = ok.success && (await addToWaitlist(branchId, input)).ok;
+  return waitResult(branchId, added ? { ok: true } : { ok: false, reason: "invalid" });
+}
+
+export async function seatWaitAction(branchId: number, entryId: number, tableId: number, until: number | null) {
+  const staff = await requireBranchAccess(branchId);
+  const ok = z.object({ entryId: idInput, tableId: tableInput, until: instantInput.nullable() }).safeParse({ entryId, tableId, until });
+  if (!ok.success) return waitResult(branchId, { ok: false, reason: "invalid" });
+  return waitResult(branchId, await seatFromWaitlist(branchId, ok.data.entryId, ok.data.tableId, { until: ok.data.until, openedBy: staff.id }));
+}
+
+export async function leaveWaitAction(branchId: number, entryId: number) {
+  await requireBranchAccess(branchId);
+  const ok = idInput.safeParse(entryId);
+  return waitResult(branchId, ok.success ? await leaveWaitlist(branchId, ok.data) : { ok: false, reason: "invalid" });
 }

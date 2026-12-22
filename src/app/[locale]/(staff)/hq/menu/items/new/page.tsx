@@ -54,7 +54,7 @@ async function NewItem({ searchParams }: Pick<PageProps<"/[locale]/hq/menu/items
         <ItemEditor
           key={categoryId}
           mode="create"
-          initial={{ categoryId, name: {}, description: {}, priceCents: null, imageUrl: null, optionGroups: [] }}
+          initial={{ categoryId, name: {}, description: {}, priceCents: null, imageUrl: null, optionGroups: [], spiceLevel: null, tags: [], allergens: [] }}
           categories={categoryOptions(categories, locale as Locale)}
           locales={orderedLocales(settings)}
           save={saveItemAction.bind(null, null)}

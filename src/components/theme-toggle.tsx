@@ -62,9 +62,8 @@ function setTheme(next: ResolvedTheme) {
 
 /**
  * 一键日/夜模式切换按钮。首次打开尊重系统偏好，手动切换后写入 localStorage 并在多标签页同步。
- * touch：食客移动端使用，触控目标做到 44px。
  */
-export function ThemeToggle({ className, touch, showLabel }: { className?: string; touch?: boolean; showLabel?: boolean }) {
+export function ThemeToggle({ className, showLabel }: { className?: string; showLabel?: boolean }) {
   const t = useTranslations("ThemeToggle");
   const theme = useResolvedTheme();
   const isDark = theme === "dark";
@@ -77,8 +76,8 @@ export function ThemeToggle({ className, touch, showLabel }: { className?: strin
       aria-label={label}
       title={label}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-input bg-card/85 text-sm font-medium text-foreground shadow-xs transition-all duration-150 outline-none select-none hover:border-primary/35 hover:bg-muted active:scale-95 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
-        showLabel ? (touch ? "h-11 px-3.5" : "h-9 px-3") : touch ? "size-11" : "size-9",
+        "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-input bg-card/85 text-sm font-medium text-foreground shadow-xs transition-all outline-none select-none hover:border-primary/35 hover:bg-muted active:scale-95 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+        showLabel ? "h-11 px-3.5" : "size-11",
         className,
       )}
     >

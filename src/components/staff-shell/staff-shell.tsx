@@ -16,7 +16,7 @@ export async function StaffShell() {
     staff.role === "hq_admin"
       ? await listBranches({ includeInactive: true })
       : [await getBranch(staff.branchId!)].filter((b) => b !== null);
-  const branches: NavBranch[] = rows.map((b) => ({ id: b.id, name: localize(b.name, locale), isActive: b.isActive }));
+  const branches: NavBranch[] = rows.map((b) => ({ id: b.id, name: localize(b.name, locale), allNames: Object.values(b.name ?? {}).join(" "), isActive: b.isActive }));
 
   return (
     <StaffNav

@@ -134,6 +134,48 @@
       "when": 1797815850975,
       "tag": "0018_member_anonymise_audit_log",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797901046943,
+      "tag": "0019_reservation_guest_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797901082563,
+      "tag": "0020_order_line_served",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797901098592,
+      "tag": "0021_dish_tags_and_media",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797902483531,
+      "tag": "0022_waitlist",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797902486606,
+      "tag": "0023_service_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797902641062,
+      "tag": "0024_branch_setup",
+      "breakpoints": true
     }
   ]
 }

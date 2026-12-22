@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localize } from "@/i18n/localized-text";
 import { requireBranchAccess, requireRole } from "@/modules/auth";
-import { getBranch } from "@/modules/branches";
+import { getBranch, getSetupState } from "@/modules/branches";
 import { getBookingRules } from "@/modules/reservation";
 import { BookingRulesForm } from "@/modules/reservation/components";
 import { saveBookingRulesAction } from "./actions";
@@ -24,14 +24,20 @@ async function BookingRules({ params }: Pick<PageProps<"/[locale]/branch/[branch
   await requireBranchAccess(id); // proxy 之外的第二道检查
   await requireRole("branch_manager");
 
-  const [branch, rules, t, locale] = await Promise.all([getBranch(id), getBookingRules(id), getTranslations("BookingRules"), getLocale()]);
+  const [branch, rules, setup, t, locale] = await Promise.all([
+    getBranch(id),
+    getBookingRules(id),
+    getSetupState(id),
+    getTranslations("BookingRules"),
+    getLocale(),
+  ]);
   if (!branch) notFound();
 
   return (
     <div className="space-y-6">
       <PageHeader title={t("title")} description={t("description", { branch: localize(branch.name, locale) })} />
       {/* 保存后页面数据刷新，key 变化让表单按新数据重新挂载（Next 会保留已离开页面的状态）。 */}
-      <BookingRulesForm key={JSON.stringify(rules)} initial={rules} action={saveBookingRulesAction.bind(null, id)} />
+      <BookingRulesForm key={JSON.stringify(rules)} initial={rules} reviewed={setup.rulesReviewedAt !== null} action={saveBookingRulesAction.bind(null, id)} />
     </div>
   );
 }

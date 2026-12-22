@@ -79,7 +79,7 @@ const eslintConfig = defineConfig([
       ],
     },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "playwright-report/**", "e2e-results/**", ".local/**"]), // e2e 产物（失败时带打包过的 trace 查看器）和 pnpm local 的构建
 ].filter(Boolean));
 
 export default eslintConfig;

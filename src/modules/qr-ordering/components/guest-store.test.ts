@@ -1,14 +1,17 @@
 import { describe, expect, test } from "vitest";
 import type { CartLineView } from "../cart";
-import type { GuestCart, GuestDish, GuestState } from "../guest-types";
+import type { GuestCart, GuestDish, GuestRequest, GuestState } from "../guest-types";
 import { GuestStore, type GuestActions, type PollResult } from "./guest-store";
 
 // 用一个内存里的假服务端驱动 GuestStore：不连数据库，只验证乐观更新、串行发送、轮询合并、重试和幂等键。
 
-const tea: GuestDish = { id: 1, name: { en: "Tea" }, description: {}, imageUrl: null, priceCents: 200, soldOut: false, optionGroups: [] };
+const tea: GuestDish = { id: 1, name: { en: "Tea" }, description: {}, imageUrl: null, priceCents: 200, soldOut: false, optionGroups: [], spiceLevel: null, tags: [], allergens: [] };
 const rice: GuestDish = {
   id: 2,
   name: { en: "Rice" },
+  spiceLevel: null,
+  tags: [],
+  allergens: [],
   description: {},
   imageUrl: null,
   priceCents: 680,
@@ -38,7 +41,8 @@ class FakeServer {
     lines: this.lines.map((l) => ({ ...l })),
     subtotalCents: this.lines.reduce((n, l) => n + (l.unitPriceCents ?? 0) * l.quantity, 0),
   });
-  state = (): GuestState => ({ cart: this.cart(), orders: [], availability: dishes.map((d) => [d.id, d.soldOut ? 1 : 0]) });
+  state = (): GuestState => ({ cart: this.cart(), orders: [], availability: dishes.map((d) => [d.id, d.soldOut ? 1 : 0, d.priceCents]), requests: [...this.requests] });
+  requests: GuestRequest[] = [];
 
   private async enter(name: string) {
     this.calls.push(name);
@@ -60,7 +64,7 @@ class FakeServer {
         this.keys.add(input.clientKey);
         const d = dishes.find((x) => x.id === input.itemId)!;
         const delta = (input.options.sp ?? []).includes("hot") ? 50 : 0;
-        this.lines.push({ id: this.nextId++, itemId: d.id, name: d.name, options: [], quantity: input.quantity, note: null, unitPriceCents: d.priceCents + delta, problem: null });
+        this.lines.push({ id: this.nextId++, itemId: d.id, name: d.name, options: [], quantity: input.quantity, note: input.note ?? null, unitPriceCents: d.priceCents + delta, problem: null });
         this.version++;
       }
       return { ok: true, cart: this.cart() };
@@ -98,6 +102,13 @@ class FakeServer {
       this.lines = [];
       this.version++;
       return { ok: true, seq: this.batches, replayed: false, cart: this.cart(), orders: [] };
+    },
+    service: async (_t, kind, on) => {
+      await this.enter(`service:${kind}:${on}`);
+      if (this.closed) return { ok: false, reason: "closed" };
+      this.requests = this.requests.filter((r) => r.kind !== kind);
+      if (on) this.requests.push({ kind, status: "waiting" });
+      return { ok: true, requests: [...this.requests] };
     },
   };
 }
@@ -255,13 +266,13 @@ describe("GuestStore", () => {
     const server = new FakeServer();
     const { store } = make(server);
     server.pause();
-    store.addWithOptions(rice, { sp: ["hot"] }, 2);
+    store.add(rice, { sp: ["hot"] }, 2);
     await settle();
     expect(store.getSnapshot()).toMatchObject({ count: 2, subtotalCents: 1460, lines: [{ pending: true, quantity: 2 }] });
     server.release();
     await settle();
     expect(store.getSnapshot().lines).toMatchObject([{ id: 1, pending: false, quantity: 2 }]);
-    store.addWithOptions(rice, {}, 1); // 缺必选项：不发
+    store.add(rice, {}, 1); // 缺必选项：不发
     expect(server.calls).toHaveLength(1);
   });
 
@@ -328,5 +339,57 @@ describe("GuestStore", () => {
     store.setLineQuantity(7, 0);
     await settle();
     expect(store.getSnapshot().lines).toEqual([]);
+  });
+
+  test("the same dish with different notes stays separate; + adds to the plain line, − takes a noted one when nothing else is left", async () => {
+    const server = new FakeServer();
+    const { store } = make(server);
+    store.add(tea, {}, 1, "  less ice  ");
+    store.add(tea, {}, 1, "no sugar");
+    expect(store.getSnapshot().lines.map((l) => l.note)).toEqual(["less ice", "no sugar"]);
+    await settle();
+    store.bumpSimple(tea, 1); // 没有不带备注的行：新加一行
+    await settle();
+    store.bumpSimple(tea, 1);
+    await settle();
+    expect(server.lines.map((l) => [l.note, l.quantity])).toEqual([["less ice", 1], ["no sugar", 1], [null, 2]]);
+    store.bumpSimple(tea, -1);
+    store.bumpSimple(tea, -1);
+    store.bumpSimple(tea, -1); // 普通行没了，减最后一行带备注的
+    await settle();
+    expect(server.lines.map((l) => [l.note, l.quantity])).toEqual([["less ice", 1]]);
+    expect(store.getSnapshot().qtyByItem[tea.id]).toBe(1);
+  });
+
+  test("a note of only spaces is no note: the line stays a plain one", async () => {
+    const server = new FakeServer();
+    const { store } = make(server);
+    store.add(tea, {}, 1, " \n\u3000 ");
+    store.bumpSimple(tea, 1);
+    await settle();
+    expect(server.lines).toMatchObject([{ note: null, quantity: 2 }]);
+  });
+
+  test("calling staff shows at once, double taps send once, a stale poll doesn't undo it, failure rolls back", async () => {
+    const server = new FakeServer();
+    const stale = server.state();
+    const { store } = make(server, async () => ({ status: "ok", state: stale }));
+    server.pause();
+    store.service("water", true);
+    store.service("water", true);
+    expect(store.getSnapshot().requests).toEqual([{ kind: "water", status: "waiting" }]);
+    await settle();
+    await store.poll();
+    expect(store.getSnapshot().requests).toHaveLength(1);
+    server.release();
+    await settle();
+    expect(server.calls).toEqual(["service:water:true"]);
+    expect(store.getSnapshot().requests).toHaveLength(1);
+
+    server.failNext = 3;
+    store.service("water", false);
+    expect(store.getSnapshot().requests).toEqual([]);
+    await settle();
+    expect(store.getSnapshot()).toMatchObject({ notice: { kind: "network" } });
   });
 });

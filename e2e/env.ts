@@ -10,6 +10,10 @@ export const ACCOUNTS = {
   "manager-en": { email: "e2e.manager.en@panda.test", locale: "en" },
   "manager-zh": { email: "e2e.manager.zh@panda.test", locale: "zh" },
   admin: { email: "e2e.admin@panda.test", locale: "en" },
+  // 忙时门店的账号（scripts/demo-data.mts 建的，密码同样是这次随机生成的 E2E_PASSWORD）。
+  "busy-en": { email: "demo.manager.en@panda.test", locale: "en" },
+  "busy-zh": { email: "demo.manager@panda.test", locale: "zh" },
+  "admin-zh": { email: "demo.admin@panda.test", locale: "zh" },
 } as const;
 export type AccountKey = keyof typeof ACCOUNTS;
 export const authFile = (key: AccountKey) => `${AUTH_DIR}/${key}.json`;

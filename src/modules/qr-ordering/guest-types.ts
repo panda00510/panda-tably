@@ -1,5 +1,7 @@
 // 食客点单页和服务端共用的数据形状。只有类型和纯函数，客户端组件可以安全导入（不会把 db 打进前端包）。
 import type { LocalizedText } from "@/i18n/localized-text";
+import type { FloorRequestKind } from "@/modules/branch-tables";
+import type { Allergen, DietTag, SpiceLevel } from "@/modules/hq-menu";
 import type { CartLineView } from "./cart";
 import type { OrderedOption } from "./schema";
 
@@ -13,6 +15,11 @@ export type GuestDish = {
   priceCents: number;
   soldOut: boolean;
   optionGroups: GuestOptionGroup[];
+  /** null = 菜单没写辣度。 */
+  spiceLevel: SpiceLevel | null;
+  tags: DietTag[];
+  /** 空 = 菜单没写过敏原，绝不能当成「不含」。 */
+  allergens: Allergen[];
 };
 export type GuestCategory = { id: number; name: LocalizedText; items: GuestDish[] };
 
@@ -24,13 +31,23 @@ export type GuestOrder = {
   createdAt: number;
   status: "submitted" | "served";
   subtotalCents: number;
-  lines: { name: LocalizedText; options: OrderedOption[]; quantity: number; lineTotalCents: number; note: string | null }[];
+  lines: { name: LocalizedText; options: OrderedOption[]; quantity: number; lineTotalCents: number; note: string | null; /** 这道菜上了没有（D32）。 */ served: boolean }[];
 };
 
-/** 每道菜现在是否售罄：[菜品 id, 1 = 售罄]。菜品集合变了（上下架）客户端就重新取一遍菜单。 */
-export type GuestAvailability = [itemId: number, soldOut: 0 | 1][];
+/** 每道菜现在是否售罄、现价：[菜品 id, 1 = 售罄, 价格（分）]。菜品集合变了（上下架）客户端就重新取一遍菜单。 */
+export type GuestAvailability = [itemId: number, soldOut: 0 | 1, priceCents: number][];
 
-export type GuestState = { cart: GuestCart; orders: GuestOrder[]; availability: GuestAvailability };
+/** 给厨房的备注最多几个字（D31）。 */
+export const NOTE_MAX = 100;
+
+export const SERVICE_KINDS = ["water", "help", "bill"] as const satisfies readonly FloorRequestKind[];
+export type ServiceKind = FloorRequestKind;
+/** waiting：服务员还没来；done：刚处理完（只保留 2 分钟，给客人一个回音）。没有请求的种类不出现。 */
+export type GuestRequest = { kind: ServiceKind; status: "waiting" | "done" };
+
+export type GuestState = { cart: GuestCart; orders: GuestOrder[]; availability: GuestAvailability; requests: GuestRequest[] };
+
+export type GuestRequestResult = { ok: true; requests: GuestRequest[] } | GuestFailure;
 
 export type GuestFailure =
   | { ok: false; reason: "closed" } // 桌没开台 / 已关台 / 码失效
@@ -51,7 +68,10 @@ export type GuestSubmitResult =
   | { ok: false; reason: "lines_unavailable"; lineIds: number[]; cart: GuestCart }
   | GuestFailure;
 
-export type AddLineInput = { itemId: number; options: Record<string, string[]>; quantity: number; clientKey: string };
+/** 含税费的金额（服务端按结账同一套规则算）：预估、到目前为止的账单、结束页的实收。界面只显示，不自己算税。 */
+export type GuestQuote = { subtotalCents: number; charges: { name: string; rateBp: number; amountCents: number }[]; totalCents: number };
+
+export type AddLineInput = { itemId: number; options: Record<string, string[]>; quantity: number; note?: string; clientKey: string };
 export type SubmitInput = { expectedVersion: number; idempotencyKey: string };
 
 /** 选项选择的基本校验，和服务端 priceSelection 同一套规则（客户端用来禁用「加入」按钮和算实时价格）。 */

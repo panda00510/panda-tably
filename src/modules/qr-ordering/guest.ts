@@ -1,5 +1,8 @@
+import { and, eq, gte, ne } from "drizzle-orm";
 import { z } from "zod";
+import { db } from "@/lib/db";
 import { createRateLimiter } from "@/lib/rate-limit";
+import { getTableByToken } from "@/modules/branch-tables";
 import { getBranchMenu } from "@/modules/hq-menu";
 import {
   addCartLine,
@@ -22,10 +25,14 @@ import type {
   GuestCategory,
   GuestFailure,
   GuestOrder,
+  GuestRequestResult,
   GuestState,
   GuestSetQuantityResult,
   GuestSubmitResult,
 } from "./guest-types";
+import { SERVICE_KINDS } from "./guest-types";
+import { listGuestRequests, setServiceRequest } from "./requests";
+import { tableSessions } from "./schema";
 
 // 食客扫码点单的服务端入口（M4.4）。每个入口都：校验 token 格式 → 限流 → 用 token 重新解析出开着的会话 → 再做事。
 // 绝不接受客户端传来的 sessionId。
@@ -38,6 +45,8 @@ const TOKEN = /^[A-Za-z0-9_-]{8,64}$/;
 const limits = {
   read: { ip: createRateLimiter({ limit: 1500, windowMs: 60_000 }), token: createRateLimiter({ limit: 180, windowMs: 60_000 }) },
   write: { ip: createRateLimiter({ limit: 300, windowMs: 60_000 }), token: createRateLimiter({ limit: 90, windowMs: 60_000 }) },
+  // 叫服务员单独限得紧：取消再叫会让员工那边重新响一声。
+  service: { ip: createRateLimiter({ limit: 60, windowMs: 60_000 }), token: createRateLimiter({ limit: 10, windowMs: 60_000 }) },
 };
 
 export type GuestLimitKind = keyof typeof limits;
@@ -65,6 +74,9 @@ export async function getGuestMenu(branchId: number): Promise<GuestCategory[]> {
       priceCents: i.effectivePriceCents,
       soldOut: i.soldOut,
       optionGroups: i.optionGroups,
+      spiceLevel: i.spiceLevel,
+      tags: i.tags,
+      allergens: i.allergens,
     })),
   }));
 }
@@ -77,14 +89,14 @@ const toGuestOrders = (orders: Awaited<ReturnType<typeof listOrders>>): GuestOrd
     createdAt: o.createdAt.getTime(),
     status: o.status,
     subtotalCents: o.subtotalCents,
-    lines: o.lines.map((l) => ({ name: l.name, options: l.options, quantity: l.quantity, lineTotalCents: l.lineTotalCents, note: l.note })),
+    lines: o.lines.map((l) => ({ name: l.name, options: l.options, quantity: l.quantity, lineTotalCents: l.lineTotalCents, note: l.note, served: l.servedAt !== null })),
   }));
 
 /** 轮询用：购物车 + 已点 + 每道菜的售罄情况，一次读齐。 */
 export async function getGuestState(sessionId: number, branchId: number): Promise<GuestState> {
-  const [cart, orders, menu] = await Promise.all([getCart(sessionId), listOrders(sessionId), getBranchMenu(branchId, { forGuests: true })]);
-  const availability: GuestAvailability = menu.flatMap((c) => c.items.map((i): [number, 0 | 1] => [i.id, i.soldOut ? 1 : 0]));
-  return { cart: toGuestCart(cart), orders: toGuestOrders(orders), availability };
+  const [cart, orders, menu, requests] = await Promise.all([getCart(sessionId), listOrders(sessionId), getBranchMenu(branchId, { forGuests: true }), listGuestRequests(sessionId)]);
+  const availability: GuestAvailability = menu.flatMap((c) => c.items.map((i): [number, 0 | 1, number] => [i.id, i.soldOut ? 1 : 0, i.effectivePriceCents]));
+  return { cart: toGuestCart(cart), orders: toGuestOrders(orders), availability, requests };
 }
 
 type Ctx = { sessionId: number; branchId: number };
@@ -92,18 +104,20 @@ type Ctx = { sessionId: number; branchId: number };
 /**
  * 公开入口的统一外壳：格式 → 限流 → token 重新解析会话 → 执行；桌已关台 / 入参不合规翻译成失败结果。
  * 未知的错误原样抛出（交给日志）；token 无效和桌没开台对外都是 closed，不泄露哪些 token 存在。
+ * sessionKey：页面打开时那一拨客人的会话凭据。桌上换了一拨客人后对不上，旧页面按 closed 处理，不会动新客人的购物车。
  */
 export async function withGuestSession<T>(
   token: unknown,
   ip: string | undefined,
   kind: GuestLimitKind,
   run: (ctx: Ctx) => Promise<T>,
+  sessionKey?: string,
 ): Promise<T | GuestFailure> {
   if (!isGuestToken(token)) return { ok: false, reason: "closed" };
   const limited = guestLimit(kind, token, ip);
   if (!limited.ok) return { ok: false, reason: "rate_limited", retryAfterSeconds: limited.retryAfterSeconds };
   const found = await getOrderingSessionByToken(token);
-  if (!found) return { ok: false, reason: "closed" };
+  if (!found || (sessionKey !== undefined && sessionKey !== found.session.guestKey)) return { ok: false, reason: "closed" };
   try {
     return await run({ sessionId: found.session.id, branchId: found.session.branchId });
   } catch (e) {
@@ -113,7 +127,7 @@ export async function withGuestSession<T>(
   }
 }
 
-export const guestAddLine = (token: unknown, ip: string | undefined, raw: unknown): Promise<GuestAddResult> =>
+export const guestAddLine = (token: unknown, ip: string | undefined, raw: unknown, sessionKey?: string): Promise<GuestAddResult> =>
   withGuestSession<GuestAddResult>(token, ip, "write", async ({ sessionId }) => {
     const input = addLineInput.parse(raw);
     try {
@@ -123,13 +137,13 @@ export const guestAddLine = (token: unknown, ip: string | undefined, raw: unknow
       if (e instanceof CartFullError) return { ok: false, reason: "cart_full" };
       throw e;
     }
-  });
+  }, sessionKey);
 
-export const guestSetQuantity = (token: unknown, ip: string | undefined, lineId: unknown, quantity: unknown): Promise<GuestSetQuantityResult> =>
+export const guestSetQuantity = (token: unknown, ip: string | undefined, lineId: unknown, quantity: unknown, sessionKey?: string): Promise<GuestSetQuantityResult> =>
   withGuestSession<GuestSetQuantityResult>(token, ip, "write", async ({ sessionId }) => {
     const id = z.int().positive().parse(lineId);
     return { ok: true, cart: toGuestCart(await setCartLineQuantity(sessionId, id, z.int().min(0).max(20).parse(quantity))) };
-  });
+  }, sessionKey);
 
 /** 增减数量（+1 / -1）：同桌多人同时点「+」都会累加。changeKey 保证网络重试只算一次。 */
 export const guestChangeQuantity = (
@@ -138,15 +152,16 @@ export const guestChangeQuantity = (
   lineId: unknown,
   delta: unknown,
   changeKey: unknown,
+  sessionKey?: string,
 ): Promise<GuestSetQuantityResult> =>
   withGuestSession<GuestSetQuantityResult>(token, ip, "write", async ({ sessionId }) => {
     const id = z.int().positive().parse(lineId);
     const d = z.int().min(-20).max(20).parse(delta);
     const key = z.string().min(8).max(64).parse(changeKey);
     return { ok: true, cart: toGuestCart(await changeCartLineQuantity(sessionId, id, d, key)) };
-  });
+  }, sessionKey);
 
-export const guestSubmit = (token: unknown, ip: string | undefined, raw: unknown): Promise<GuestSubmitResult> =>
+export const guestSubmit = (token: unknown, ip: string | undefined, raw: unknown, sessionKey?: string): Promise<GuestSubmitResult> =>
   withGuestSession<GuestSubmitResult>(token, ip, "write", async ({ sessionId }) => {
     const input = z.object({ expectedVersion: z.int().min(0), idempotencyKey: z.string().min(8).max(64) }).parse(raw);
     const r = await submitCart(sessionId, input);
@@ -154,8 +169,34 @@ export const guestSubmit = (token: unknown, ip: string | undefined, raw: unknown
     if (r.ok) return { ok: true, seq: r.seq, replayed: r.replayed, cart, orders: toGuestOrders(await listOrders(sessionId)) };
     if (r.reason === "unavailable") return { ok: false, reason: "lines_unavailable", lineIds: r.lineIds, cart };
     return { ok: false, reason: r.reason, cart };
-  });
+  }, sessionKey);
+
+/** 叫服务员 / 撤回（D31）。同一种请求没处理前重复点只算一次。 */
+export const guestRequest = (token: unknown, ip: string | undefined, kind: unknown, on: unknown, sessionKey?: string): Promise<GuestRequestResult> =>
+  withGuestSession<GuestRequestResult>(token, ip, "service", async ({ sessionId }) => {
+    await setServiceRequest(sessionId, z.enum(SERVICE_KINDS).parse(kind), z.boolean().parse(on));
+    return { ok: true, requests: await listGuestRequests(sessionId) };
+  }, sessionKey);
 
 /** 轮询接口：返回开着的会话的整体状态；桌已关台 / token 失效返回 closed。 */
-export const guestPoll = (token: unknown, ip: string | undefined): Promise<{ ok: true; state: GuestState } | GuestFailure> =>
-  withGuestSession(token, ip, "read", async ({ sessionId, branchId }) => ({ ok: true as const, state: await getGuestState(sessionId, branchId) }));
+export const guestPoll = (token: unknown, ip: string | undefined, sessionKey?: string): Promise<{ ok: true; state: GuestState } | GuestFailure> =>
+  withGuestSession(token, ip, "read", async ({ sessionId, branchId }) => ({ ok: true as const, state: await getGuestState(sessionId, branchId) }), sessionKey);
+
+/** 结束页能看多久。 */
+const VISIT_SHOWN_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * 刚结束的这一餐（给结束页查实收）：要同时拿得出桌上的码和那一拨客人的会话凭据，且关台不超过 12 小时。
+ * 对不上一律 null。
+ */
+export async function getEndedVisit(token: unknown, sessionKey: unknown, now = new Date()) {
+  const key = z.uuid().safeParse(sessionKey);
+  if (!isGuestToken(token) || !key.success) return null;
+  const table = await getTableByToken(token);
+  if (!table) return null;
+  const [row] = await db
+    .select({ sessionId: tableSessions.id, branchId: tableSessions.branchId })
+    .from(tableSessions)
+    .where(and(eq(tableSessions.tableId, table.id), eq(tableSessions.guestKey, key.data), ne(tableSessions.status, "open"), gte(tableSessions.closedAt, new Date(now.getTime() - VISIT_SHOWN_MS))));
+  return row ?? null;
+}

@@ -94,7 +94,7 @@ export function BillPanel({
 
   return (
     <>
-      <SheetHeader className="pr-12">
+      <SheetHeader className="pr-14">
         <SheetTitle>{t("title", { code: tableCode })}</SheetTitle>
         <SheetDescription>{t("description")}</SheetDescription>
       </SheetHeader>
@@ -146,7 +146,7 @@ export function BillPanel({
             )}
 
             {bill.lines.length === 0 ? (
-              <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{t("empty")}</p>
+              <p className="rounded-2xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{t("empty")}</p>
             ) : (
               rounds.map((round) => (
                 <section key={round} aria-label={t("round", { n: round })} className="space-y-2">

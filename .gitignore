@@ -24,6 +24,9 @@
 /e2e-results/
 /playwright-report/
 
+# pnpm local 的生产构建和运行文件
+/.local/
+
 # 数据库备份（pnpm backup 的默认输出目录）
 /backups/
 

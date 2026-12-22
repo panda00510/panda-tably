@@ -1,4 +1,4 @@
-import type { Env } from "@/lib/env";
+import { getEnv, type Env } from "@/lib/env";
 import { logAdapter, type WhatsAppAdapter } from "./adapter";
 import { processDueNotifications } from "./service";
 import { TEMPLATE_NAMES, type TemplateName } from "./templates";
@@ -37,6 +37,12 @@ export function selectAdapter(env: AdapterEnv): { adapter: WhatsAppAdapter; kind
     unsendable: TEMPLATE_NAMES.filter((t) => !templates[t]),
   };
 }
+
+/**
+ * 这类通知现在能不能真的发到客人的 WhatsApp（D29）：没配发送凭据或没配这类的模板名就只记日志。
+ * 页面文案跟着它走，不承诺做不到的事。
+ */
+export const canSendWhatsApp = (template: TemplateName, env: AdapterEnv = getEnv()): boolean => !selectAdapter(env).unsendable.includes(template);
 
 export type WorkerOptions = {
   adapter: WhatsAppAdapter;

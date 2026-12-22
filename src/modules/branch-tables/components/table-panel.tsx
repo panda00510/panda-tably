@@ -5,6 +5,8 @@ import { useTranslations } from "next-intl";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { FormField } from "@/components/form-section";
+import { SaveBar } from "@/components/save-bar";
+import { confirmLeave, focusFirstInvalid } from "@/components/unsaved";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { tableGuestPath } from "../qr";
@@ -75,9 +77,20 @@ export function TablePanel({
     min: isCount(min) ? null : t("errors.capacityRange"),
     max: !isCount(max) ? t("errors.capacityRange") : isCount(min) && Number(max) < Number(min) ? t("errors.capacityOrder") : null,
   };
-  const invalid = Boolean(errors.code || errors.min || errors.max);
+  const problems = [errors.code, errors.min, errors.max].filter(Boolean).length;
+  const invalid = problems > 0;
   const dirty =
     !table || code.trim() !== table.code || areaId !== String(table.areaId) || min !== String(table.capacityMin) || max !== String(table.capacityMax);
+  // 新桌：动过任何一格才算「有没保存的东西」。
+  const changed = table ? dirty : code !== "" || max !== "" || min !== "1";
+  const discard = () => {
+    setCode(table?.code ?? "");
+    setAreaId(String(table?.areaId ?? (mode.kind === "new" ? mode.areaId : "")));
+    setMin(String(table?.capacityMin ?? 1));
+    setMax(table ? String(table.capacityMax) : "");
+    setSubmitted(false);
+    setServerError(null);
+  };
 
   const run = (op: () => Promise<TablesActionResult>, done: (r: Extract<TablesActionResult, { ok: true }>) => void, failed?: string) =>
     startTransition(async () => {
@@ -93,7 +106,7 @@ export function TablePanel({
     e.preventDefault();
     setSubmitted(true);
     setServerError(null);
-    if (invalid) return;
+    if (invalid) return focusFirstInvalid(e.currentTarget as Element);
     const input: TableInput = { areaId: Number(areaId), code: code.trim(), capacityMin: Number(min), capacityMax: Number(max) };
     run(
       () => (table ? actions.updateTable(table.id, input) : actions.createTable(input)),
@@ -109,10 +122,10 @@ export function TablePanel({
   const capacityServerError = serverError?.field === "capacity" ? serverError.message : null;
 
   return (
-    <aside aria-label={table ? t("editTable", { code: table.code }) : t("newTable")} className="min-w-0 space-y-5 rounded-xl border bg-card p-4 sm:p-5">
+    <aside aria-label={table ? t("editTable", { code: table.code }) : t("newTable")} className="min-w-0 space-y-5 rounded-2xl border bg-card p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="truncate text-sm font-semibold">{table ? t("editTable", { code: table.code }) : t("newTable")}</h2>
-        <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("close")} onClick={onClose}>
+        <Button variant="ghost" size="icon" className="-my-2 -mr-2 size-11 text-muted-foreground" aria-label={t("close")} onClick={() => confirmLeave() && onClose()}>
           <X />
         </Button>
       </div>
@@ -135,7 +148,7 @@ export function TablePanel({
           </Button>
         </div>
       ) : (
-        <form onSubmit={submit} noValidate className="space-y-4">
+        <form onSubmit={submit} noValidate data-settings-form className="space-y-4">
           <FormField id={`${uid}-code`} label={t("code")} hint={t("codeHint")} error={field("code")}>
             <Input
               id={`${uid}-code`}
@@ -160,7 +173,7 @@ export function TablePanel({
           </FormField>
 
           <div className="grid grid-cols-2 gap-3">
-            <FormField id={`${uid}-min`} label={t("capacityMin")} error={field("min")}>
+            <FormField id={`${uid}-min`} label={t("capacityMin")} error={field("min")} unit={t("seatsUnit")}>
               <Input
                 id={`${uid}-min`}
                 type="number"
@@ -173,7 +186,7 @@ export function TablePanel({
                 className="h-10"
               />
             </FormField>
-            <FormField id={`${uid}-max`} label={t("capacityMax")} error={field("max") || capacityServerError || false}>
+            <FormField id={`${uid}-max`} label={t("capacityMax")} error={field("max") || capacityServerError || false} unit={t("seatsUnit")}>
               <Input
                 id={`${uid}-max`}
                 type="number"
@@ -188,9 +201,15 @@ export function TablePanel({
             </FormField>
           </div>
 
-          <Button type="submit" className="h-9 min-w-24" disabled={pending || (Boolean(table) && !dirty)}>
-            {t(table ? "save" : "create")}
-          </Button>
+          <SaveBar
+            inline
+            dirty={dirty}
+            changed={changed}
+            pending={pending}
+            problems={submitted ? problems : 0}
+            label={t(table ? "save" : "create")}
+            onDiscard={table ? discard : undefined}
+          />
         </form>
       )}
 

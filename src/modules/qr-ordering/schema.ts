@@ -1,11 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type { LocalizedText } from "@/i18n/localized-text";
 import { brandScope, localizedText } from "@/lib/db/columns";
 import { staffUsers } from "@/modules/auth/schema";
 import { branches } from "@/modules/branches/schema";
 import { menuItems } from "@/modules/hq-menu/schema";
 import { diningTables, tableBlocks } from "@/modules/branch-tables/schema";
+import type { ServiceKind } from "./guest-types";
 
 export const SESSION_STATUSES = ["open", "closed", "cleared"] as const;
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
@@ -41,6 +42,8 @@ export const tableSessions = pgTable(
     clearedAt: timestamp("cleared_at", { withTimezone: true }),
     // 共享购物车的版本号：每次改购物车 +1。食客提交时带上自己看到的版本，对不上就拿最新的购物车重新确认（防覆盖、防重复下单）。
     cartVersion: integer("cart_version").notNull().default(0),
+    // 这一拨客人的点单页凭它认自己的会话（M7.4）：换了一拨客人后旧手机不能再动新购物车；关台后凭它看实收。不可猜。
+    guestKey: uuid("guest_key").notNull().defaultRandom(),
   },
   (t) => [
     uniqueIndex("table_sessions_one_live_per_table_uq").on(t.tableId).where(sql`${t.status} IN ('open', 'closed')`),
@@ -162,10 +165,44 @@ export const orderLines = pgTable(
     quantity: integer("quantity").notNull(),
     lineTotalCents: integer("line_total_cents").notNull(),
     note: text("note"),
+    // 按菜出单（D32）：这道菜出了没有、几点出的。票的状态（order_batches.status）由各行推导，见 kitchen.ts。
+    servedAt: timestamp("served_at", { withTimezone: true }),
   },
   (t) => [
     index("order_lines_batch_idx").on(t.batchId),
     check("order_lines_quantity_valid", sql`${t.quantity} BETWEEN 1 AND 20`),
     check("order_lines_money_valid", sql`${t.unitPriceCents} >= 0 AND ${t.lineTotalCents} = ${t.unitPriceCents} * ${t.quantity}`),
+  ],
+);
+
+/**
+ * 食客在桌边发的请求（D31）：加水、需要帮忙、买单。resolved_at 为空 = 还在等人来；
+ * resolution：done = 员工处理了，cancelled = 客人取消，closed = 关台时一并清掉。
+ * 部分唯一索引保证同一桌同一种请求最多一个没处理的（连点、两部手机同时点都只算一次）。
+ */
+export const serviceRequests = pgTable(
+  "service_requests",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    ...brandScope,
+    branchId: integer("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "restrict" }),
+    sessionId: integer("session_id")
+      .notNull()
+      .references(() => tableSessions.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<ServiceKind>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolution: text("resolution").$type<"done" | "cancelled" | "closed">(),
+    resolvedBy: integer("resolved_by").references(() => staffUsers.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    uniqueIndex("service_requests_one_open_uq").on(t.sessionId, t.kind).where(sql`${t.resolvedAt} IS NULL`),
+    index("service_requests_session_idx").on(t.sessionId),
+    index("service_requests_branch_open_idx").on(t.branchId).where(sql`${t.resolvedAt} IS NULL`),
+    check("service_requests_kind_valid", sql`${t.kind} IN ('water', 'help', 'bill')`),
+    check("service_requests_resolution_valid", sql`${t.resolution} IS NULL OR ${t.resolution} IN ('done', 'cancelled', 'closed')`),
+    check("service_requests_resolved_match", sql`(${t.resolvedAt} IS NULL) = (${t.resolution} IS NULL)`),
   ],
 );

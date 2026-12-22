@@ -9,9 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { localize, type LocalizedText } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
-import { CURRENCY } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import type { MenuActionResult } from "../form-errors";
+import type { DishTags } from "../tags";
+import { DishTagList } from "./dish-tags";
 import { DishThumb } from "./dish-thumb";
 
 export type BranchMenuRow = {
@@ -22,7 +23,7 @@ export type BranchMenuRow = {
   hasBranchPrice: boolean;
   enabled: boolean;
   soldOut: boolean;
-};
+} & DishTags;
 export type BranchMenuSection = { id: number; name: LocalizedText; items: BranchMenuRow[] };
 export type BranchMenuActions = {
   setSoldOut: (itemId: number, soldOut: boolean) => Promise<MenuActionResult>;
@@ -147,16 +148,17 @@ function DishRow({
   return (
     <li className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2 sm:px-5" aria-busy={pending || undefined}>
       <div className="flex min-w-0 flex-1 basis-56 items-center gap-3 py-1">
-        <DishThumb src={item.imageUrl} className={cn(!state.enabled && "opacity-50")} />
-        <div className="min-w-0 space-y-0.5">
-          <p className={cn("truncate text-sm font-medium", !state.enabled && "text-muted-foreground")}>{name}</p>
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p className={cn("text-sm font-medium [overflow-wrap:anywhere]", !state.enabled && "text-muted-foreground")}>{name}</p>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
             <span className="tabular-nums">
-              {format.number(item.effectivePriceCents / 100, { style: "currency", currency: CURRENCY })}
+              {format.number(item.effectivePriceCents / 100, "price")}
             </span>
             {item.hasBranchPrice && <span>{t("branchPrice")}</span>}
           </p>
+          <DishTagList dish={item} />
         </div>
+        <DishThumb src={item.imageUrl} className={cn(!state.enabled && "opacity-50")} />
       </div>
       <div className="ml-auto flex items-center gap-5">
         <label className="flex items-center gap-2 text-sm">

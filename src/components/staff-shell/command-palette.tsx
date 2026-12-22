@@ -3,31 +3,41 @@
 import { ArrowRight, Landmark, Search, Store, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { confirmLeave } from "@/components/unsaved";
 import { useRouter } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
+import { matchesQuery } from "./nav";
 import type { NavBranch } from "./staff-nav";
 
 export type CommandEntry = {
   id: string;
   label: string;
   sublabel?: string;
+  /** 中英文搜索词（名字之外）。 */
+  keywords?: string;
+  /** 不在侧栏里的页面：不打字时不列。 */
+  extra?: boolean;
   href: string;
   icon: LucideIcon;
 };
 
 /**
- * 员工后台全局快捷跳转面板（⌘K / Ctrl+K）：支持键盘上下选择与模糊过滤当前页面和全部门店。
+ * 员工后台全局快捷跳转面板（⌘K / Ctrl+K）：键盘上下选择；打字可按中英文搜到能打开的任何页面和门店。
  */
 export function CommandPalette({
   open,
   onOpenChange,
   entries,
+  otherEntries,
   branches,
   canSwitchWorkspace,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** 当前工作区的页面。 */
   entries: CommandEntry[];
+  /** 其他工作区的页面：打了字才列。 */
+  otherEntries: CommandEntry[];
   branches: NavBranch[];
   canSwitchWorkspace: boolean;
 }) {
@@ -50,30 +60,19 @@ export function CommandPalette({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onOpenChange]);
 
-  const allItems = useMemo<CommandEntry[]>(() => {
-    const list = [...entries];
-    if (canSwitchWorkspace) {
-      list.push({ id: "ws-hq", label: t("headquarters"), sublabel: t("brandWide"), href: "/hq", icon: Landmark });
-      for (const b of branches) {
-        list.push({
-          id: `ws-b-${b.id}`,
-          label: b.name,
-          sublabel: b.isActive ? t("branch") : t("paused"),
-          href: `/branch/${b.id}`,
-          icon: Store,
-        });
-      }
-    }
-    return list;
-  }, [entries, branches, canSwitchWorkspace, t]);
+  const workspaces = useMemo<CommandEntry[]>(() => {
+    if (!canSwitchWorkspace) return [];
+    return [
+      { id: "ws-hq", label: t("headquarters"), sublabel: t("brandWide"), keywords: "hq headquarters 总部", href: "/hq", icon: Landmark },
+      ...branches.map((b) => ({ id: `ws-b-${b.id}`, label: b.name, sublabel: b.isActive ? t("branch") : t("paused"), keywords: b.allNames, href: `/branch/${b.id}`, icon: Store })),
+    ];
+  }, [branches, canSwitchWorkspace, t]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return allItems;
-    return allItems.filter(
-      (item) => item.label.toLowerCase().includes(q) || item.sublabel?.toLowerCase().includes(q),
-    );
-  }, [allItems, query]);
+  // ponytail: 每次按键线性扫一遍，几十家门店也只有几百条。
+  const q = query.trim();
+  const filtered = q
+    ? [...entries, ...workspaces, ...otherEntries].filter((i) => matchesQuery(q, i.label, i.sublabel, i.keywords)).slice(0, 30)
+    : [...entries.filter((i) => !i.extra), ...workspaces];
 
   const safeIndex = filtered.length === 0 ? 0 : Math.min(index, filtered.length - 1);
 
@@ -81,6 +80,7 @@ export function CommandPalette({
 
   const choose = (href: string) => {
     onOpenChange(false);
+    if (!confirmLeave()) return;
     setQuery("");
     router.push(href);
   };
@@ -90,11 +90,11 @@ export function CommandPalette({
       role="dialog"
       aria-modal="true"
       aria-label={t("quickJump")}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-foreground/30 p-4 pt-[12vh] backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-foreground/30 p-4 pt-[12vh] backdrop-blur-xs animate-in fade-in"
       onClick={() => onOpenChange(false)}
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-2xl border bg-popover text-popover-foreground shadow-lg animate-in zoom-in-95 duration-150"
+        className="w-full max-w-lg overflow-hidden rounded-2xl border bg-popover text-popover-foreground shadow-lg animate-in zoom-in-95"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2.5 border-b px-4">
