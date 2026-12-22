@@ -214,6 +214,8 @@ const session = vi.hoisted(() => {
   process.env.__NEXT_EXPERIMENTAL_AUTH_INTERRUPTS = "true"; // next.config 的 authInterrupts：没有它 forbidden() 在 Next 之外会另抛错
   return { token: undefined as string | undefined };
 });
+// 限流在各自模块测；这里不许它把恶意输入挡在校验前面（那样就测不到里面了）。
+vi.mock("@/lib/rate-limit", () => ({ createRateLimiter: () => () => ({ ok: true }) }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => (name === "pt_session" && session.token ? { name, value: session.token } : undefined),
@@ -440,6 +442,7 @@ async function cleanup() {
   const categories = sql`select id from menu_categories where id in (${idList([fx.categoryId, fx.emptyCategoryId])}) or name->>'en' = 'Matrix extra' or name->>'zh' = ${`mx-${suffix}`}`;
   for (const statement of [
     sql`delete from notification_outbox where dedupe_key in (select 'reservation:' || id || ':confirmation' from reservations where branch_id in (${b}))`,
+    sql`delete from login_failures where ip in ('unknown', '127.0.0.9')`,
     sql`delete from members where phone in (select phone from reservations where branch_id in (${b}))`,
     sql`delete from waitlist_entries where branch_id in (${b})`,
     sql`delete from reservations where branch_id in (${b})`,
@@ -640,7 +643,8 @@ describe("hostile input", () => {
     for (const [key, entry] of Object.entries(ENTRIES)) {
       // webhook 没配密钥时一律 503，自己的测试覆盖；登录的每种输入都要跑一次密码哈希，太慢，单独只测邮箱和跳转地址。
       if (key.includes("whatsapp")) continue;
-      session.token = entry.level === "public" ? undefined : tokens.hq;
+      // 公开入口用匿名；存语种偏好只对登录员工做事，用员工身份测。
+      session.token = key.endsWith("#saveMyLocaleAction") ? tokens.staff : entry.level === "public" ? undefined : tokens.hq;
       const isPage = key.startsWith("page ");
       const valid = isPage
         ? [{ params: Promise.resolve({ ...publicParams, branchId: String(side.id), memberId: String(fx.memberId), itemId: String(fx.itemId) }), searchParams: Promise.resolve({}) }]

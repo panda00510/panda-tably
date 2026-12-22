@@ -2,7 +2,9 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { hasLocale } from "next-intl";
 import { z } from "zod";
+import { routing } from "@/i18n/routing";
 import { clientIp } from "@/lib/client-ip";
 import { decidePath, landingPath, safeNextPath } from "./policy";
 import { getCurrentStaff } from "./current";
@@ -47,5 +49,5 @@ export async function logoutAction() {
 /** 已登录员工切换界面语种时，顺带记到账号上（语种 cookie 由切换组件自己设置）。未登录时什么都不做。 */
 export async function saveMyLocaleAction(locale: string) {
   const staff = await getCurrentStaff();
-  if (staff) await setStaffLocale(staff.id, locale);
+  if (staff && hasLocale(routing.locales, locale)) await setStaffLocale(staff.id, locale);
 }
