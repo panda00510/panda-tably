@@ -1415,7 +1415,7 @@
     "title": "Bill · {code}",
     "description": "Everything this table has ordered, with service charge and GST.",
     "round": "Order {n}",
-    "empty": "Nothing has been ordered at this table yet.",
+    "empty": "No dishes to charge on this table.",
     "subtotal": "Subtotal",
     "total": "Total",
     "payWith": "Payment method",

@@ -1415,7 +1415,7 @@
     "title": "账单 · {code}",
     "description": "这桌点过的全部菜品，含服务费和消费税。",
     "round": "第 {n} 次下单",
-    "empty": "这桌还没有点过菜。",
+    "empty": "这桌没有要收费的菜。",
     "subtotal": "小计",
     "total": "合计",
     "payWith": "付款方式",
