@@ -4,7 +4,8 @@
 #   docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
 # 启动顺序：db 健康 → migrate 跑完迁移并退出 → app 和 worker 才启动。
 # 应用只监听本机 127.0.0.1:3000，前面要放一个负责 HTTPS 的反向代理（Caddy / nginx），数据库端口不对外发布。
-name: panda-tably
+# 项目名决定容器、网络、数据卷的名字。不能叫 panda-tably：那是本地开发库（compose.yaml）的项目名，同一台机器上跑本文件会接管开发库的容器和数据卷。
+name: panda-tably-prod
 
 x-runtime-env: &runtime-env
   env_file: .env.prod
