@@ -1250,7 +1250,7 @@ M5.3 是一轮全站打磨，没有改版。这一节记下以后新增页面要
 - `X-Robots-Tag: noindex, nofollow`：`/hq`、`/branch`、`/login`、`/forbidden`、`/t`、`/book/r`、`/api`；`src/app/robots.ts` 同样禁止抓取。
 - `GET /api/health`：`connection()` 保证动态；`select 1`（3 秒超时），200 `{"status":"ok"}` 或 503 `{"status":"error"}`，不带版本和错误详情（详情只进日志）。
 - `pnpm db:seed`（`scripts/seed.mts`）：`NODE_ENV=production` 默认拒绝，显式 `--allow-production` 才跑并打警告（seed 会把演示账号密码重置成公开测试密码）。生产第一个管理员用 `pnpm staff:create`（`scripts/create-staff.mts`，密码只读环境变量，不打印）：目前没有员工管理界面，这是唯一途径。
-- 迁移：`pnpm db:migrate`（drizzle-kit），每次部署先迁移再启动新代码；`compose.prod.yaml` 的 `migrate` 一次性服务在 app / worker 之前跑完。
+- 迁移：`pnpm db:migrate`（`scripts/migrate.mts`：和 drizzle-kit 同一个迁移器、同一张记录表，但失败时会写明原因；自己连库，不受应用连接池的超时限制），每次部署先迁移再启动新代码；`compose.prod.yaml` 的 `migrate` 一次性服务在 app / worker 之前跑完。
 - 容器：`Dockerfile` 多阶段（deps → build → `tools` / `app`）。`app` 是 standalone 产物，非 root，`HEALTHCHECK` 打 `/api/health`；`tools` 带完整依赖和源码，用于迁移、worker、建管理员。`compose.prod.yaml`：db + migrate + app（仅 `127.0.0.1:3000`）+ worker（`stop_grace_period: 60s`），数据库不对外发布。`.dockerignore` 排除 `.env*`，密钥绝不进镜像。
 
 **测试隔离修复**：`webhook.test.ts` 曾偶发 `updated: 0`。原因：订座页 / 创建预订的测试清理时按**收件人号码**整行删 outbox（`+6591234567`），而 webhook 测试的行也用这个号码，并行跑全量时被别的文件删掉。现在 webhook 测试用只有它自己使用的号码（worker 测试同理，另外一律用 `dedupeKeyPrefix` 限定处理范围）。连跑 5 次全量无失败。
@@ -1644,6 +1644,17 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 - **整批替换的设置**（营业时间、特殊日期）先锁门店行：两个人同时保存，结果是其中一份，不会混成两份。
 - **候位清理**只查还有过期个人信息的门店，不再逐店查询。
 - **先扫码、后开台**：客人页在「还不能点菜」时每 5 秒自己看一次，员工开台后菜单自动出现。
+
+## 52. 生产部署与备份（M8.6 已落地）
+
+2026-12-23 在本机用 Docker 把 `compose.prod.yaml` 从首次部署、升级、故障恢复到「换一台新服务器」完整演练过；步骤以 README「部署」为准。真的 Linux 服务器、真域名 HTTPS 和 Windows 脚本还没有实机跑过。
+
+- **项目名 `panda-tably-prod`**，不能和开发库的 `panda-tably` 相同：同名时在开发机上启动会接管开发库的容器和数据卷。
+- **服务**：db / migrate / app / worker / backup。`backup`（`docker/backup.sh`）每天备份、保留 14 份、停机错过会补；恢复总是进一个新库并列出行数，确认后再改名换上，不覆盖正式库。备份还要自己复制到别的机器。
+- **升级顺序**：备份 → `build` → `run --rm migrate` → `up -d --wait`。迁移失败时网站还在跑旧版本；直接 `up -d --build` 则会停站。
+- **健康检查**：worker 每处理完一批写一次心跳文件，超过 11 分钟没写就标成 unhealthy；backup 超过 25 小时没有新备份也会。日志每个服务最多 5 × 10 MB。
+- **环境变量有误**：网站进程打印变量名后直接退出，不会带病监听。
+- **GitHub 的 `docker` 任务**：每次推送都构建镜像、起整套、检查健康、首页、登录页和 worker，再做一次备份和恢复。
 
 ## 老板拍板记录（2026-12-16：「都按照你的建议来」）
 
