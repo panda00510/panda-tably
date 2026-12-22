@@ -151,7 +151,7 @@ pnpm worker
 
 - 没配置 `WHATSAPP_ACCESS_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` 时只打日志（手机号只留后 4 位），什么也不会发出去；配置后用 WhatsApp Cloud API 发送，且**只发审核通过的模板消息**，每类通知要配自己的模板名（`WHATSAPP_TEMPLATE_*`），没配的那类只记日志，worker 启动时会列出来。
 - 每隔 `WORKER_POLL_INTERVAL_MS`（默认 5 秒）取一批（`WORKER_BATCH_SIZE`，默认 20）；批满说明可能还有积压，立刻再取。失败按 1、2、4、8 分钟退避，共 5 次，用尽或永久失败进 `dead`（原因在 `last_error`，目前没有重发 dead 的界面）。
-- 收到 `SIGTERM` / `SIGINT` 后处理完当前一批再退出；数据库暂时连不上时记日志并退避重试，不会退出。可以同时跑多个 worker（`FOR UPDATE SKIP LOCKED`，同一条不会被两个 worker 同时发）。
+- 收到 `SIGTERM` / `SIGINT` 后处理完当前一批再退出；数据库暂时连不上时记日志并退避重试，不会退出。可以同时跑多个 worker：每条先领取（租约约 75 秒）再发送，正常运行时同一条不会发两次；发送途中进程崩溃的，租约到期后重发。发送在数据库事务之外，渠道再慢也不占连接。
 - 保证「至少一次」投递：worker 恰好在「已发出、未提交」之间崩溃，同一条可能重发一次。
 - 确认 / 改期通知里会带 `<APP_URL>/book/r/<订座编号>` 链接（设置了 `APP_URL` 才有）。
 

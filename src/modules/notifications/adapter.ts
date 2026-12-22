@@ -9,7 +9,7 @@ export type OutboundMessage = {
   locale: string;
   /** 模板消息的正文变量，按 Meta 模板里 {{1}} {{2}} … 的顺序（见 templates.ts 的 templateBodyParams）。 */
   bodyParams: string[];
-  /** 同一条通知重试时不变；真实渠道应把它当幂等键用，worker 崩在「已发出、未提交」之间时才不会重复发。 */
+  /** 同一条通知重试时不变；真实渠道应把它当幂等键用，worker 崩在「已发出、未回写」之间时才不会重复发。 */
   idempotencyKey: string;
 };
 

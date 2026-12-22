@@ -85,14 +85,14 @@ export const openTableInput = z.object({
 });
 
 /** 撞了占用约束：查出最早冲突的那条占用的开始时间。只是给界面看的提示，查不到就是 null。 */
-async function conflictStart(branchId: number, tableId: number, start: Date, end: Date) {
-  const blocks = await listBlocks(branchId, { start, end });
+async function conflictStart(branchId: number, tableId: number, start: Date, end: Date, exec: Executor = db) {
+  const blocks = await listBlocks(branchId, { start, end }, {}, exec);
   return blocks.find((b) => b.tableId === tableId)?.during.start ?? null;
 }
 
 /** 这张桌上活着的会话（用餐中 / 待清台）；没有返回 null。 */
-async function liveState(tableId: number): Promise<"dining" | "cleaning" | null> {
-  const [row] = await db
+async function liveState(tableId: number, exec: Executor): Promise<"dining" | "cleaning" | null> {
+  const [row] = await exec
     .select({ status: tableSessions.status })
     .from(tableSessions)
     .where(and(eq(tableSessions.tableId, tableId), inArray(tableSessions.status, ["open", "closed"])));
@@ -103,12 +103,12 @@ async function liveState(tableId: number): Promise<"dining" | "cleaning" | null>
  * 开台、换桌共用的错误翻译：唯一索引 → 桌已有会话；排他约束 → 时段被占。
  * 两个人同时往同一张空桌挪时，后到的可能先撞排他约束（对方刚占了桌）：这时桌上已经有会话，应报「桌被占用」，不是「有订座」。
  */
-async function mapOccupyError(e: unknown, branchId: number, tableId: number, start: Date, end: Date): Promise<never> {
-  if (isUniqueViolation(e)) throw new TableInUseError(tableId, (await liveState(tableId)) ?? "dining");
+async function mapOccupyError(e: unknown, branchId: number, tableId: number, start: Date, end: Date, exec: Executor = db): Promise<never> {
+  if (isUniqueViolation(e)) throw new TableInUseError(tableId, (await liveState(tableId, exec)) ?? "dining");
   if (e instanceof TableSlotTakenError) {
-    const state = await liveState(tableId);
+    const state = await liveState(tableId, exec);
     if (state) throw new TableInUseError(tableId, state);
-    throw new TableBookedError(tableId, await conflictStart(branchId, tableId, start, end));
+    throw new TableBookedError(tableId, await conflictStart(branchId, tableId, start, end, exec));
   }
   throw e;
 }
@@ -132,7 +132,7 @@ export async function openTable(
   exec: Executor = db,
 ): Promise<TableSession> {
   const data = openTableInput.parse(input);
-  const table = await getTable(branchId, data.tableId);
+  const table = await getTable(branchId, data.tableId, exec);
   if (!table?.isActive) throw new TableNotFoundError(data.tableId);
   const end = new Date(now.getTime() + data.durationMinutes * 60_000);
   try {
@@ -151,7 +151,7 @@ export async function openTable(
       return row!;
     });
   } catch (e) {
-    return mapOccupyError(e, branchId, data.tableId, now, end);
+    return mapOccupyError(e, branchId, data.tableId, now, end, exec);
   }
 }
 
@@ -184,7 +184,7 @@ export async function moveSession(branchId: number, sessionId: number, toTableId
       const old =
         s.blockId === null
           ? undefined
-          : (await listBlocks(branchId, { start: new Date(now.getTime() - DAY_MS), end: new Date(now.getTime() + DAY_MS) })).find((b) => b.id === s.blockId);
+          : (await listBlocks(branchId, { start: new Date(now.getTime() - DAY_MS), end: new Date(now.getTime() + DAY_MS) }, {}, tx)).find((b) => b.id === s.blockId);
       end = new Date(Math.max(old?.during.end.getTime() ?? 0, now.getTime() + MIN_MOVE_MS));
       const block = await createBlock({ tableId: toTableId, start: now, end, source: "walk_in", refId: s.id }, tx);
       const [row] = await tx.update(tableSessions).set({ tableId: toTableId, blockId: block.id }).where(eq(tableSessions.id, s.id)).returning();
