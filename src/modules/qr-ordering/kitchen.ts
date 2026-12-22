@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, isNull, max, not, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, max, not, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { listTables, type Executor, type UnservedBatch } from "@/modules/branch-tables";
@@ -195,8 +195,11 @@ export async function markLineServed(branchId: number, lineId: number, now = new
   });
 }
 
-/** 厨房看到了这道菜的退菜（「知道了」）。幂等；别店的行当作不存在。 */
-export async function acknowledgeCancellations(branchId: number, lineId: number, now = new Date()): Promise<KitchenOpResult> {
+/**
+ * 厨房看到了这道菜的退菜（「知道了」）。只确认到 upTo（屏幕上显示的最后一条）：点的同时又退了一份，那一份照样要提示。
+ * 幂等；别店的行当作不存在。
+ */
+export async function acknowledgeCancellations(branchId: number, lineId: number, upTo: number, now = new Date()): Promise<KitchenOpResult> {
   const done = await db
     .update(orderLineCancellations)
     .set({ acknowledgedAt: now })
@@ -205,6 +208,7 @@ export async function acknowledgeCancellations(branchId: number, lineId: number,
         eq(orderLineCancellations.brandId, CURRENT_BRAND_ID),
         eq(orderLineCancellations.branchId, branchId),
         eq(orderLineCancellations.lineId, lineId),
+        lte(orderLineCancellations.id, upTo),
         eq(orderLineCancellations.served, false),
         isNull(orderLineCancellations.acknowledgedAt),
       ),

@@ -49,7 +49,7 @@ export type KitchenActions = {
   serveLine: (lineId: number) => Promise<KitchenActionResult>;
   undoLine: (lineId: number) => Promise<KitchenActionResult>;
   /** 「知道了」：看到了这道菜的退菜。 */
-  acknowledge: (lineId: number) => Promise<KitchenActionResult>;
+  acknowledge: (lineId: number, upTo: number) => Promise<KitchenActionResult>;
 };
 
 /** 出单页上的一下点按（clientX / clientY；键盘触发的 detail 为 0）。 */

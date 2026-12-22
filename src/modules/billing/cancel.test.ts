@@ -88,6 +88,9 @@ const input = (lineId: number, quantity: number, expectedRemaining: number, more
 });
 const records = (lineId: number) => db.select().from(orderLineCancellations).where(eq(orderLineCancellations.lineId, lineId));
 
+/** 「知道了」确认到哪一条：测试里全认。 */
+const ALL = 2_147_483_647;
+
 describe("cancelDish", () => {
   test("partial: the order line stays as ordered, the record keeps who / why / whether served, the open bill is recalculated", async () => {
     const s = await setup();
@@ -233,8 +236,8 @@ describe("cancelled dishes everywhere else", () => {
     expect(line!.servedAt).toBeNull();
 
     const other = await setup();
-    expect(await acknowledgeCancellations(other.branchId, s.riceLine)).toEqual({ ok: true, changed: false });
-    expect(await acknowledgeCancellations(s.branchId, s.riceLine)).toEqual({ ok: true, changed: true });
+    expect(await acknowledgeCancellations(other.branchId, s.riceLine, ALL)).toEqual({ ok: true, changed: false });
+    expect(await acknowledgeCancellations(s.branchId, s.riceLine, ALL)).toEqual({ ok: true, changed: true });
     const state = await listKitchenTickets(s.branchId);
     expect(state.open).toEqual([]);
     expect(state.served[0]!.lines.map((l) => [l.quantity, l.cancelled, l.unseen])).toEqual([[0, 3, null], [2, 0, null]]);
@@ -244,7 +247,7 @@ describe("cancelled dishes everywhere else", () => {
     const s = await setup();
     await markLineServed(s.branchId, s.teaLine, new Date(Date.now() - 60_000));
     await cancelDish(s.branchId, s.sessionId, input(s.riceLine, 3, 3), staff);
-    await acknowledgeCancellations(s.branchId, s.riceLine);
+    await acknowledgeCancellations(s.branchId, s.riceLine, ALL);
     expect((await listKitchenTickets(s.branchId)).served).toHaveLength(1);
     await undoBatchServed(s.branchId, s.batchId);
     expect((await ticketOf(s.branchId))!.lines[1]!.servedAt).toBeNull();
@@ -258,8 +261,8 @@ describe("cancelled dishes everywhere else", () => {
     expect(await hasUnpaidOrders(s.branchId, s.sessionId)).toBe(false);
     expect(await getBill(s.branchId, s.sessionId)).toMatchObject({ status: "open", lines: [], subtotalCents: 0, totalCents: 0 });
     expect(await listUnservedBatches(s.branchId, s.sessionId)).toEqual([]);
-    await acknowledgeCancellations(s.branchId, s.riceLine);
-    await acknowledgeCancellations(s.branchId, s.teaLine);
+    await acknowledgeCancellations(s.branchId, s.riceLine, ALL);
+    await acknowledgeCancellations(s.branchId, s.teaLine, ALL);
     expect(await listKitchenTickets(s.branchId)).toMatchObject({ open: [], served: [] });
 
     const polled = await guestPoll(s.table.qrToken, undefined);
@@ -317,6 +320,18 @@ describe("submitStaffOrder (D35)", () => {
   });
 });
 
+describe("kitchen acknowledgement", () => {
+  test("only what was on screen is acknowledged: a cancellation made meanwhile keeps showing", async () => {
+    const s = await setup();
+    const unseen = async () => (await listKitchenTickets(s.branchId)).open[0]!.lines.find((l) => l.id === s.riceLine)!.unseen;
+    await cancelDish(s.branchId, s.sessionId, input(s.riceLine, 1, 3), staff);
+    const shown = (await unseen())!.id;
+    await cancelDish(s.branchId, s.sessionId, input(s.riceLine, 1, 2), staff);
+    await acknowledgeCancellations(s.branchId, s.riceLine, shown);
+    expect((await unseen())?.quantity).toBe(1);
+  });
+});
+
 describe("$0 bills (D36)", () => {
   async function allCancelled() {
     const s = await setup();
@@ -338,8 +353,8 @@ describe("$0 bills (D36)", () => {
     const [ticket] = (await listKitchenTickets(s.branchId)).open;
     expect(ticket!.lines.map((l) => [l.quantity, l.cancelled, l.unseen?.quantity])).toEqual([[0, 3, 3], [0, 2, 2]]);
     expect((await listKitchenTickets(s.branchId, new Date(Date.now() + 31 * 60_000))).open).toEqual([]);
-    await acknowledgeCancellations(s.branchId, s.riceLine);
-    await acknowledgeCancellations(s.branchId, s.teaLine);
+    await acknowledgeCancellations(s.branchId, s.riceLine, ALL);
+    await acknowledgeCancellations(s.branchId, s.teaLine, ALL);
     expect((await listKitchenTickets(s.branchId)).open).toEqual([]);
   });
 

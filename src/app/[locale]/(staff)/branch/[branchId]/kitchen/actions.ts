@@ -16,7 +16,7 @@ async function respond(branchId: number, result: KitchenOpResult | "invalid"): P
   return result.ok ? { ok: true, changed: result.changed, state } : { ok: false, reason: result.reason, state };
 }
 
-async function run(branchId: number, id: number, op: (branchId: number, id: number) => Promise<KitchenOpResult>) {
+async function run(branchId: number, id: number, op: (branchId: number, id: number) => Promise<KitchenOpResult | "invalid">) {
   await requireBranchAccess(branchId);
   const ok = idInput.safeParse(id);
   return respond(branchId, ok.success ? await op(branchId, ok.data) : "invalid");
@@ -39,6 +39,6 @@ export async function undoLineAction(branchId: number, lineId: number) {
 }
 
 /** 「知道了」：厨房看到了这道菜的退菜。 */
-export async function acknowledgeCancelAction(branchId: number, lineId: number) {
-  return run(branchId, lineId, acknowledgeCancellations);
+export async function acknowledgeCancelAction(branchId: number, lineId: number, upTo: number) {
+  return run(branchId, lineId, async (branch, line) => (idInput.safeParse(upTo).success ? acknowledgeCancellations(branch, line, upTo) : "invalid"));
 }

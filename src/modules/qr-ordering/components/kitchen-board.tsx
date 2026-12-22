@@ -170,7 +170,7 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
   };
 
   const acknowledge = (ticket: KitchenTicket, line: KitchenLine) =>
-    run(ticket, `c${line.id}`, (s) => applyAcknowledge(s, line.id, Date.now() + offset.current), () => actions.acknowledge(line.id));
+    run(ticket, `c${line.id}`, (s) => applyAcknowledge(s, line.id, Date.now() + offset.current), () => actions.acknowledge(line.id, line.unseen!.id));
 
   const soundButton = (
     <Button
