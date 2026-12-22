@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
 import { qrTokenOf, query } from "./db";
 import { authFile } from "./env";
 import { guestPhone, tableCard } from "./helpers";
@@ -40,6 +41,7 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
     await sheet.getByLabel(t("Guest.noteLabel")).fill("no cucumber");
     await sheet.getByRole("button", { name: t("StaffOrder.addToOrder") }).click();
     await expect(sheet).toBeHidden();
+    await expectAccessible(floor, "代点面板");
     await panel.getByRole("button", { name: t("Guest.send") }).click();
     await expect(panel.getByText(t("TableOrders.byStaff"), { exact: true })).toBeVisible(); // 发完停在「已点的菜」
     const [row] = await query<{ by_staff: boolean; cart: number }>(
@@ -63,6 +65,7 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
     const form = panel.getByRole("form", { name: t("TableOrders.cancelLabel", { name: KWAY }) });
     const confirm = form.getByRole("button", { name: t("TableOrders.confirm", { quantity: 1 }), exact: true });
     await expect(confirm).toBeDisabled(); // 没选原因
+    await expectAccessible(floor, "退菜表单");
     await form.getByText(t("CancelReason.sold_out"), { exact: true }).click();
     await confirm.click();
     await expect(panel.getByText(`1 cancelled · ${t("CancelReason.sold_out")}`)).toBeVisible();
@@ -70,6 +73,8 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
     const notice = ticket.getByRole("alert");
     await expect(notice).toContainText(t("Kitchen.cancelled", { quantity: 1, name: KWAY }));
     await expect(ordered.getByText("1 cancelled", { exact: true })).toBeVisible();
+    await expectAccessible(kitchen, "出单页的退菜提示");
+    await expectAccessible(guest, "客人已点的菜");
     await notice.getByRole("button", { name: t("Kitchen.acknowledgeLabel", { name: KWAY }), exact: true }).click();
     await expect(ticket.getByRole("alert")).toHaveCount(0);
 
@@ -94,6 +99,7 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
     await panel.getByRole("button", { name: t("FloorBoard.bill"), exact: true }).click();
     await expect(panel.getByText(t("Billing.nothingDue"), { exact: true })).toBeVisible();
     await expect(panel.getByRole("radio")).toHaveCount(0);
+    await expectAccessible(floor, "$0 账单");
     await panel.getByRole("button", { name: t("Billing.closeFree"), exact: true }).click();
     await expect(tableCard(floor, code, "cleaning")).toBeVisible();
     const [paid] = await query<{ n: number }>(
@@ -112,3 +118,19 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
     await kitchen.close();
   }
 });
+
+/** 亮色全规则、暗色再查对比度；不许有 serious / critical。 */
+async function expectAccessible(page: Page, where: string) {
+  const found: string[] = [];
+  await page.mouse.move(0, 0); // 量静止状态；鼠标正好停在按钮上时量到的是悬停色
+  await page.addStyleTag({ content: "*,*::before,*::after{animation:none!important;transition:none!important}" });
+  for (const dark of [false, true]) {
+    await page.evaluate((on) => document.documentElement.classList.toggle("dark", on), dark);
+    const axe = new AxeBuilder({ page }).exclude("[data-sonner-toaster]");
+    if (dark) axe.withRules(["color-contrast"]);
+    for (const v of (await axe.analyze()).violations)
+      if (v.impact === "serious" || v.impact === "critical") found.push(`${dark ? "dark" : "light"} ${v.id}: ${v.nodes.slice(0, 3).map((n) => `${n.target.join(" ")} ${n.any[0]?.message ?? ""}`).join(" | ")}`);
+  }
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  expect(found, where).toEqual([]);
+}

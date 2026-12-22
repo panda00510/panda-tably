@@ -1798,7 +1798,7 @@
     "cooking": "厨房制作中",
     "empty": "这桌还没下过单。",
     "cancel": "退菜",
-    "cancelLabel": "退掉 {name}",
+    "cancelLabel": "退菜 {name}",
     "howMany": "退几份",
     "fewer": "少一份",
     "more": "多一份",
