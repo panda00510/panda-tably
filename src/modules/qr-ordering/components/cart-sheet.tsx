@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChefHat, Minus, Plus, Receipt, ReceiptText, ShoppingBasket, TriangleAlert, Trash2 } from "lucide-react";
+import { Ban, Check, ChefHat, Minus, Plus, Receipt, ReceiptText, ShoppingBasket, TriangleAlert, Trash2 } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -293,9 +293,11 @@ function OrderedList({ token, view, store }: { token: string; view: GuestView; s
     <>
       <div className="min-h-28 flex-1 space-y-4 overflow-y-auto px-4 py-4">
         {[...view.orders].reverse().map((o) => {
-          const served = o.lines.filter((l) => l.served).length;
+          // 整行退掉的菜不参与「上了几道」。
+          const live = o.lines.filter((l) => l.quantity > 0);
+          const served = live.filter((l) => l.served).length;
           // 上了一部分：票头写「已上 2/5」，并在上了的菜后面打勾。
-          const partial = o.status !== "served" && served > 0;
+          const partial = o.status === "submitted" && served > 0;
           return (
           <section key={o.seq} aria-labelledby={`order-${o.seq}`} className="rounded-2xl border bg-card">
             <header className="flex items-center justify-between gap-3 border-b px-3.5 py-2.5">
@@ -308,32 +310,40 @@ function OrderedList({ token, view, store }: { token: string; view: GuestView; s
               <span
                 className={cn(
                   "flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium",
-                  o.status === "served" ? "bg-brand-soft text-brand" : "bg-status-dining-soft text-status-dining-foreground",
+                  o.status === "served" ? "bg-brand-soft text-brand" : o.status === "cancelled" ? "bg-destructive/10 text-destructive" : "bg-status-dining-soft text-status-dining-foreground",
                 )}
               >
                 {o.status === "served" ? (
                   <Check aria-hidden className="size-3" />
+                ) : o.status === "cancelled" ? (
+                  <Ban aria-hidden className="size-3" />
                 ) : (
                   <span className="relative flex size-2">
                     <span className="absolute inline-flex size-full animate-ping rounded-full bg-status-dining opacity-75 motion-reduce:animate-none" />
                     <span className="relative inline-flex size-2 rounded-full bg-status-dining" />
                   </span>
                 )}
-                {o.status !== "served" && <ChefHat aria-hidden className="size-3" />}
-                {partial ? t("status.partial", { done: served, total: o.lines.length }) : t(o.status === "served" ? "status.served" : "status.submitted")}
+                {o.status === "submitted" && <ChefHat aria-hidden className="size-3" />}
+                {partial ? t("status.partial", { done: served, total: live.length }) : t(`status.${o.status}`)}
               </span>
             </header>
             <ul className="divide-y px-3.5">
               {o.lines.map((l, i) => (
                 <li key={i} className="flex justify-between gap-3 py-2.5 text-sm">
                   <div className="min-w-0">
-                    <p className="font-medium break-words">
-                      <span className="mr-1.5 tabular-nums text-muted-foreground">{l.quantity}×</span>
+                    <p className={cn("font-medium break-words", l.quantity === 0 && "text-muted-foreground line-through")}>
+                      <span className="mr-1.5 tabular-nums text-muted-foreground">{l.quantity || l.cancelled}×</span>
                       {localize(l.name, locale)}
                     </p>
                     {l.options.length > 0 && <p className="mt-0.5 pl-6 text-muted-foreground">{optionSummary(l.options, locale)}</p>}
                     {l.note && <p className="mt-0.5 pl-6 break-words text-muted-foreground">{t("noteLine", { note: l.note })}</p>}
-                    {l.served ? (
+                    {l.cancelled > 0 && (
+                      <p className="mt-0.5 flex items-center gap-1 pl-6 text-xs font-medium text-destructive">
+                        <Ban aria-hidden className="size-3" />
+                        {l.quantity === 0 ? t("lineCancelled") : t("lineCancelledSome", { count: l.cancelled })}
+                      </p>
+                    )}
+                    {l.quantity === 0 ? null : l.served ? (
                       <p className="mt-0.5 flex items-center gap-1 pl-6 text-xs font-medium text-brand">
                         <Check aria-hidden className="size-3" />
                         {t("lineServed")}
@@ -345,7 +355,7 @@ function OrderedList({ token, view, store }: { token: string; view: GuestView; s
                       </p>
                     )}
                   </div>
-                  <p className="shrink-0 tabular-nums">{money(l.lineTotalCents)}</p>
+                  <p className={cn("shrink-0 tabular-nums", l.quantity === 0 && "text-muted-foreground")}>{money(l.lineTotalCents)}</p>
                 </li>
               ))}
             </ul>

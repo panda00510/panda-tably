@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { requireBranchAccess } from "@/modules/auth";
-import { listKitchenTickets, markBatchServed, markLineServed, undoBatchServed, undoLineServed, type KitchenActionResult, type KitchenOpResult } from "@/modules/qr-ordering";
+import { acknowledgeCancellations, listKitchenTickets, markBatchServed, markLineServed, undoBatchServed, undoLineServed, type KitchenActionResult, type KitchenOpResult } from "@/modules/qr-ordering";
 
 // 出单列表的操作。server action 可被任何页面调用，所以每个都自己查权限：出单是现场操作，本店所有员工都能做。
 // 批次 / 订单行 id 来自浏览器，不可信：先用 zod 拦，门店范围由 service 按 branchId 限定（别店的一律「不存在」）。
@@ -36,4 +36,9 @@ export async function serveLineAction(branchId: number, lineId: number) {
 
 export async function undoLineAction(branchId: number, lineId: number) {
   return run(branchId, lineId, undoLineServed);
+}
+
+/** 「知道了」：厨房看到了这道菜的退菜。 */
+export async function acknowledgeCancelAction(branchId: number, lineId: number) {
+  return run(branchId, lineId, acknowledgeCancellations);
 }

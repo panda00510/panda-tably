@@ -14,14 +14,12 @@ import { DishSheet } from "./dish-sheet";
 import { FilterSheet } from "./filter-sheet";
 import { GuestStore, type GuestActions, type PollResult } from "./guest-store";
 import { askStaff, filterCount, NO_FILTERS, visibleMenu, type MenuFilters } from "./menu-filter";
+import { newKey } from "./new-key";
 import { ServiceSheet } from "./service-sheet";
 import { useMoney } from "./use-money";
 import { rememberVisit, VisitEnded } from "./visit-ended";
 
 const POLL_MS = 4000;
-
-// 幂等键 / clientKey：crypto.getRandomValues 在局域网 http 调试页也能用（randomUUID 不行）。
-const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 async function fetchState(token: string, sessionKey: string): Promise<PollResult> {
   const res = await fetch(`/api/t/${encodeURIComponent(token)}/state?s=${encodeURIComponent(sessionKey)}`, { cache: "no-store" });

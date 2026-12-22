@@ -32,7 +32,7 @@ import {
   type TableState,
 } from "../board";
 import { FloorMap } from "./floor-map";
-import { FloorSheet, type RenderBill, type SheetHandlers, type SheetState } from "./floor-sheet";
+import { FloorSheet, type RenderPanel, type SheetHandlers, type SheetState } from "./floor-sheet";
 import { AttentionIcon, StatusDot, TableCard, useAttentionText } from "./table-card";
 
 /** 轮询间隔。ARCHITECTURE 第 2 节：3–5 秒，够用且零基础设施。 */
@@ -54,6 +54,7 @@ export function FloorBoard({
   defaultDurationMinutes,
   setupHref,
   renderBill,
+  renderOrders,
   canCloseUnpaid = false,
 }: {
   initial: Floor;
@@ -64,7 +65,9 @@ export function FloorBoard({
   /** 能设置桌台的角色才给：空状态里的「去设置」。 */
   setupHref?: string;
   /** 结账面板（billing 模块的界面，由页面注入）；不传则看板没有「结账」按钮。 */
-  renderBill?: RenderBill;
+  renderBill?: RenderPanel;
+  /** 「已点的菜」面板（qr-ordering 模块的界面，由页面注入）。 */
+  renderOrders?: RenderPanel;
   /** 经理及以上：被拒的关台可以选「不收款关台」。服务端会再校验，这里只决定显示不显示。 */
   canCloseUnpaid?: boolean;
 }) {
@@ -440,6 +443,7 @@ export function FloorBoard({
         defaultDurationMinutes={defaultDurationMinutes}
         handlers={handlers}
         renderBill={renderBill}
+        renderOrders={renderOrders}
         canCloseUnpaid={canCloseUnpaid}
         onFloor={(f) => {
           epoch.current++; // 付款前发出的轮询结果作废，免得旧桌态把刚付完的桌闪回「用餐中」

@@ -2,8 +2,21 @@
 
 import type { FloorActionResult, UnservedBatch } from "@/modules/branch-tables";
 import { hasRole, requireBranchAccess } from "@/modules/auth";
-import { billError, closeWithoutPayment, generateBill, hasUnpaidOrders, markBillPaid, toBillView, type BillLoadResult, type BillPayResult, type PaymentMethod } from "@/modules/billing";
-import { clearSession, extendSession, listUnservedBatches, moveSession, openTable, resolveRequest, runFloorAction } from "@/modules/qr-ordering";
+import { billError, cancelDish, closeWithoutPayment, generateBill, hasUnpaidOrders, markBillPaid, toBillView, type BillLoadResult, type BillPayResult, type PaymentMethod } from "@/modules/billing";
+import {
+  cancelInput,
+  clearSession,
+  extendSession,
+  listStaffOrders,
+  listUnservedBatches,
+  moveSession,
+  openTable,
+  resolveRequest,
+  runFloorAction,
+  type CancelDishResult,
+  type CancelInput,
+  type StaffOrdersView,
+} from "@/modules/qr-ordering";
 import { completeReservationForSession, getStaffFloor, seatReservation } from "@/modules/reservation";
 
 // 桌态看板的操作。server action 可被任何页面调用，所以每个都自己查权限：
@@ -131,4 +144,24 @@ export async function clearSessionAction(branchId: number, sessionId: number) {
 export async function resolveRequestAction(branchId: number, requestId: number) {
   const staff = await requireBranchAccess(branchId);
   return runFloorAction(branchId, () => resolveRequest(branchId, requestId, staff.id), getStaffFloor);
+}
+
+async function ordersView(branchId: number, sessionId: number, canCancelServed: boolean): Promise<StaffOrdersView> {
+  return { orders: await listStaffOrders(branchId, sessionId), canCancelServed };
+}
+
+/** 桌台面板里的已点菜品。别店的会话在 service 里按不存在处理（抛错）。 */
+export async function loadOrdersAction(branchId: number, sessionId: number): Promise<StaffOrdersView> {
+  const staff = await requireBranchAccess(branchId);
+  return ordersView(branchId, sessionId, hasRole(staff, "branch_manager"));
+}
+
+/** 退菜（D34）。没出的菜本店员工都能退；出了的要经理及以上，按登录员工判断，不信任界面。 */
+export async function cancelDishAction(branchId: number, sessionId: number, input: CancelInput): Promise<CancelDishResult> {
+  const staff = await requireBranchAccess(branchId);
+  const canCancelServed = hasRole(staff, "branch_manager");
+  const parsed = cancelInput.safeParse(input);
+  const result = parsed.success ? await cancelDish(branchId, sessionId, input, { staffId: staff.id, canCancelServed }) : ({ ok: false, reason: "invalid" } as const);
+  const view = await ordersView(branchId, sessionId, canCancelServed);
+  return result.ok ? { ok: true, view } : { ok: false, error: result.reason, view };
 }

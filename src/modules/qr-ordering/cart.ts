@@ -7,6 +7,7 @@ import { isUniqueViolation } from "@/lib/db/errors";
 import { getTableByToken, type Executor } from "@/modules/branch-tables";
 import { getBranchMenu, getItem, priceSelection, type BranchMenuItem } from "@/modules/hq-menu";
 import { NOTE_MAX } from "./guest-types";
+import { withCancellations } from "./lines";
 import { cartChanges, cartLines, orderBatches, orderLines, tableSessions, type OptionSelection, type OrderedOption } from "./schema";
 
 // 共享购物车 + 下单批次（M4.3）。同桌所有人共用一个购物车，挂在开着的会话下。
@@ -16,19 +17,23 @@ import { cartChanges, cartLines, orderBatches, orderLines, tableSessions, type O
 
 export const MAX_CART_LINES = 50;
 
-const idempotencyKey = z.string().trim().min(8).max(64);
+export const idempotencyKey = z.string().trim().min(8).max(64);
+
+/** 手写的备注：换行、连续空白压成一个空格；只有空白等于没写。 */
+export const noteInput = (max: number) =>
+  z
+    .string()
+    .transform((v) => v.replace(/\s+/g, " ").trim() || null)
+    .refine((v) => v === null || v.length <= max)
+    .nullable()
+    .default(null);
 
 export const addLineInput = z.object({
   itemId: z.int().positive(),
   options: z.record(z.string().max(32), z.array(z.string().max(32)).max(30)).default({}),
   quantity: z.int().min(1).max(20).default(1),
-  // 给厨房的备注（D31）：换行、连续空白压成一个空格；只有空白等于没写。
-  note: z
-    .string()
-    .transform((v) => v.replace(/\s+/g, " ").trim() || null)
-    .refine((v) => v === null || v.length <= NOTE_MAX)
-    .nullable()
-    .default(null),
+  // 给厨房的备注（D31）。
+  note: noteInput(NOTE_MAX),
   clientKey: idempotencyKey,
 });
 
@@ -297,7 +302,10 @@ export async function submitCart(sessionId: number, input: { expectedVersion: nu
   return { ...result, cart: await getCart(sessionId) };
 }
 
-/** 一个会话下过的所有批次和行（快照），按下单先后排。给食客「已点」列表、M4.5 出单和 M4.6 结账用。 */
+/**
+ * 一个会话下过的所有批次和行（快照），按下单先后排。给食客「已点」列表、员工桌台面板和账单用。
+ * 行的 quantity 是下单时点的份数；算钱和显示用 remaining（退菜之后剩几份），批次的 remainingSubtotalCents 同理。
+ */
 export async function listOrders(sessionId: number, exec: Executor = db) {
   const batches = await exec
     .select()
@@ -305,10 +313,14 @@ export async function listOrders(sessionId: number, exec: Executor = db) {
     .where(and(eq(orderBatches.brandId, CURRENT_BRAND_ID), eq(orderBatches.sessionId, sessionId)))
     .orderBy(asc(orderBatches.seq));
   if (batches.length === 0) return [];
-  const lines = await exec
+  const rows = await exec
     .select()
     .from(orderLines)
     .where(inArray(orderLines.batchId, batches.map((b) => b.id)))
     .orderBy(asc(orderLines.id));
-  return batches.map((b) => ({ ...b, lines: lines.filter((l) => l.batchId === b.id) }));
+  const lines = await withCancellations(rows, exec);
+  return batches.map((b) => {
+    const own = lines.filter((l) => l.batchId === b.id);
+    return { ...b, lines: own, remainingSubtotalCents: own.reduce((n, l) => n + l.unitPriceCents * l.remaining, 0) };
+  });
 }

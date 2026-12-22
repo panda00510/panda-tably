@@ -1,5 +1,6 @@
 // 出单列表（M4.5）的类型和纯函数。客户端和服务端共用，所以不能导入 db。
 import type { LocalizedText } from "@/i18n/localized-text";
+import type { CancelReason } from "./cancel-types";
 import type { OrderedOption } from "./schema";
 
 /** 出单票的年龄档：下单后超过这个分钟数，票的颜色变一档（琥珀 → 红）。厨房看一眼就知道哪张该先出。 */
@@ -10,7 +11,20 @@ export const RECENT_SERVED_MINUTES = 30;
 /** 「最近已出」最多显示多少张。 */
 export const RECENT_SERVED_LIMIT = 50;
 
-export type KitchenLine = { id: number; name: LocalizedText; options: OrderedOption[]; quantity: number; note: string | null; /** 这道菜出单的时间（D32），没出为 null。 */ servedAt: number | null };
+export type KitchenLine = {
+  id: number;
+  name: LocalizedText;
+  options: OrderedOption[];
+  /** 还要做几份（点的减去退的）；0 = 整行退掉了。 */
+  quantity: number;
+  /** 已退几份（D34）。 */
+  cancelled: number;
+  /** 厨房还没点「知道了」的退菜：退了几份、最后一次的原因。id 变大 = 又退了，要再响一次。 */
+  unseen: { id: number; quantity: number; reason: CancelReason; note: string | null } | null;
+  note: string | null;
+  /** 这道菜出单的时间（D32），没出为 null。 */
+  servedAt: number | null;
+};
 
 /** 一张出单票 = 一个下单批次。时间都是毫秒时间戳。 */
 export type KitchenTicket = {
@@ -26,7 +40,7 @@ export type KitchenTicket = {
 /** now：服务器时钟，客户端用它校准「已下单多久」，不依赖平板自己的时间。 */
 export type KitchenState = { now: number; open: KitchenTicket[]; served: KitchenTicket[] };
 
-export type KitchenFailReason = "not_found" | "session_closed" | "invalid";
+export type KitchenFailReason = "not_found" | "session_closed" | "cancelled" | "invalid";
 /** changed：这次调用是否真的改了状态（重复点击、别的平板抢先点了，都是 false）。 */
 export type KitchenActionResult = { ok: true; changed: boolean; state: KitchenState } | { ok: false; reason: KitchenFailReason; state: KitchenState };
 export type KitchenActions = {
@@ -34,6 +48,8 @@ export type KitchenActions = {
   undo: (batchId: number) => Promise<KitchenActionResult>;
   serveLine: (lineId: number) => Promise<KitchenActionResult>;
   undoLine: (lineId: number) => Promise<KitchenActionResult>;
+  /** 「知道了」：看到了这道菜的退菜。 */
+  acknowledge: (lineId: number) => Promise<KitchenActionResult>;
 };
 
 /** 出单页上的一下点按（clientX / clientY；键盘触发的 detail 为 0）。 */
@@ -59,13 +75,26 @@ export function takeNewTickets(seen: Set<number>, state: KitchenState): KitchenT
   return fresh;
 }
 
+/** 新退菜检测（提示音用）：和 takeNewTickets 一样，只挑页面打开之后才出现的。会修改传入的 seen。 */
+export function takeNewCancellations(seen: Set<number>, state: KitchenState): boolean {
+  const ids = [...state.open, ...state.served].flatMap((t) => t.lines.flatMap((l) => (l.unseen ? [l.unseen.id] : [])));
+  const fresh = ids.filter((id) => !seen.has(id));
+  for (const id of fresh) seen.add(id);
+  return fresh.length > 0;
+}
+
 const byAge = (a: KitchenTicket, b: KitchenTicket) => a.createdAt - b.createdAt || a.id - b.id;
 
-/** 按各行的状态把票放到该在的一边：全出了 → 已出（最新的在前），否则 → 待出（按下单先后）。和服务端 syncBatch 同一条规则。 */
+/** 这道菜还要厨房做吗。 */
+export const toServe = (l: KitchenLine) => l.servedAt === null && l.quantity > 0;
+
+/** 按各行的状态把票放到该在的一边：没有要做的菜、也没有没看的退菜 → 已出（最新的在前），否则 → 待出（按下单先后）。和服务端同一条规则。 */
 function place(state: KitchenState, ticket: KitchenTicket, at: number): KitchenState {
   const open = state.open.filter((t) => t.id !== ticket.id);
   const served = state.served.filter((t) => t.id !== ticket.id);
-  if (ticket.lines.every((l) => l.servedAt !== null)) {
+  if (!ticket.lines.some((l) => toServe(l) || l.unseen)) {
+    // 整批退光（一道没出过）的票直接拿掉。
+    if (ticket.lines.every((l) => l.servedAt === null)) return { ...state, open, served };
     const done = state.served.find((t) => t.id === ticket.id) ?? { ...ticket, servedAt: at };
     return { ...state, open, served: [{ ...done, lines: ticket.lines }, ...served] };
   }
@@ -75,7 +104,7 @@ function place(state: KitchenState, ticket: KitchenTicket, at: number): KitchenS
 /** 乐观更新：整张票出。票不在待出里就原样返回。 */
 export function applyServed(state: KitchenState, id: number, at: number): KitchenState {
   const ticket = state.open.find((t) => t.id === id);
-  return ticket ? place(state, { ...ticket, lines: ticket.lines.map((l) => ({ ...l, servedAt: l.servedAt ?? at })) }, at) : state;
+  return ticket ? place(state, { ...ticket, lines: ticket.lines.map((l) => (toServe(l) ? { ...l, servedAt: at } : l)) }, at) : state;
 }
 
 /** 乐观更新：撤销整张票（只撤回让它出齐的那一次，和服务端一致），票回到待出原位。 */
@@ -91,4 +120,11 @@ export function applyLine(state: KitchenState, lineId: number, served: boolean, 
   if (!ticket) return state;
   const lines = ticket.lines.map((l) => (l.id === lineId ? { ...l, servedAt: served ? (l.servedAt ?? at) : null } : l));
   return place(state, { ...ticket, lines }, at);
+}
+
+/** 乐观更新：「知道了」。 */
+export function applyAcknowledge(state: KitchenState, lineId: number, at: number): KitchenState {
+  const ticket = [...state.open, ...state.served].find((t) => t.lines.some((l) => l.id === lineId));
+  if (!ticket) return state;
+  return place(state, { ...ticket, lines: ticket.lines.map((l) => (l.id === lineId ? { ...l, unseen: null } : l)) }, at);
 }

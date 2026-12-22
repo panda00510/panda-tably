@@ -845,7 +845,9 @@
     "panHint": "Swipe sideways to see the whole area.",
     "done": "Done",
     "doneLabel": "{code}: mark handled",
-    "attentionRest": "+{count} more"
+    "attentionRest": "+{count} more",
+    "orders": "Ordered dishes",
+    "back": "Back"
   },
   "Booking": {
     "title": "Book a table",
@@ -1095,7 +1097,8 @@
     "status": {
       "submitted": "Sent to kitchen",
       "served": "Served",
-      "partial": "{done} of {total} served"
+      "partial": "{done} of {total} served",
+      "cancelled": "Cancelled"
     },
     "notice": {
       "sold_out": "That dish just sold out.",
@@ -1171,7 +1174,9 @@
       "title": "Thank you",
       "body": "This visit has ended. If you'd like to order more, just tell a member of staff.",
       "paid": "Paid"
-    }
+    },
+    "lineCancelled": "Cancelled",
+    "lineCancelledSome": "{count} cancelled"
   },
   "Reservations": {
     "title": "Reservations",
@@ -1379,7 +1384,8 @@
     "failed": "Couldn't update table {code}'s ticket. Check your connection and try again.",
     "errors": {
       "gone": "Table {code}'s ticket is no longer on the list.",
-      "closed": "Table {code} is already closed, so that ticket can't be put back."
+      "closed": "Table {code} is already closed, so that ticket can't be put back.",
+      "cancelled": "Table {code}: that dish was just cancelled. Don't make it."
     },
     "sound": {
       "on": "Sound on",
@@ -1397,7 +1403,12 @@
       "awake": "Screen stays on",
       "noWakeLock": "This screen may switch off. Turn off auto-lock on the device."
     },
-    "serveLineWith": "{quantity}× {name} {details}, mark served"
+    "serveLineWith": "{quantity}× {name} {details}, mark served",
+    "cancelled": "Cancelled {quantity}× {name}",
+    "cancelledTag": "Cancelled",
+    "cancelledSome": "{count} cancelled",
+    "acknowledge": "Got it",
+    "acknowledgeLabel": "Got it: {name} cancelled"
   },
   "Billing": {
     "title": "Bill · {code}",
@@ -1763,6 +1774,46 @@
         "title": "Table QR codes",
         "body": "Print them and put one on each table."
       }
+    }
+  },
+  "CancelReason": {
+    "changed_mind": "Guest changed their mind",
+    "wrong_order": "Ordered by mistake",
+    "sold_out": "Sold out",
+    "dish_problem": "Problem with the dish",
+    "other": "Other"
+  },
+  "TableOrders": {
+    "title": "Table {code}: ordered dishes",
+    "description": "Cancel dishes here before the bill is paid.",
+    "round": "Order {n}",
+    "byStaff": "Staff order",
+    "note": "Note: {note}",
+    "served": "Served",
+    "cooking": "In the kitchen",
+    "empty": "Nothing has been ordered at this table yet.",
+    "cancel": "Cancel",
+    "cancelLabel": "Cancel {name}",
+    "howMany": "How many",
+    "fewer": "One fewer",
+    "more": "One more",
+    "reason": "Reason",
+    "noteOptional": "Note (optional)",
+    "noteRequired": "Note (required)",
+    "keep": "Keep it",
+    "confirm": "Cancel {quantity}",
+    "cancelledCount": "{count} cancelled",
+    "cancelledToast": "{quantity} cancelled",
+    "needsManager": "Already served: ask a manager to cancel it.",
+    "loadFailed": "Couldn't load the orders.",
+    "retry": "Try again",
+    "errors": {
+      "network": "Couldn't send it. Check the connection and tap again.",
+      "changed": "Someone else just changed this dish. Check it and try again.",
+      "closed": "This table's bill is paid or the table is closed. Nothing was cancelled.",
+      "needs_manager": "The kitchen just served it. A manager has to cancel it.",
+      "not_found": "That dish isn't on this table any more.",
+      "invalid": "Choose a reason (and write a note for \"Other\")."
     }
   }
 }

@@ -1,11 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type { LocalizedText } from "@/i18n/localized-text";
 import { brandScope, localizedText } from "@/lib/db/columns";
 import { staffUsers } from "@/modules/auth/schema";
 import { branches } from "@/modules/branches/schema";
 import { menuItems } from "@/modules/hq-menu/schema";
 import { diningTables, tableBlocks } from "@/modules/branch-tables/schema";
+import { CANCEL_REASONS, CANCEL_NOTE_MAX, type CancelReason } from "./cancel-types";
 import type { ServiceKind } from "./guest-types";
 
 export const SESSION_STATUSES = ["open", "closed", "cleared"] as const;
@@ -131,6 +132,8 @@ export const orderBatches = pgTable(
     status: text("status").$type<"submitted" | "served">().notNull().default("submitted"),
     servedAt: timestamp("served_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // 员工代点（D35）的那位员工；客人扫码下的单为空。
+    placedBy: integer("placed_by").references(() => staffUsers.id, { onDelete: "set null" }),
   },
   (t) => [
     uniqueIndex("order_batches_session_seq_uq").on(t.sessionId, t.seq),
@@ -172,6 +175,44 @@ export const orderLines = pgTable(
     index("order_lines_batch_idx").on(t.batchId),
     check("order_lines_quantity_valid", sql`${t.quantity} BETWEEN 1 AND 20`),
     check("order_lines_money_valid", sql`${t.unitPriceCents} >= 0 AND ${t.lineTotalCents} = ${t.unitPriceCents} * ${t.quantity}`),
+  ],
+);
+
+/**
+ * 退菜记录（D34）。只追加：订单行保持下单时的样子，退了几份、为什么、谁、何时记在这里；
+ * 「还剩几份」= 订单行数量 − 本表合计，账单、厨房、客人页面都按剩余份数算。
+ * 「退的总数不超过点的数量」由数据库触发器保证（迁移 0025_order_cancellations，先锁订单行再合计）。
+ */
+export const orderLineCancellations = pgTable(
+  "order_line_cancellations",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    ...brandScope,
+    branchId: integer("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "restrict" }),
+    lineId: integer("line_id")
+      .notNull()
+      .references(() => orderLines.id, { onDelete: "cascade" }),
+    quantity: integer("quantity").notNull(),
+    reason: text("reason").$type<CancelReason>().notNull(),
+    note: text("note"),
+    // 退的时候这道菜出了没有：出了的要经理退，没出的厨房要看到并点「知道了」。
+    served: boolean("served").notNull(),
+    cancelledBy: integer("cancelled_by").references(() => staffUsers.id, { onDelete: "set null" }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }).notNull().defaultNow(),
+    // 同一次点按重试只退一次。
+    requestKey: text("request_key").notNull(),
+    // 厨房点过「知道了」的时刻。只对没出的菜有意义。
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("order_line_cancellations_line_key_uq").on(t.lineId, t.requestKey),
+    index("order_line_cancellations_branch_idx").on(t.branchId, t.cancelledAt),
+    index("order_line_cancellations_unseen_idx").on(t.branchId, t.lineId).where(sql`${t.acknowledgedAt} IS NULL AND NOT ${t.served}`),
+    check("order_line_cancellations_quantity_valid", sql`${t.quantity} BETWEEN 1 AND 20`),
+    check("order_line_cancellations_reason_valid", sql`${t.reason} IN (${sql.raw(CANCEL_REASONS.map((r) => `'${r}'`).join(", "))})`),
+    check("order_line_cancellations_note_valid", sql`${t.note} IS NULL OR char_length(${t.note}) <= ${sql.raw(String(CANCEL_NOTE_MAX))}`),
   ],
 );
 

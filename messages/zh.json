@@ -845,7 +845,9 @@
     "panHint": "左右滑动看完整区域。",
     "done": "已处理",
     "doneLabel": "{code} 标为已处理",
-    "attentionRest": "另 {count} 项"
+    "attentionRest": "另 {count} 项",
+    "orders": "已点的菜",
+    "back": "返回"
   },
   "Booking": {
     "title": "在线订座",
@@ -1095,7 +1097,8 @@
     "status": {
       "submitted": "已送厨房",
       "served": "已上菜",
-      "partial": "已上 {done}/{total}"
+      "partial": "已上 {done}/{total}",
+      "cancelled": "已取消"
     },
     "notice": {
       "sold_out": "这道菜刚刚售罄了。",
@@ -1171,7 +1174,9 @@
       "title": "谢谢光临",
       "body": "这一桌已经结束用餐。还想点菜的话，请告诉服务员。",
       "paid": "已付"
-    }
+    },
+    "lineCancelled": "已取消",
+    "lineCancelledSome": "已取消 {count} 份"
   },
   "Reservations": {
     "title": "订座管理",
@@ -1379,7 +1384,8 @@
     "failed": "{code} 桌的单没更新成功。请检查网络后重试。",
     "errors": {
       "gone": "{code} 桌的这张单已不在列表里。",
-      "closed": "{code} 桌已关台，这张单不能再放回待出。"
+      "closed": "{code} 桌已关台，这张单不能再放回待出。",
+      "cancelled": "{code} 桌：这道菜刚被退掉了，不用做。"
     },
     "sound": {
       "on": "提示音：开",
@@ -1397,7 +1403,12 @@
       "awake": "屏幕保持常亮",
       "noWakeLock": "这台设备可能会自动息屏，请在系统里关掉自动锁屏。"
     },
-    "serveLineWith": "{quantity}× {name} {details}，标记已出"
+    "serveLineWith": "{quantity}× {name} {details}，标记已出",
+    "cancelled": "已取消 {quantity}× {name}",
+    "cancelledTag": "已取消",
+    "cancelledSome": "已取消 {count} 份",
+    "acknowledge": "知道了",
+    "acknowledgeLabel": "知道了：{name} 已取消"
   },
   "Billing": {
     "title": "账单 · {code}",
@@ -1763,6 +1774,46 @@
         "title": "桌台二维码",
         "body": "打印出来，每张桌贴一个。"
       }
+    }
+  },
+  "CancelReason": {
+    "changed_mind": "客人改主意",
+    "wrong_order": "点错了",
+    "sold_out": "售罄",
+    "dish_problem": "菜有问题",
+    "other": "其他"
+  },
+  "TableOrders": {
+    "title": "{code} 桌已点的菜",
+    "description": "结账前可以在这里退菜。",
+    "round": "第 {n} 次下单",
+    "byStaff": "员工代点",
+    "note": "备注：{note}",
+    "served": "已上菜",
+    "cooking": "厨房制作中",
+    "empty": "这桌还没下过单。",
+    "cancel": "退菜",
+    "cancelLabel": "退掉 {name}",
+    "howMany": "退几份",
+    "fewer": "少一份",
+    "more": "多一份",
+    "reason": "退菜原因",
+    "noteOptional": "备注（选填）",
+    "noteRequired": "备注（必填）",
+    "keep": "不退了",
+    "confirm": "确认退 {quantity} 份",
+    "cancelledCount": "已取消 {count} 份",
+    "cancelledToast": "已退 {quantity} 份",
+    "needsManager": "已经上菜，退菜请找经理。",
+    "loadFailed": "没能读出下单记录。",
+    "retry": "重试",
+    "errors": {
+      "network": "没提交上，检查网络后再点一次。",
+      "changed": "这道菜刚被别人改过，看清楚再操作。",
+      "closed": "这桌已结账或已关台，没有退菜。",
+      "needs_manager": "厨房刚把它出了，要经理才能退。",
+      "not_found": "这桌已经没有这道菜了。",
+      "invalid": "请选原因（选「其他」要写备注）。"
     }
   }
 }
