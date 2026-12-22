@@ -37,6 +37,26 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # Playwright 官方镜像：Chromium、WebKit、系统依赖和中文字体（文泉驿正黑）都在里面，不用 apt（镜像源慢时光装依赖就要十几分钟）。
+    # 版本必须和 @playwright/test 一致，下面有一步检查。--user 1001 是官方推荐写法：和检出代码的用户一致。
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-noble
+      options: --user 1001 --ipc=host
+    services:
+      postgres: # 任务在容器里跑，按服务名连，不映射端口。库由 e2e 自己删建，默认连接数够一个分片用
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: panda
+          POSTGRES_PASSWORD: panda
+          POSTGRES_DB: panda_tably
+        options: >-
+          --health-cmd "pg_isready -U panda -d panda_tably"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://panda:panda@postgres:5432/panda_tably
+      E2E_DATABASE_URL: postgres://panda:panda@postgres:5432/panda_tably_e2e
     strategy:
       fail-fast: false
       matrix:
@@ -50,12 +70,11 @@ jobs:
         with:
           cache: true
       - run: pnpm install --frozen-lockfile
-      - run: pnpm db:up
-      - name: 安装浏览器和中文字体
+      - name: 容器镜像版本要和 @playwright/test 一致
         run: |
-          sudo apt-get update
-          sudo apt-get install -y fonts-noto-cjk
-          pnpm exec playwright install --with-deps chromium
+          want=$(node -p 'require("@playwright/test/package.json").version')
+          grep -qF "image: mcr.microsoft.com/playwright:v$want-noble" .github/workflows/ci.yml ||
+            { echo "::error::装的是 @playwright/test $want，e2e 任务的容器镜像不是 v$want-noble：改 .github/workflows/ci.yml 的 container.image"; exit 1; }
       - run: pnpm e2e --shard=${{ matrix.shard }}/3 # 里面先做生产构建
       - name: 失败时保留测试报告
         if: failure()
