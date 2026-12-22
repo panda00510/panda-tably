@@ -1,0 +1,331 @@
+import { eq, inArray, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { db, pool } from "@/lib/db";
+import { BOM } from "@/lib/csv";
+import { createStaff, type Staff } from "@/modules/auth";
+import { staffUsers } from "@/modules/auth/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
+import { login } from "@/modules/auth/service"; // eslint-disable-line no-restricted-imports -- 测试要真实会话
+import { cancelDish, closeWithoutPayment, correctPaymentMethod, generateBill, markBillPaid, seedDefaultTaxRules } from "@/modules/billing";
+import { billMethodChanges, bills, taxRules, unpaidClosures } from "@/modules/billing/schema"; // eslint-disable-line no-restricted-imports -- 测试查记录、清理数据
+import { createArea, createTable } from "@/modules/branch-tables";
+import { diningTables, tableBlocks } from "@/modules/branch-tables/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
+import { createBranch, replaceWeeklyHours } from "@/modules/branches";
+import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
+import { createCategory, createItem } from "@/modules/hq-menu";
+import { menuCategories, menuItems } from "@/modules/hq-menu/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
+import { addCartLine, listOrders, markLineServed, openTable, submitCart } from "@/modules/qr-ordering";
+import { orderBatches, tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
+
+// 日结（M8.3）：真实的登录会话、service 和数据库，只把 cookie 和跳转换成假的。测试库各文件共享：只建、只删自己的数据。
+const session = vi.hoisted(() => ({ token: "" }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => (session.token ? { value: session.token } : undefined) }),
+  headers: async () => new Headers(),
+}));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  redirect: () => {
+    throw new Error("NEXT_REDIRECT");
+  },
+  forbidden: () => {
+    throw new Error("NEXT_FORBIDDEN");
+  },
+}));
+const { loadClosing } = await import("./load");
+const { closingCsv, CLOSING_LABELS } = await import("./export");
+const { getDashboard } = await import("../../../hq/_dashboard/dashboard");
+const { resolveRange } = await import("../../../hq/_dashboard/range");
+
+const suffix = Math.random().toString(36).slice(2, 8);
+const branchIds: number[] = [];
+const staffIds: number[] = [];
+let categoryId = 0;
+let rice = 0; // $10.00
+let tea = 0; // $2.00
+let n = 0;
+const key = () => `dc-${suffix}-${n++}`;
+const at = (iso: string) => new Date(iso);
+const sgt = (day: string, time: string) => at(`${day}T${time}+08:00`);
+
+async function account(role: Staff["role"], branchId: number | null) {
+  const email = `dc-${n++}-${suffix}@panda.test`;
+  const password = `pw-${suffix}-${suffix}`;
+  const staff = await createStaff({ email, name: `Name ${role}`, password, role, branchId });
+  staffIds.push(staff.id);
+  const r = await login(email, password, `test-${suffix}`);
+  if (!r.ok) throw new Error(r.reason);
+  return { id: staff.id, token: r.token };
+}
+
+/** 营业到凌晨 2 点的门店，默认税费（堂食：服务费 10%，GST 9% 含服务费）。 */
+async function newBranch() {
+  const b = await createBranch({ slug: `dc-${suffix}-${branchIds.length}`, name: { en: "Closing test", zh: "日结测试" } });
+  branchIds.push(b.id);
+  await seedDefaultTaxRules(b.id);
+  await replaceWeeklyHours(b.id, [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, opensAt: "18:00", closesAt: "02:00" })));
+  const area = await createArea(b.id, { name: { en: "Hall" } });
+  return { id: b.id, areaId: area.id };
+}
+type B = Awaited<ReturnType<typeof newBranch>>;
+
+/** 新开一张桌，点 riceQty 份饭（0 = 不点）。 */
+async function table(b: B, riceQty = 1) {
+  const t = await createTable(b.id, { areaId: b.areaId, code: `T${n++}`, capacityMax: 4 });
+  const s = await openTable(b.id, { tableId: t.id, partySize: 2 });
+  if (riceQty === 0) return { sessionId: s.id, code: t.code, lineId: 0 };
+  const cart = await addCartLine(s.id, { itemId: rice, quantity: riceQty, clientKey: key() });
+  await submitCart(s.id, { expectedVersion: cart.version, idempotencyKey: key() });
+  return { sessionId: s.id, code: t.code, lineId: (await listOrders(s.id))[0]!.lines[0]!.id };
+}
+
+async function pay(b: B, sessionId: number, method: "cash" | "card" | "other", when: Date) {
+  const r = await markBillPaid(b.id, sessionId, { method }, when);
+  if (!r.ok) throw new Error(r.reason);
+  return r.bill;
+}
+
+const cancel = (b: B, t: { sessionId: number; lineId: number }, quantity: number, remaining: number, when: Date, canCancelServed = false) =>
+  cancelDish(b.id, t.sessionId, { lineId: t.lineId, quantity, expectedRemaining: remaining, reason: "dish_problem", note: "=1+1", requestKey: key() }, { staffId: null, canCancelServed }, when);
+
+let manager: { id: number; token: string };
+let worker: { id: number; token: string };
+let outsider: { id: number; token: string };
+let admin: { id: number; token: string };
+let main: B;
+let other: B;
+
+beforeAll(async () => {
+  categoryId = (await createCategory({ name: { en: `Closing test ${suffix}` } })).id;
+  rice = (await createItem({ categoryId, name: { en: "Rice", zh: "饭" }, priceCents: 1000 })).id;
+  tea = (await createItem({ categoryId, name: { en: "Tea" }, priceCents: 200 })).id;
+  main = await newBranch();
+  other = await newBranch();
+  manager = await account("branch_manager", main.id);
+  worker = await account("branch_staff", main.id);
+  outsider = await account("branch_manager", other.id);
+  admin = await account("hq_admin", null);
+});
+
+afterAll(async () => {
+  const sessions = sql`(select id from table_sessions where branch_id in (${sql.join(branchIds.map((id) => sql`${id}`), sql`, `)}))`;
+  await db.delete(bills).where(inArray(bills.branchId, branchIds)); // 更正记录级联删除
+  await db.execute(sql`delete from order_batches where session_id in ${sessions}`);
+  await db.delete(tableSessions).where(inArray(tableSessions.branchId, branchIds)); // 核销记录级联删除
+  const tables = await db.select({ id: diningTables.id }).from(diningTables).where(inArray(diningTables.branchId, branchIds));
+  await db.delete(tableBlocks).where(inArray(tableBlocks.tableId, tables.map((t) => t.id)));
+  await db.delete(diningTables).where(inArray(diningTables.branchId, branchIds));
+  await db.delete(taxRules).where(inArray(taxRules.branchId, branchIds));
+  await db.delete(staffUsers).where(inArray(staffUsers.id, staffIds));
+  await db.delete(branches).where(inArray(branches.id, branchIds));
+  await db.delete(menuItems).where(inArray(menuItems.id, [rice, tea]));
+  await db.delete(menuCategories).where(eq(menuCategories.id, categoryId));
+  await pool.end();
+});
+
+/** 总部看板上这家店这一天。 */
+async function onDashboard(branchId: number, day: string) {
+  session.token = admin.token;
+  const data = await getDashboard(resolveRange({ range: "custom", from: day, to: day }, day), "en");
+  session.token = manager.token;
+  return data.branches.find((b) => b.branch.id === branchId)!.metrics;
+}
+
+describe("daily closing", () => {
+  const DAY = "2026-03-05";
+
+  test("totals by method and charge add up to the cent and match the HQ dashboard; cancellations, write-offs and $0 closures are kept apart", async () => {
+    session.token = manager.token;
+    const a = await table(main, 1); // $10.00 → 11.99
+    await pay(main, a.sessionId, "cash", sgt(DAY, "19:00:00"));
+    const b = await table(main, 3); // 退 1 份 → $20.00 → 23.98
+    await cancel(main, b, 1, 3, sgt(DAY, "19:10:00"));
+    await pay(main, b.sessionId, "card", sgt(DAY, "20:00:00"));
+    const served = await table(main, 2); // 出了的菜由经理退 1 份，剩下的经理强制关台
+    await markLineServed(main.id, served.lineId);
+    await cancel(main, served, 1, 2, sgt(DAY, "20:30:00"), true);
+    expect(await closeWithoutPayment(main.id, served.sessionId, { now: sgt(DAY, "21:00:00") })).toBe(false); // 不强制：欠钱关不掉
+    await closeWithoutPayment(main.id, served.sessionId, { force: true, closedBy: manager.id, now: sgt(DAY, "21:00:00") });
+    await closeWithoutPayment(main.id, served.sessionId, { force: true, closedBy: manager.id, now: sgt(DAY, "21:05:00") }); // 再点一次不会多记
+    const allBack = await table(main, 1); // 全退了 → $0
+    await cancel(main, allBack, 1, 1, sgt(DAY, "21:10:00"));
+    await closeWithoutPayment(main.id, allBack.sessionId, { now: sgt(DAY, "21:11:00") });
+    const empty = await table(main, 0); // 没点菜；经理带 force 关也不算核销
+    await closeWithoutPayment(main.id, empty.sessionId, { force: true, closedBy: manager.id, now: sgt(DAY, "21:12:00") });
+
+    const c = await loadClosing(main.id, DAY, sgt("2026-03-07", "12:00:00"));
+    expect(c.takings).toEqual({
+      bills: 2,
+      subtotalCents: 3000,
+      charges: [
+        { name: "Service Charge", amountCents: 300 },
+        { name: "GST", amountCents: 297 },
+      ],
+      totalCents: 3597,
+      averageCents: 1799,
+      methods: [
+        { method: "cash", bills: 1, totalCents: 1199 },
+        { method: "card", bills: 1, totalCents: 2398 },
+        { method: "other", bills: 0, totalCents: 0 },
+      ],
+    });
+    expect(c.cancelled).toEqual({ quantity: 3, valueCents: 3000, byReason: [{ reason: "dish_problem", quantity: 3, valueCents: 3000 }] });
+    expect(c.cancellations.map((x) => [x.tableCode, x.served])).toEqual([[b.code, false], [served.code, true], [allBack.code, false]]);
+    expect(c.writeOffs).toMatchObject([{ tableCode: served.code, by: "Name branch_manager", subtotalCents: 1000, totalCents: 1199, backfilled: false, at: sgt(DAY, "21:00:00").getTime() }]);
+    expect(c.freeCloses).toBe(2);
+    expect(c.open).toEqual([]);
+
+    const m = await onDashboard(main.id, DAY);
+    expect([m.revenueCents, m.subtotalCents, m.paidBills, m.charges.map((x) => x.amountCents).sort()]).toEqual([3597, 3000, 2, [297, 300]]);
+  });
+
+  test("after midnight belongs to the evening before, up to closing time, on the closing and on the dashboard", async () => {
+    session.token = manager.token;
+    const day = "2026-04-09";
+    const late = await table(main);
+    await pay(main, late.sessionId, "cash", sgt("2026-04-10", "01:59:59"));
+    const next = await table(main);
+    await pay(main, next.sessionId, "card", sgt("2026-04-10", "02:00:00"));
+    const now = sgt("2026-04-20", "12:00:00");
+    expect((await loadClosing(main.id, day, now)).bills.map((x) => x.tableCode)).toEqual([late.code]);
+    expect((await loadClosing(main.id, "2026-04-10", now)).bills.map((x) => x.tableCode)).toEqual([next.code]);
+    expect((await onDashboard(main.id, day)).revenueCents).toBe(1199);
+    expect((await onDashboard(main.id, "2026-04-10")).revenueCents).toBe(1199);
+    // 凌晨 1 点时「今天」还是前一天；乱写和将来的日期看今天
+    for (const bad of [undefined, "nope", "2026-13-40", "2026-05-01", ["a"]])
+      expect((await loadClosing(main.id, bad, sgt("2026-04-10", "01:00:00"))).date).toBe(day);
+  });
+
+  test("open tables are listed, with the amount including charges, only on the current business day", async () => {
+    session.token = manager.token;
+    const b = await newBranch();
+    const boss = await account("branch_manager", b.id);
+    session.token = boss.token;
+    const t = await table(b, 2);
+    await table(b, 0); // 没点菜的桌不欠钱
+    await generateBill(b.id, t.sessionId);
+    const today = await loadClosing(b.id, undefined);
+    expect(today.open).toEqual([{ tableCode: t.code, subtotalCents: 2000, totalCents: 2398 }]);
+    expect(today.takings.bills).toBe(0);
+    expect((await loadClosing(b.id, "2026-03-05")).open).toEqual([]);
+  });
+
+  test("a bill paid after its table was written off counts as takings, not as written off; no tax rules → amount not recorded", async () => {
+    const b = await newBranch();
+    session.token = (await account("branch_manager", b.id)).token;
+    const now = sgt("2026-06-02", "12:00:00");
+    const later = await table(b);
+    await closeWithoutPayment(b.id, later.sessionId, { force: true, now: sgt("2026-06-01", "20:00:00") });
+    expect((await loadClosing(b.id, "2026-06-01", now)).writeOffs).toHaveLength(1);
+    await pay(b, later.sessionId, "cash", sgt("2026-06-01", "20:05:00"));
+    const c = await loadClosing(b.id, "2026-06-01", now);
+    expect([c.writeOffs.length, c.takings.totalCents, c.freeCloses]).toEqual([0, 1199, 0]);
+
+    const bare = await table(b);
+    await db.delete(taxRules).where(eq(taxRules.branchId, b.id));
+    await closeWithoutPayment(b.id, bare.sessionId, { force: true, now: sgt("2026-06-01", "21:00:00") });
+    expect((await loadClosing(b.id, "2026-06-01", now)).writeOffs).toMatchObject([{ subtotalCents: 1000, totalCents: null, by: null }]);
+  });
+
+  test("only managers of this branch and HQ can load it", async () => {
+    session.token = worker.token;
+    await expect(loadClosing(main.id, undefined)).rejects.toThrow("NEXT_FORBIDDEN");
+    session.token = outsider.token;
+    await expect(loadClosing(main.id, undefined)).rejects.toThrow("NEXT_FORBIDDEN");
+    session.token = admin.token;
+    await expect(loadClosing(main.id, undefined)).resolves.toMatchObject({ branch: { id: main.id } });
+  });
+
+  test("CSV carries the same figures, the corrections and the cancellations, and neutralises formulas in staff notes", async () => {
+    session.token = manager.token;
+    const day = "2026-07-07";
+    const t = await table(main, 2);
+    await cancel(main, t, 1, 2, sgt(day, "19:00:00"));
+    const bill = await pay(main, t.sessionId, "cash", sgt(day, "19:30:00"));
+    await correctPaymentMethod(main.id, bill.id, { from: "cash", to: "card", requestKey: key() }, manager.id, sgt(day, "19:40:00"));
+    const data = await loadClosing(main.id, day, sgt("2026-07-09", "12:00:00"));
+    const labels = {
+      ...(Object.fromEntries(CLOSING_LABELS.map((k) => [k, k])) as Record<(typeof CLOSING_LABELS)[number], string>),
+      methods: { cash: "Cash", card: "Card", other: "Other" },
+      reasons: { changed_mind: "a", wrong_order: "b", sold_out: "c", dish_problem: "Problem", other: "e" },
+    };
+    const csv = closingCsv(data, labels, "zh");
+    expect(csv.startsWith(BOM)).toBe(true);
+    const lines = csv.slice(1).split("\r\n");
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        "branch,日结测试",
+        "status,complete",
+        "Card,1,11.99",
+        "Cash,0,0",
+        "total,11.99",
+        `${day} 19:30,${t.code},Card,Cash,10,1.99,11.99`,
+        `${day} 19:40,${t.code},Cash,Card,Name branch_manager`,
+        `${day} 19:00,${t.code},饭,1,10,Problem,'=1+1,no,`,
+      ]),
+    );
+  });
+});
+
+describe("payment method correction (D37)", () => {
+  const DAY = "2026-08-11";
+  const NOW = sgt(DAY, "22:00:00");
+  async function paidBill(method: "cash" | "card" = "cash", when = sgt(DAY, "20:00:00")) {
+    const t = await table(main);
+    return pay(main, t.sessionId, method, when);
+  }
+  const fix = (billId: number, from: "cash" | "card" | "other", to: "cash" | "card" | "other", requestKey = key(), now = NOW, branch = main.id) =>
+    correctPaymentMethod(branch, billId, { from, to, requestKey }, manager.id, now);
+  const row = async (billId: number) => (await db.select().from(bills).where(eq(bills.id, billId)))[0]!;
+  const steps = async (billId: number) =>
+    (await db.select().from(billMethodChanges).where(eq(billMethodChanges.billId, billId)).orderBy(billMethodChanges.id)).map((c) => `${c.fromMethod}>${c.toMethod}`);
+
+  test("changes only the method, keeps every step, and a retry records one step", async () => {
+    const bill = await paidBill();
+    const k = key();
+    expect(await fix(bill.id, "cash", "card", k)).toEqual({ ok: true, replayed: false });
+    expect(await fix(bill.id, "cash", "card", k)).toEqual({ ok: true, replayed: true });
+    expect(await fix(bill.id, "card", "cash")).toMatchObject({ ok: true });
+    expect(await fix(bill.id, "cash", "other")).toMatchObject({ ok: true });
+    expect(await steps(bill.id)).toEqual(["cash>card", "card>cash", "cash>other"]);
+    const after = await row(bill.id);
+    expect(after).toMatchObject({ paymentMethod: "other", totalCents: bill.totalCents, subtotalCents: bill.subtotalCents, paidAt: bill.paidAt, paidBy: bill.paidBy, charges: bill.charges });
+    session.token = manager.token;
+    const c = await loadClosing(main.id, DAY, NOW);
+    const listed = c.bills.find((x) => x.id === bill.id)!;
+    expect([listed.method, listed.changes.map((s) => [s.from, s.to, s.by])]).toEqual([
+      "other",
+      [["cash", "card", "Name branch_manager"], ["card", "cash", "Name branch_manager"], ["cash", "other", "Name branch_manager"]],
+    ]);
+  });
+
+  test("refuses stale, same, past-day, other-branch, unpaid and malformed requests without writing", async () => {
+    const bill = await paidBill();
+    expect(await fix(bill.id, "card", "other")).toEqual({ ok: false, reason: "changed" });
+    expect(await fix(bill.id, "cash", "cash")).toEqual({ ok: false, reason: "invalid" });
+    expect(await fix(bill.id, "cash", "card", "x y")).toEqual({ ok: false, reason: "invalid" });
+    expect(await fix(bill.id, "cash", "card", key(), sgt("2026-08-12", "02:00:00"))).toEqual({ ok: false, reason: "not_today" });
+    expect(await fix(bill.id, "cash", "card", key(), NOW, other.id)).toEqual({ ok: false, reason: "not_found" });
+    const open = await table(main);
+    expect(await fix((await generateBill(main.id, open.sessionId)).id, "cash", "card")).toEqual({ ok: false, reason: "not_found" });
+    expect(await fix(2_000_000_000, "cash", "card")).toEqual({ ok: false, reason: "not_found" });
+    expect(await steps(bill.id)).toEqual([]);
+    expect((await row(bill.id)).paymentMethod).toBe("cash");
+    // 打烊前的凌晨还是同一个营业日
+    expect(await fix(bill.id, "cash", "card", key(), sgt("2026-08-12", "01:59:00"))).toMatchObject({ ok: true });
+  });
+
+  test("concurrent different changes: one wins; concurrent retries of one change: one step", async () => {
+    const a = await paidBill();
+    const results = await Promise.all(Array.from({ length: 8 }, (_, i) => fix(a.id, "cash", i % 2 ? "card" : "other")));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok && r.reason === "changed")).toHaveLength(7);
+    expect(await steps(a.id)).toHaveLength(1);
+
+    const b = await paidBill();
+    const k = key();
+    const retries = await Promise.all(Array.from({ length: 8 }, () => fix(b.id, "cash", "card", k)));
+    expect(retries.every((r) => r.ok)).toBe(true);
+    expect(await steps(b.id)).toEqual(["cash>card"]);
+    expect(await db.select().from(unpaidClosures).where(eq(unpaidClosures.branchId, other.id))).toEqual([]);
+  });
+});

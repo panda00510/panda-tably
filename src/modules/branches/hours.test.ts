@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { findOverlap, isOpenAt, openIntervalsOn, resolveOpenIntervals, specialDatesSchema, weeklyHoursSchema, type WeeklyPeriod } from "./hours";
+import { businessDays, findOverlap, isOpenAt, openIntervalsOn, resolveOpenIntervals, specialDatesSchema, weeklyHoursSchema, type WeeklyPeriod } from "./hours";
 
 const SG = "Asia/Singapore";
 const at = (iso: string) => new Date(iso); // 用带 +08:00 的本地时间写，读起来直观
@@ -151,5 +151,33 @@ describe("special dates", () => {
     expect(ok([{ date: "2026-12-25", periods: [{ opensAt: "10:00", closesAt: "10:00" }] }])).toBe(false);
     expect(ok([{ date: "2026-12-25", periods: Array.from({ length: 5 }, (_, i) => ({ opensAt: `${String(i * 4).padStart(2, "0")}:00`, closesAt: `${String(i * 4 + 1).padStart(2, "0")}:00` })) }])).toBe(false);
     expect(ok([{ date: "2026-12-25", periods: [], note: "x".repeat(81) }])).toBe(false);
+  });
+});
+
+describe("businessDays", () => {
+  const late = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, opensAt: "18:00", closesAt: "02:00" }));
+  const iso = (days: ReturnType<typeof businessDays>) => days.map((d) => [d.day, d.from.toISOString(), d.to.toISOString()]);
+  const hours = (d: { from: Date; to: Date }) => (d.to.getTime() - d.from.getTime()) / 3_600_000;
+
+  test("the after-midnight stretch belongs to the evening before; days tile with no gap or overlap", () => {
+    expect(iso(businessDays(late, [], "Asia/Singapore", "2026-12-17", "2026-12-18"))).toEqual([
+      ["2026-12-17", "2026-12-16T18:00:00.000Z", "2026-12-17T18:00:00.000Z"],
+      ["2026-12-18", "2026-12-17T18:00:00.000Z", "2026-12-18T18:00:00.000Z"],
+    ]);
+    // 特殊日期：17 日休息 → 18 日从自己的 0 点开始
+    expect(iso(businessDays(late, [{ date: "2026-12-17", periods: [], note: "" }], "Asia/Singapore", "2026-12-18", "2026-12-18"))[0]![1]).toBe("2026-12-17T16:00:00.000Z");
+  });
+
+  test("daylight saving: a business day is 23 or 25 hours when the clock jumps, and still tiles", () => {
+    for (const [from, to, lengths] of [
+      ["2026-03-07", "2026-03-09", [23, 24, 24]], // 3 月 8 日凌晨 2 点跳到 3 点，落在 3 月 7 日营业日里
+      ["2026-10-31", "2026-11-02", [25, 24, 24]], // 11 月 1 日凌晨 2 点退回 1 点
+    ] as const) {
+      const days = businessDays(late, [], "America/New_York", from, to);
+      expect(days.map(hours)).toEqual(lengths);
+      for (let i = 1; i < days.length; i++) expect(days[i]!.from).toEqual(days[i - 1]!.to);
+    }
+    const plain = businessDays([], [], "America/New_York", "2026-03-08", "2026-03-08");
+    expect(plain.map(hours)).toEqual([23]);
   });
 });
