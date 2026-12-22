@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { parsePriceInput } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { PAYMENT_METHODS, type CorrectionResult, type PaymentMethod } from "@/modules/billing";
+import type { CorrectionResult, PaymentMethod } from "@/modules/billing";
+import { PAYMENT_METHODS } from "@/modules/billing/components";
 import { newKey } from "@/modules/qr-ordering/components";
 import type { ClosingData } from "./load";
 
