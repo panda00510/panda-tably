@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
-import { forbidden, redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import { cache } from "react";
+import { getBranch } from "@/modules/branches";
 import { canAccessBranch, hasRole } from "./policy";
 import type { StaffRole } from "./schema";
 import { SESSION_COOKIE, validateSession, type Staff } from "./service";
@@ -32,5 +33,7 @@ export async function requireRole(min: StaffRole): Promise<Staff> {
 export async function requireBranchAccess(branchId: number): Promise<Staff> {
   const staff = await requireStaff();
   if (!canAccessBranch(staff, branchId)) forbidden();
+  // 总部能进任何门店，但门店得存在：不然后面的写入撞外键，变成 500。本店员工的门店一定在。
+  if (staff.role === "hq_admin" && !(await getBranch(branchId))) notFound();
   return staff;
 }

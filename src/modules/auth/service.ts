@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, count, eq, gt, lt } from "drizzle-orm";
 import { z } from "zod";
 import { routing } from "@/i18n/routing";
+import { dbId, textInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { getBranch } from "@/modules/branches";
@@ -32,11 +33,11 @@ const hashToken = (token: string) => createHash("sha256").update(token).digest("
 export const createStaffSchema = z
   .object({
     email: z.string().trim().pipe(z.email()).transform(normalizeEmail), // 登录时也会去空格，所以建号时同样容忍首尾空格
-    name: z.string().trim().min(1).max(100),
+    name: textInput().trim().min(1).max(100),
     // 只限长度，不强制「大小写+数字+符号」（NIST 800-63B）。上限防止超长输入拖慢哈希。
     password: z.string().min(10).max(128),
     role: z.enum(STAFF_ROLES),
-    branchId: z.int().positive().nullable().default(null),
+    branchId: dbId.nullable().default(null),
     locale: z.enum(routing.locales).default(routing.defaultLocale),
   })
   .refine((s) => (s.role === "hq_admin") === (s.branchId === null), {

@@ -2,6 +2,7 @@ import { and, asc, count, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { routing } from "@/i18n/routing";
 import type { LocalizedText } from "@/i18n/localized-text";
+import { dbId, textInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { getBranch, listBranches } from "@/modules/branches";
@@ -80,7 +81,7 @@ async function hasOtherActiveAdmin(tx: Tx, me: Me, exceptId: number) {
   return (row?.n ?? 0) > 0;
 }
 
-const targetId = z.int().positive();
+const targetId = dbId;
 
 /** 每家门店启用中的员工账号数（开店清单用）。只给数字，不带任何账号信息；总部账号不挂门店，不算。 */
 export async function countActiveStaffByBranch(): Promise<Map<number, number>> {
@@ -154,9 +155,9 @@ export async function createStaffAccount(actor: { id: number }, input: unknown):
 
 export const updateStaffSchema = z
   .object({
-    name: z.string().trim().min(1).max(100),
+    name: textInput().trim().min(1).max(100),
     role: z.enum(STAFF_ROLES),
-    branchId: z.int().positive().nullable().default(null),
+    branchId: dbId.nullable().default(null),
     locale: z.enum(routing.locales),
   })
   .refine((s) => (s.role === "hq_admin") === (s.branchId === null), { path: ["branchId"] });
@@ -190,7 +191,7 @@ export async function updateStaffAccount(actor: { id: number }, id: number, inpu
 /** 停用会立刻删除该员工的所有登录会话；启用后需要重新登录。 */
 export async function setStaffAccountActive(actor: { id: number }, id: number, isActive: boolean): Promise<StaffAdminResult> {
   const parsedId = targetId.safeParse(id);
-  if (!parsedId.success) return fail("invalid");
+  if (!parsedId.success || typeof isActive !== "boolean") return fail("invalid");
 
   return inAdminTx(actor.id, async (tx, me) => {
     const target = await loadTarget(tx, me, parsedId.data);

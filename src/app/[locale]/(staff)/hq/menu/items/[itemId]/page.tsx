@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
+import { isDbId } from "@/lib/input";
 import { requireRole } from "@/modules/auth";
 import { getBrandSettings } from "@/modules/branches";
 import { getItem, listCategories } from "@/modules/hq-menu";
@@ -24,7 +25,7 @@ export default function EditItemPage({ params }: PageProps<"/[locale]/hq/menu/it
 async function EditItem({ params }: Pick<PageProps<"/[locale]/hq/menu/items/[itemId]">, "params">) {
   await requireRole("hq_admin");
   const id = Number((await params).itemId);
-  if (!Number.isSafeInteger(id) || id <= 0) notFound();
+  if (!isDbId(id)) notFound();
   const [item, categories, settings, t, locale] = await Promise.all([
     getItem(id),
     listCategories(),

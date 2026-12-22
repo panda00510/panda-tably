@@ -126,15 +126,15 @@ const ENTRIES: Record<string, Entry> = {
   "modules/auth/actions#logoutAction":        { level: "public", args: () => [], allowed: "login" }, // 退出后送回登录页
   "modules/auth/actions#saveMyLocaleAction":  { level: "public", args: () => ["en"] }, // 未登录什么都不做
   "app/[locale]/book/actions#myBookingsAction":           { level: "public", args: (f) => [[f.a.code]] },
-  "app/[locale]/book/[slug]/actions#submitBookingAction": { level: "public", args: () => [{}] },
+  "app/[locale]/book/[slug]/actions#submitBookingAction": { level: "public", args: (f) => [{ slug: f.a.slug, startAt: `${f.date}T12:00:00+08:00`, partySize: 2, guestName: "Matrix", phone: "+6583330000", note: "", locale: "en", idempotencyKey: `mxg-${f.a.id}` }] },
   "app/[locale]/book/r/[code]/actions#cancelBookingAction":  { level: "public", args: () => ["0".repeat(24)] },
-  "app/[locale]/book/r/[code]/actions#changeBookingAction":  { level: "public", args: () => ["0".repeat(24), "x"] },
-  "app/[locale]/book/r/[code]/actions#changeSlotsAction":    { level: "public", args: () => ["0".repeat(24), "x"] },
-  "app/[locale]/t/[token]/actions#addLineAction":            { level: "public", args: () => ["x", "nope", {}] },
-  "app/[locale]/t/[token]/actions#setQuantityAction":        { level: "public", args: () => ["x", "nope", 1, 1] },
-  "app/[locale]/t/[token]/actions#changeQuantityAction":     { level: "public", args: () => ["x", "nope", 1, 1, "change-key"] },
-  "app/[locale]/t/[token]/actions#submitAction":             { level: "public", args: () => ["x", "nope", {}] },
-  "app/[locale]/t/[token]/actions#serviceAction":            { level: "public", args: () => ["x", "nope", "water", true] },
+  "app/[locale]/book/r/[code]/actions#changeBookingAction":  { level: "public", args: (f) => [f.a.code, `${f.date}T20:00:00+08:00`] },
+  "app/[locale]/book/r/[code]/actions#changeSlotsAction":    { level: "public", args: (f) => [f.a.code, f.date] },
+  "app/[locale]/t/[token]/actions#addLineAction":            { level: "public", args: (f) => [f.a.guestKey, f.a.token, { itemId: f.itemId, options: {}, quantity: 1, note: "n", clientKey: `mxg-line-${f.a.id}` }] },
+  "app/[locale]/t/[token]/actions#setQuantityAction":        { level: "public", args: (f) => [f.a.guestKey, f.a.token, f.a.cartLineId, 2] },
+  "app/[locale]/t/[token]/actions#changeQuantityAction":     { level: "public", args: (f) => [f.a.guestKey, f.a.token, f.a.cartLineId, 1, `mxg-change-${f.a.id}`] },
+  "app/[locale]/t/[token]/actions#submitAction":             { level: "public", args: (f) => [f.a.guestKey, f.a.token, { expectedVersion: 0, idempotencyKey: `mxg-submit-${f.a.id}` }] },
+  "app/[locale]/t/[token]/actions#serviceAction":            { level: "public", args: (f) => [f.a.guestKey, f.a.token, "help", true] },
 
   // ----- 现场 -----
   [`${BRANCH}/actions#openTableAction`]:        { level: "branch", args: (f) => [f.a.id, f.a.spare, { partySize: 2, durationMinutes: 60 }], foreign: [bId((b) => b.spare, [{ partySize: 2, durationMinutes: 60 }])] },
@@ -190,7 +190,7 @@ const ENTRIES: Record<string, Entry> = {
   [`${HQ}/branches/actions#createBranchAction`]:    { level: "hq", args: (f) => [{}, form({ slug: `mx-new-${f.suffix}`, "name.en": "Matrix new" })] },
   [`${HQ}/branches/actions#updateBranchAction`]:    { level: "hq", args: (f) => [f.a.id, {}, form({ "name.en": "Matrix renamed" })] },
   [`${HQ}/branches/actions#setBranchActiveAction`]: { level: "hq", args: (f) => [f.a.id, true] },
-  [`${HQ}/menu/actions#createCategoryAction`]:      { level: "hq", args: () => [{ en: "Matrix extra" }] },
+  [`${HQ}/menu/actions#createCategoryAction`]:      { level: "hq", args: (f) => [{ en: "Matrix extra", zh: `mx-${f.suffix}` }] },
   [`${HQ}/menu/actions#renameCategoryAction`]:      { level: "hq", args: (f) => [f.categoryId, { en: "Matrix renamed" }] },
   [`${HQ}/menu/actions#deleteCategoryAction`]:      { level: "hq", args: (f) => [f.emptyCategoryId] },
   [`${HQ}/menu/actions#reorderCategoriesAction`]:   { level: "hq", args: (f) => [[f.categoryId]] },
@@ -224,6 +224,10 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/cache", async (original) => ({ ...(await original<object>()), refresh: () => {}, revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("next/server", async (original) => ({ ...(await original<object>()), connection: async () => {} }));
+vi.mock("next-intl", async (original) => {
+  const t = Object.assign((key: string) => key, { rich: (key: string) => key, raw: (key: string) => key, has: () => true });
+  return { ...(await original<object>()), useTranslations: () => t, useLocale: () => "en", useFormatter: () => ({ number: String, dateTime: String }) };
+});
 vi.mock("next-intl/server", async (original) => {
   const t = Object.assign((key: string) => key, { rich: (key: string) => key, raw: (key: string) => key, has: () => true });
   return {
@@ -334,6 +338,9 @@ type Side = {
   batchId: number;
   orderLineId: number;
   requestId: number;
+  /** 购物车里还没下单的一行。 */
+  cartLineId: number;
+  guestKey: string;
   reservationId: number;
   code: string;
   waitId: number;
@@ -348,7 +355,7 @@ const staffIds: number[] = [];
 
 const one = async <T>(query: SQL) => (await db.execute(query)).rows[0] as T;
 
-async function seedSide(tag: "a" | "b", itemId: number, date: string): Promise<Side> {
+async function seedSide(tag: "a" | "b" | "c", itemId: number, date: string): Promise<Side> {
   const branch = await createBranch({ slug: `mx-${tag}-${suffix}`, name: { en: `Matrix ${tag}` } });
   await seedDefaultTaxRules(branch.id);
   await replaceWeeklyHours(branch.id, [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, opensAt: "00:00", closesAt: "23:30" })));
@@ -366,8 +373,12 @@ async function seedSide(tag: "a" | "b", itemId: number, date: string): Promise<S
   const { line } = await one<{ line: number }>(sql`select id as line from order_lines where batch_id = ${batch}`);
   const { request } = await one<{ request: number }>(sql`insert into service_requests (brand_id, branch_id, session_id, kind) values (1, ${branch.id}, ${open.id}, 'water') returning id as request`);
 
+  await addCartLine(open.id, { itemId, quantity: 1, clientKey: `mx-cart-${tag}-${suffix}` });
+  const { cartLine } = await one<{ cartLine: number }>(sql`select id as "cartLine" from cart_lines where session_id = ${open.id}`);
+  const { guestKey } = await one<{ guestKey: string }>(sql`select guest_key as "guestKey" from table_sessions where id = ${open.id}`);
+
   const r = await createReservation(
-    { branchId: branch.id, startAt: `${date}T19:00:00+08:00`, partySize: 2, guestName: `SECRET-${tag}`, phone: `+65${tag === "a" ? 81 : 82}${String(Date.now()).slice(-6)}`, locale: "en", idempotencyKey: `mx-${tag}-${suffix}`, tableId: booked.id },
+    { branchId: branch.id, startAt: `${date}T19:00:00+08:00`, partySize: 2, guestName: `SECRET-${tag}`, phone: `+65${{ a: 81, b: 82, c: 83 }[tag]}${String(Date.now()).slice(-6)}`, locale: "en", idempotencyKey: `mx-${tag}-${suffix}`, tableId: booked.id },
     { staff: true },
   );
   if (!r.ok) throw new Error(r.reason);
@@ -375,7 +386,7 @@ async function seedSide(tag: "a" | "b", itemId: number, date: string): Promise<S
   const { wait } = await one<{ wait: number }>(sql`select id as wait from waitlist_entries where branch_id = ${branch.id}`);
   const { token } = await one<{ token: string }>(sql`select qr_token as token from dining_tables where id = ${table.id}`);
 
-  return { id: branch.id, slug: branch.slug, areaId: area.id, emptyAreaId: emptyArea.id, tableId: table.id, spare: spare.id, token, sessionId: open.id, batchId: batch, orderLineId: line, requestId: request, reservationId: r.reservation.id, code: r.reservation.publicCode, waitId: wait };
+  return { id: branch.id, slug: branch.slug, areaId: area.id, emptyAreaId: emptyArea.id, tableId: table.id, spare: spare.id, token, sessionId: open.id, batchId: batch, orderLineId: line, requestId: request, cartLineId: cartLine, guestKey, reservationId: r.reservation.id, code: r.reservation.publicCode, waitId: wait };
 }
 
 async function account(tag: string, role: "hq_admin" | "branch_manager" | "branch_staff", branchId: number | null) {
@@ -420,11 +431,13 @@ afterAll(async () => {
 });
 
 const idList = (ids: number[]) => sql.join(ids.map((id) => sql`${id}`), sql`, `);
-const branchesOfRun = async () => (await db.execute(sql`select id from branches where slug like ${`mx-%-${suffix}`}`)).rows.map((r) => r.id as number);
+// 合法参数里都带着 "Matrix" 或本次的后缀，恶意输入只换其中一个字段，所以建出来的东西总能认出来。
+const branchesOfRun = async () => (await db.execute(sql`select id from branches where slug like ${`mx-%-${suffix}`} or name->>'en' = 'Matrix new'`)).rows.map((r) => r.id as number);
 
 async function cleanup() {
   const b = idList(await branchesOfRun());
   const sessions = sql`(select id from table_sessions where branch_id in (${b}))`;
+  const categories = sql`select id from menu_categories where id in (${idList([fx.categoryId, fx.emptyCategoryId])}) or name->>'en' = 'Matrix extra' or name->>'zh' = ${`mx-${suffix}`}`;
   for (const statement of [
     sql`delete from notification_outbox where dedupe_key in (select 'reservation:' || id || ':confirmation' from reservations where branch_id in (${b}))`,
     sql`delete from members where phone in (select phone from reservations where branch_id in (${b}))`,
@@ -439,8 +452,8 @@ async function cleanup() {
     sql`delete from audit_log where actor_staff_id in (select id from staff_users where email like ${`mx-%-${suffix}@matrix.test`})`,
     sql`delete from staff_users where email like ${`mx-%-${suffix}@matrix.test`}`,
     sql`delete from branches where id in (${b})`,
-    sql`delete from menu_items where category_id in (select id from menu_categories where name->>'en' like 'Matrix%' and id in (${idList([fx.categoryId, fx.emptyCategoryId])}))`,
-    sql`delete from menu_categories where id in (${idList([fx.categoryId, fx.emptyCategoryId])}) or name->>'en' = 'Matrix extra'`,
+    sql`delete from menu_items where category_id in (${categories})`,
+    sql`delete from menu_categories where id in (${categories})`,
   ])
     await db.execute(statement);
 }
@@ -553,4 +566,106 @@ describe("permission matrix", () => {
     }
     expect(wrong).toEqual([]);
   }, 60_000);
+});
+
+// ---------- 恶意输入：任何入口都不许因为一个乱写的值变成 500 ----------
+
+const LONG = "x".repeat(20_000);
+/** server action 的参数走 React Flight，浏览器能传任何这些东西。 */
+const HOSTILE: unknown[] = [undefined, null, true, -1, 0, 1.5, 2_147_483_647, 2_147_483_648, 9_007_199_254_740_993, NaN, "", "abc", "2026-13-45", "2026-13-45T99:00:00+08:00", "0000-01-01", "a\0b", "\uD800", LONG, [], ["a", "b"], {}, { en: "a\0b" }, [null]];
+const HOSTILE_TEXT = HOSTILE.filter((v): v is string => typeof v === "string").concat("-1", "1.5", "2147483648", "99999999999999999999", "9999-12-31");
+
+/** 参数树里每个位置逐一换成一个坏值（其余保持合法）。 */
+function* mutations(value: unknown, path = "args"): Generator<[string, unknown]> {
+  if (value instanceof FormData) {
+    for (const key of new Set(value.keys())) {
+      for (const bad of HOSTILE_TEXT) {
+        const copy = new FormData();
+        for (const [k, v] of value.entries()) copy.append(k, k === key ? bad : v);
+        yield [`${path}.${key}=${label(bad)}`, copy];
+      }
+    }
+    return;
+  }
+  const entries = Array.isArray(value) ? [...value.entries()] : value !== null && typeof value === "object" ? Object.entries(value) : [];
+  for (const [key, child] of entries) {
+    const put = (next: unknown) => (Array.isArray(value) ? value.map((v, i) => (i === key ? next : v)) : { ...(value as object), [key]: next });
+    for (const bad of HOSTILE) yield [`${path}.${key}=${label(bad)}`, put(bad)];
+    for (const [where, next] of mutations(child, `${path}.${key}`)) yield [where, put(next)];
+  }
+}
+
+const label = (v: unknown) => (v === LONG ? "long" : typeof v === "number" || v === undefined ? String(v) : JSON.stringify(v));
+
+/** 路由和页面的入参：地址里的每一段、每个查询参数。 */
+async function* urlMutations(key: string, args: unknown[]): AsyncGenerator<[string, unknown[]]> {
+  const [first, second] = args as [Request | { params: Promise<object>; searchParams?: Promise<object> }, { params: Promise<object> } | undefined];
+  if (first instanceof Request) {
+    const url = new URL(first.url);
+    const params = second ? await second.params : {};
+    const body = first.method === "GET" ? undefined : await first.text();
+    const request = (target: URL) => new Request(target, { method: first.method, headers: first.headers, body });
+    for (const name of new Set(url.searchParams.keys())) {
+      for (const bad of HOSTILE_TEXT) {
+        const copy = new URL(url);
+        copy.searchParams.set(name, bad);
+        yield [`?${name}=${label(bad)}`, [request(copy), at(params as Record<string, string>)]];
+      }
+      const twice = new URL(url);
+      twice.searchParams.append(name, "abc");
+      yield [`?${name} repeated`, [request(twice), at(params as Record<string, string>)]];
+    }
+    for (const name of Object.keys(params)) for (const bad of HOSTILE_TEXT) yield [`[${name}]=${label(bad)}`, [request(url), at({ ...(params as Record<string, string>), [name]: bad })]];
+    return;
+  }
+  if (first === undefined) return;
+  const params = (await first.params) as Record<string, string>;
+  const names = [...key.matchAll(/\[(\w+)\]/g)].map((m) => m[1]!);
+  for (const name of names) for (const bad of HOSTILE_TEXT) yield [`[${name}]=${label(bad)}`, [{ ...first, params: Promise.resolve({ ...params, [name]: bad }) }]];
+  for (const name of ["date", "range", "from", "to", "q", "page", "category", "branch"]) {
+    for (const bad of [...HOSTILE_TEXT, ["a", "b"]]) {
+      const search = { range: "custom", from: "2026-01-01", to: "2026-01-07", [name]: bad };
+      yield [`?${name}=${label(bad)}`, [{ ...first, searchParams: Promise.resolve(search) }]];
+    }
+  }
+}
+
+describe("hostile input", () => {
+  test("no page, route handler or action crashes (500) on a malformed value", async () => {
+    const side = await seedSide("c", fx.itemId, fx.date);
+    const own: Fixtures = { ...fx, a: side };
+    const crashes = new Map<string, string>();
+    const publicParams: Record<string, string> = { locale: "en", slug: side.slug, code: side.code, token: side.token };
+
+    for (const [key, entry] of Object.entries(ENTRIES)) {
+      // webhook 没配密钥时一律 503，自己的测试覆盖；登录的每种输入都要跑一次密码哈希，太慢，单独只测邮箱和跳转地址。
+      if (key.includes("whatsapp")) continue;
+      session.token = entry.level === "public" ? undefined : tokens.hq;
+      const isPage = key.startsWith("page ");
+      const valid = isPage
+        ? [{ params: Promise.resolve({ ...publicParams, branchId: String(side.id), memberId: String(fx.memberId), itemId: String(fx.itemId) }), searchParams: Promise.resolve({}) }]
+        : (entry.args?.(own) ?? []);
+      const variants = isPage || /^(GET|POST) /.test(key) ? urlMutations(key, valid) : mutations(valid);
+      for await (const [where, args] of variants) {
+        if (key.endsWith("#loginAction") && where.includes("password")) continue;
+        let failure: string | null = null;
+        try {
+          const fn = entries.get(key)!;
+          if (isPage) await resolveTree(await fn(...(args as unknown[])));
+          else {
+            const value = await fn(...(args as unknown[]));
+            if (value instanceof Response && value.status >= 500) failure = `status ${value.status}`;
+          }
+        } catch (e) {
+          try {
+            thrownOutcome(e);
+          } catch {
+            failure = e instanceof Error ? `${e.name}: ${(e.cause instanceof Error ? e.cause : e).message.split("\n")[0]!.slice(0, 120)}` : String(e);
+          }
+        }
+        if (failure) crashes.set(`${key} :: ${failure}`, where);
+      }
+    }
+    expect([...crashes].map(([what, where]) => `${what}  <- ${where}`)).toEqual([]);
+  }, 300_000);
 });

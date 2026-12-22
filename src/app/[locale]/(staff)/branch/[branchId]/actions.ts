@@ -1,5 +1,6 @@
 "use server";
 
+import { dbId, isDbId } from "@/lib/input";
 import type { FloorActionResult, UnservedBatch } from "@/modules/branch-tables";
 import { hasRole, requireBranchAccess } from "@/modules/auth";
 import { billError, closeWithoutPayment, generateBill, hasUnpaidOrders, markBillPaid, toBillView, type BillLoadResult, type BillPayResult, type PaymentMethod } from "@/modules/billing";
@@ -23,7 +24,7 @@ export async function seatReservationAction(branchId: number, reservationId: num
   const result = await runFloorAction(
     branchId,
     async () => {
-      const r = await seatReservation(branchId, reservationId, { openedBy: staff.id });
+      const r = await seatReservation(branchId, dbId.parse(reservationId), { openedBy: staff.id });
       if (!r.ok) out.rejected = r;
     },
     getStaffFloor,
@@ -37,7 +38,7 @@ export async function seatReservationAction(branchId: number, reservationId: num
 
 export async function moveSessionAction(branchId: number, sessionId: number, toTableId: number) {
   await requireBranchAccess(branchId);
-  return runFloorAction(branchId, () => moveSession(branchId, sessionId, toTableId), getStaffFloor);
+  return runFloorAction(branchId, () => moveSession(branchId, dbId.parse(sessionId), dbId.parse(toTableId)), getStaffFloor);
 }
 
 /**
@@ -53,6 +54,7 @@ export async function closeSessionAction(branchId: number, sessionId: number, fo
   const result = await runFloorAction(
     branchId,
     async () => {
+      dbId.parse(sessionId);
       if (!forced && (await hasUnpaidOrders(branchId, sessionId))) {
         unpaid = true;
         return;
@@ -79,14 +81,14 @@ export async function closeSessionAction(branchId: number, sessionId: number, fo
 /** 延长用餐 30 分钟（D9）。后面有订座挡着时返回 booked（带冲突订座的开始时间），占用不变。 */
 export async function extendSessionAction(branchId: number, sessionId: number) {
   await requireBranchAccess(branchId);
-  return runFloorAction(branchId, () => extendSession(branchId, sessionId), getStaffFloor);
+  return runFloorAction(branchId, () => extendSession(branchId, dbId.parse(sessionId)), getStaffFloor);
 }
 
 /** 打开结账面板：按这桌当前所有下单重新生成（未付）账单。 */
 export async function loadBillAction(branchId: number, sessionId: number): Promise<BillLoadResult> {
   await requireBranchAccess(branchId);
   try {
-    return { ok: true, bill: toBillView(await generateBill(branchId, sessionId)) };
+    return { ok: true, bill: toBillView(await generateBill(branchId, dbId.parse(sessionId))) };
   } catch (e) {
     return { ok: false, error: billError(e) };
   }
@@ -104,6 +106,7 @@ export async function payBillAction(
   confirmUnserved = false,
 ): Promise<BillPayResult> {
   const staff = await requireBranchAccess(branchId);
+  if (!isDbId(sessionId)) return { ok: false, error: "invalid", floor: await getStaffFloor(branchId) };
   // D16：厨房还有没出的单，先把列表带回去让员工确认；确认后（confirmUnserved）再付款关台。
   if (!confirmUnserved) {
     const unserved = await listUnservedBatches(branchId, sessionId);
@@ -124,11 +127,11 @@ export async function payBillAction(
 
 export async function clearSessionAction(branchId: number, sessionId: number) {
   await requireBranchAccess(branchId);
-  return runFloorAction(branchId, () => clearSession(branchId, sessionId), getStaffFloor);
+  return runFloorAction(branchId, () => clearSession(branchId, dbId.parse(sessionId)), getStaffFloor);
 }
 
 /** 客人的请求标为已处理（D31）。门店范围由 service 按 branchId 限定，别店的请求一律 notFound。 */
 export async function resolveRequestAction(branchId: number, requestId: number) {
   const staff = await requireBranchAccess(branchId);
-  return runFloorAction(branchId, () => resolveRequest(branchId, requestId, staff.id), getStaffFloor);
+  return runFloorAction(branchId, () => resolveRequest(branchId, dbId.parse(requestId), staff.id), getStaffFloor);
 }

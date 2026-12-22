@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { textInput } from "@/lib/input";
 
 /** 订单类型：堂食 / 外带，各自一套有序税费规则。 */
 export const ORDER_TYPES = ["dine_in", "takeaway"] as const;
@@ -15,7 +16,7 @@ export type TaxRule = { name: string; rateBp: number; cascading: boolean };
 export const MAX_RULES = 10;
 export const MAX_RATE_BP = 10_000;
 export const taxRuleInput = z.object({
-  name: z.string().trim().min(1).max(60),
+  name: textInput().trim().min(1).max(60),
   rateBp: z.int().min(0).max(MAX_RATE_BP),
   cascading: z.boolean(),
 });

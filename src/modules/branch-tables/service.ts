@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, asc, eq, gt, isNotNull, max, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requiredLocalizedTextInput } from "@/i18n/localized-text-input";
+import { dbId, textInput } from "@/lib/input";
 import { db, type Db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { isDeadlock, isExclusionViolation, isForeignKeyViolation, isUniqueViolation } from "@/lib/db/errors";
@@ -123,8 +124,8 @@ export async function deleteArea(branchId: number, id: number): Promise<boolean>
 
 export const tableInput = z
   .object({
-    areaId: z.int().positive(),
-    code: z.string().trim().min(1).max(20),
+    areaId: dbId,
+    code: textInput().trim().min(1).max(20),
     capacityMin: z.int().min(1).max(100).default(1),
     capacityMax: z.int().min(1).max(100),
   })
@@ -360,11 +361,11 @@ const MAX_BLOCK_MS = 24 * 60 * 60 * 1000; // 一次占用最长 24 小时，挡�
 
 export const blockInput = z
   .object({
-    tableId: z.int().positive(),
+    tableId: dbId,
     start: z.date(),
     end: z.date(),
     source: z.enum(BLOCK_SOURCES),
-    refId: z.int().positive().nullable().default(null),
+    refId: dbId.nullable().default(null),
   })
   .refine((b) => b.end > b.start, { path: ["end"], message: "End must be after start" })
   .refine((b) => b.end.getTime() - b.start.getTime() <= MAX_BLOCK_MS, { path: ["end"], message: "Too long" });

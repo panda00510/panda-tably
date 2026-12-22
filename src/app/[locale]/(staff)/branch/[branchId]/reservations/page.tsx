@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { z } from "zod";
 import { Skeleton } from "@/components/ui/skeleton";
+import { dateInput } from "@/lib/input";
 import { zonedParts } from "@/lib/time";
 import { requireBranchAccess } from "@/modules/auth";
 import { getBranch } from "@/modules/branches";
@@ -44,7 +44,7 @@ async function Reservations({ params, searchParams }: Pick<PageProps<"/[locale]/
 
   const now = new Date();
   const today = await currentBusinessDate(branch, now);
-  const requested = z.iso.date().safeParse((await searchParams).date); // 数组、乱写的值都当作没传
+  const requested = dateInput.safeParse((await searchParams).date); // 数组、乱写的值都当作没传
   const date = requested.success ? requested.data : today;
 
   const [rows, timeline, waitlist] = await Promise.all([

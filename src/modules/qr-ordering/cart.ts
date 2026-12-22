@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { LocalizedText } from "@/i18n/localized-text";
+import { dbId, textInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { isUniqueViolation } from "@/lib/db/errors";
@@ -16,15 +17,14 @@ import { cartChanges, cartLines, orderBatches, orderLines, tableSessions, type O
 
 export const MAX_CART_LINES = 50;
 
-const idempotencyKey = z.string().trim().min(8).max(64);
+const idempotencyKey = textInput().trim().min(8).max(64);
 
 export const addLineInput = z.object({
-  itemId: z.int().positive(),
+  itemId: dbId,
   options: z.record(z.string().max(32), z.array(z.string().max(32)).max(30)).default({}),
   quantity: z.int().min(1).max(20).default(1),
   // 给厨房的备注（D31）：换行、连续空白压成一个空格；只有空白等于没写。
-  note: z
-    .string()
+  note: textInput()
     .transform((v) => v.replace(/\s+/g, " ").trim() || null)
     .refine((v) => v === null || v.length <= NOTE_MAX)
     .nullable()

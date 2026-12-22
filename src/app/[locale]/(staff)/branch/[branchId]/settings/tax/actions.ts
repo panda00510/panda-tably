@@ -14,7 +14,7 @@ export async function saveTaxRulesAction(branchId: number, changes: Partial<Reco
   await requireRole("branch_manager");
   // 全部校验过再写，不会写一半。
   const parsed: [OrderType, TaxRuleDraft[]][] = [];
-  for (const [type, rules] of Object.entries(changes)) {
+  for (const [type, rules] of Object.entries(changes ?? {})) {
     const r = taxRulesInput.min(1).safeParse(rules);
     if (!ORDER_TYPES.includes(type as OrderType) || !r.success) return { ok: false, error: "invalid" };
     parsed.push([type as OrderType, r.data]);

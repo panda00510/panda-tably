@@ -6,11 +6,12 @@ import { z } from "zod";
 import { decidePath, landingPath, safeNextPath } from "./policy";
 import { getCurrentStaff } from "./current";
 import { login, logout, SESSION_COOKIE, sessionCookieOptions, setStaffLocale } from "./service";
+import { textInput } from "@/lib/input";
 
 export type LoginState = { error?: "invalid_input" | "invalid_credentials" | "rate_limited"; email?: string };
 
 const loginForm = z.object({
-  email: z.string().trim().max(254),
+  email: textInput().trim().max(254),
   password: z.string().min(1).max(128),
   next: z.string().max(2048).optional(),
 });
@@ -22,8 +23,9 @@ async function clientIp() {
 }
 
 export async function loginAction(_prev: LoginState, formData: FormData): Promise<LoginState> {
+  if (!(formData instanceof FormData)) return { error: "invalid_input" };
   const parsed = loginForm.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "invalid_input", email: String(formData.get("email") ?? "") };
+  if (!parsed.success) return { error: "invalid_input", email: String(formData.get("email") ?? "").slice(0, 254) };
 
   const { email, password, next } = parsed.data;
   const result = await login(email, password, await clientIp());

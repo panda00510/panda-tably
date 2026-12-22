@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, max } from "drizzle-orm";
 import { z } from "zod";
 import { requiredLocalizedTextInput, localizedTextInput } from "@/i18n/localized-text-input";
+import { dbId, isDbId } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { isForeignKeyViolation } from "@/lib/db/errors";
@@ -76,7 +77,7 @@ export async function deleteCategory(id: number): Promise<boolean> {
   }
 }
 
-const idList = z.array(z.int().positive()).max(500);
+const idList = z.array(dbId).max(500);
 
 /** 按传入顺序重排分类（拖拽排序后整体提交）。不属于本品牌的 id 被忽略。 */
 export async function reorderCategories(ids: number[]) {
@@ -91,7 +92,7 @@ export async function reorderCategories(ids: number[]) {
 
 export const itemInput = z
   .object({
-    categoryId: z.int().positive(),
+    categoryId: dbId,
     name: requiredLocalizedTextInput(120),
     description: localizedTextInput(500).default({}),
     priceCents: z.int().min(0).max(MAX_PRICE_CENTS),
@@ -194,11 +195,12 @@ export async function updateItem(id: number, input: z.input<typeof itemInput>): 
 export async function setItemActive(id: number, isActive: boolean) {
   await db
     .update(menuItems)
-    .set({ isActive })
+    .set({ isActive: z.boolean().parse(isActive) })
     .where(and(brandItems, eq(menuItems.id, id)));
 }
 
 export async function getItem(id: number): Promise<MenuItem | null> {
+  if (!isDbId(id)) return null;
   const [row] = await db.select().from(menuItems).where(and(brandItems, eq(menuItems.id, id)));
   return row ?? null;
 }
@@ -235,7 +237,7 @@ export const branchItemPatch = z
     priceOverrideCents: z.int().min(0).max(MAX_PRICE_CENTS).nullable(),
   })
   .partial()
-  .refine((p) => Object.keys(p).length > 0, "Nothing to change");
+  .refine((p) => Object.values(p).some((v) => v !== undefined), "Nothing to change");
 
 export class MenuItemNotFoundError extends Error {
   constructor(id: number) {
