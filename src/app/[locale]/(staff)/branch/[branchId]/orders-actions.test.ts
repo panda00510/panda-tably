@@ -28,7 +28,7 @@ vi.mock("next/navigation", async (original) => ({
     throw new Error("NEXT_FORBIDDEN");
   },
 }));
-const { cancelDishAction, loadOrdersAction } = await import("./actions");
+const { cancelDishAction, loadOrdersAction, loadStaffMenuAction, submitStaffOrderAction } = await import("./actions");
 
 const suffix = Math.random().toString(36).slice(2, 8);
 const branchIds: number[] = [];
@@ -101,6 +101,23 @@ describe("table panel actions", () => {
     expect(await loadOrdersAction(branchId, sessionId)).toMatchObject({ canCancelServed: false, orders: [{ seq: 1, byStaff: false }] });
     expect(await cancel(3)).toMatchObject({ ok: true, view: { orders: [{ lines: [{ remaining: 2 }] }] } });
     expect((await listOrders(sessionId))[0]!.lines[0]!.cancellations[0]!.cancelledBy).toBe(staffIds[0]);
+  });
+
+  test("staff ordering: only for this branch, recorded under the login", async () => {
+    const order = () => ({ items: [{ itemId: tea, options: {}, quantity: 1 }], idempotencyKey: key() });
+    session.token = "";
+    await expect(submitStaffOrderAction(branchId, sessionId, order())).rejects.toThrow("NEXT_REDIRECT");
+    session.token = tokens.outsider;
+    await expect(loadStaffMenuAction(branchId)).rejects.toThrow("NEXT_FORBIDDEN");
+    await expect(submitStaffOrderAction(branchId, sessionId, order())).rejects.toThrow("NEXT_FORBIDDEN");
+    expect(await submitStaffOrderAction(branchIds[1]!, sessionId, order())).toEqual({ ok: false, reason: "not_found" });
+
+    session.token = tokens.staff;
+    expect(await submitStaffOrderAction(branchId, sessionId, { items: [], idempotencyKey: key() })).toEqual({ ok: false, reason: "invalid" });
+    expect(await submitStaffOrderAction(branchId, sessionId, order())).toMatchObject({ ok: true, seq: 2 });
+    const batches = await listOrders(sessionId);
+    expect(batches.map((b) => b.placedBy)).toEqual([null, staffIds[0]]);
+    expect(await loadOrdersAction(branchId, sessionId)).toMatchObject({ orders: [{ byStaff: false }, { byStaff: true }] });
   });
 
   test("served: refused for staff, allowed for the branch manager", async () => {

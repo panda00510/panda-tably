@@ -74,13 +74,13 @@ export type Cart = { sessionId: number; version: number; lines: CartLineView[]; 
 
 type MenuIndex = Map<number, BranchMenuItem>;
 
-async function menuIndex(branchId: number, exec?: Executor): Promise<MenuIndex> {
+export async function menuIndex(branchId: number, exec?: Executor): Promise<MenuIndex> {
   const menu = await getBranchMenu(branchId, { forGuests: true }, exec);
   return new Map(menu.flatMap((c) => c.items.map((i) => [i.id, i] as const)));
 }
 
 /** 用当前菜单给一行定价；点不了返回原因。 */
-function priceLine(menu: MenuIndex, itemId: number, selected: OptionSelection) {
+export function priceLine(menu: MenuIndex, itemId: number, selected: OptionSelection) {
   const item = menu.get(itemId);
   if (!item) return { problem: "unavailable" as const, item: null };
   const picked = priceSelection(item.optionGroups, selected);
@@ -97,6 +97,41 @@ function describeOptions(item: BranchMenuItem | null, selected: OptionSelection)
       return o ? [{ group: g.name, option: o.name, priceDeltaCents: o.priceDeltaCents }] : [];
     }),
   );
+}
+
+type PricedLine = { itemId: number; item: BranchMenuItem; options: OptionSelection; quantity: number; note: string | null; unitPriceCents: number };
+
+/**
+ * 写一个下单批次和它的行（价格、菜名做快照）。客人提交和员工代点（D35）共用；调用方已锁住会话行、校验过每一行。
+ */
+export async function insertBatch(tx: Executor, session: { id: number; branchId: number }, key: string, priced: PricedLine[], placedBy: number | null = null) {
+  const lines = priced.map((p) => ({
+    itemId: p.itemId,
+    name: p.item.name,
+    options: describeOptions(p.item, p.options),
+    unitPriceCents: p.unitPriceCents,
+    quantity: p.quantity,
+    lineTotalCents: p.unitPriceCents * p.quantity,
+    note: p.note,
+  }));
+  const [nextSeq] = await tx
+    .select({ next: sql<number>`coalesce(max(${orderBatches.seq}), 0)::int + 1` })
+    .from(orderBatches)
+    .where(eq(orderBatches.sessionId, session.id));
+  const [batch] = await tx
+    .insert(orderBatches)
+    .values({
+      brandId: CURRENT_BRAND_ID,
+      branchId: session.branchId,
+      sessionId: session.id,
+      seq: nextSeq!.next,
+      idempotencyKey: key,
+      subtotalCents: lines.reduce((s, l) => s + l.lineTotalCents, 0),
+      placedBy,
+    })
+    .returning();
+  await tx.insert(orderLines).values(lines.map((l) => ({ ...l, brandId: CURRENT_BRAND_ID, batchId: batch!.id })));
+  return batch!;
 }
 
 /** 开着的会话（锁住）。改购物车、提交都先拿这把锁，同一桌的操作因此串行。 */
@@ -270,34 +305,15 @@ export async function submitCart(sessionId: number, input: { expectedVersion: nu
     const bad = priced.filter((p) => p.problem).map((p) => p.row.id);
     if (bad.length > 0) return { ok: false as const, reason: "unavailable" as const, lineIds: bad };
 
-    const lines = priced.map((p) => ({
-      itemId: p.row.itemId,
-      name: p.item!.name,
-      options: describeOptions(p.item, p.row.options),
-      unitPriceCents: p.unitPriceCents!,
-      quantity: p.row.quantity,
-      lineTotalCents: p.unitPriceCents! * p.row.quantity,
-      note: p.row.note,
-    }));
-    const [nextSeq] = await tx
-      .select({ next: sql<number>`coalesce(max(${orderBatches.seq}), 0)::int + 1` })
-      .from(orderBatches)
-      .where(eq(orderBatches.sessionId, sessionId));
-    const [batch] = await tx
-      .insert(orderBatches)
-      .values({
-        brandId: CURRENT_BRAND_ID,
-        branchId: session.branchId,
-        sessionId,
-        seq: nextSeq!.next,
-        idempotencyKey: key,
-        subtotalCents: lines.reduce((s, l) => s + l.lineTotalCents, 0),
-      })
-      .returning();
-    await tx.insert(orderLines).values(lines.map((l) => ({ ...l, brandId: CURRENT_BRAND_ID, batchId: batch!.id })));
+    const batch = await insertBatch(
+      tx,
+      session,
+      key,
+      priced.map((p) => ({ ...p.row, item: p.item!, unitPriceCents: p.unitPriceCents! })),
+    );
     await tx.delete(cartLines).where(inArray(cartLines.id, rows.map((r) => r.id)));
     await bumpVersion(tx, sessionId);
-    return { ok: true as const, batchId: batch!.id, seq: batch!.seq, replayed: false };
+    return { ok: true as const, batchId: batch.id, seq: batch.seq, replayed: false };
   });
   return { ...result, cart: await getCart(sessionId) };
 }

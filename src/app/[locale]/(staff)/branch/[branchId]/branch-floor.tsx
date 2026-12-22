@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { FloorBoard } from "@/modules/branch-tables/components";
 import { BillPanel } from "@/modules/billing/components";
 import type { BillActions } from "@/modules/billing";
-import { TableOrders, type TableOrdersActions } from "@/modules/qr-ordering/components";
+import { StaffOrderPicker, TableOrders, type StaffOrderActions, type TableOrdersActions } from "@/modules/qr-ordering/components";
 
 /**
  * 桌态看板 + 结账面板 + 已点的菜。branch-tables 不认识 billing 和 qr-ordering（它们依赖 branch-tables，不能反过来），
@@ -15,8 +15,9 @@ import { TableOrders, type TableOrdersActions } from "@/modules/qr-ordering/comp
 export function BranchFloor({
   billActions,
   orderActions,
+  addActions,
   ...props
-}: Omit<ComponentProps<typeof FloorBoard>, "renderBill" | "renderOrders"> & { billActions: BillActions; orderActions: TableOrdersActions }) {
+}: Omit<ComponentProps<typeof FloorBoard>, "renderBill" | "renderOrders" | "renderAdd"> & { billActions: BillActions; orderActions: TableOrdersActions; addActions: StaffOrderActions }) {
   const t = useTranslations("FloorBoard");
   return (
     <FloorBoard
@@ -30,10 +31,24 @@ export function BranchFloor({
           tableCode={table.code}
           actions={orderActions}
           footer={
-            <Button type="button" variant="ghost" className="h-11" onClick={() => show({ kind: "table", tableId: table.id })}>
-              {t("back")}
-            </Button>
+            <div className="flex gap-2">
+              <Button type="button" variant="ghost" className="h-11" onClick={() => show({ kind: "table", tableId: table.id })}>
+                {t("back")}
+              </Button>
+              <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => show({ kind: "add", tableId: table.id })}>
+                {t("addDishes")}
+              </Button>
+            </div>
           }
+        />
+      )}
+      renderAdd={({ table, sessionId, show }) => (
+        <StaffOrderPicker
+          sessionId={sessionId}
+          tableCode={table.code}
+          actions={addActions}
+          onSent={() => show({ kind: "orders", tableId: table.id })}
+          onBack={() => show({ kind: "table", tableId: table.id })}
         />
       )}
     />

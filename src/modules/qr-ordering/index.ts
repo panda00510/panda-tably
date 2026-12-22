@@ -88,3 +88,6 @@ export type {
 export { resolveRequest, setServiceRequest } from "./requests";
 // 经营统计（M5.2）：开台数与到店人数按门店 / 日。
 export { getSessionStatsByBranchDay, type DailySessions } from "./stats";
+// 员工代点（D35）。
+export { staffOrderInput, submitStaffOrder } from "./staff-order";
+export type { StaffOrderInput, StaffOrderItem, StaffOrderResult } from "./staff-order-types";

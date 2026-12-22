@@ -6,7 +6,7 @@ import { diningTables, tableBlocks } from "@/modules/branch-tables/schema"; // e
 import { menuCategories, menuItems } from "@/modules/hq-menu/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { orderBatches, orderLineCancellations, orderLines, tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试直接查记录、清理数据
 import { createArea, createTable } from "@/modules/branch-tables";
-import { createCategory, createItem } from "@/modules/hq-menu";
+import { createCategory, createItem, setBranchItem } from "@/modules/hq-menu";
 import {
   acknowledgeCancellations,
   addCartLine,
@@ -22,6 +22,7 @@ import {
   openTable,
   SessionNotFoundError,
   submitCart,
+  submitStaffOrder,
   undoBatchServed,
   type CancelInput,
 } from "@/modules/qr-ordering";
@@ -270,5 +271,48 @@ describe("cancelled dishes everywhere else", () => {
     // 计数器和原始记录没被动过
     const [{ total }] = (await db.execute<{ total: number }>(sql`select subtotal_cents as total from order_batches where id = ${s.batchId}`)).rows as [{ total: number }];
     expect(total).toBe(3400);
+  });
+});
+
+describe("submitStaffOrder (D35)", () => {
+  const items = () => [{ itemId: rice, options: {}, quantity: 2, note: "  no  salt " }];
+
+  test("sends straight to the kitchen at the server's price, records the staff member, leaves the guests' cart alone", async () => {
+    const s = await setup();
+    const cart = await addCartLine(s.sessionId, { itemId: tea, clientKey: key() });
+    const r = await submitStaffOrder(s.branchId, s.sessionId, { items: items(), idempotencyKey: key() }, null);
+    expect(r).toEqual({ ok: true, seq: 2, replayed: false });
+    expect((await listOrders(s.sessionId))[1]).toMatchObject({ remainingSubtotalCents: 2000, lines: [{ unitPriceCents: 1000, quantity: 2, note: "no salt" }] });
+    expect(await getCart(s.sessionId)).toEqual(cart);
+    expect((await listKitchenTickets(s.branchId)).open.map((t) => t.seq)).toEqual([1, 2]);
+  });
+
+  test("idempotent: retries and double taps make one batch", async () => {
+    const s = await setup();
+    const order = { items: items(), idempotencyKey: key() };
+    const results = await Promise.all([1, 2, 3].map(() => submitStaffOrder(s.branchId, s.sessionId, order, null)));
+    expect(results.filter((r) => r.ok && !r.replayed)).toHaveLength(1);
+    expect(results.filter((r) => r.ok && r.replayed)).toHaveLength(2);
+    expect(await listOrders(s.sessionId)).toHaveLength(2);
+  });
+
+  test("a sold-out dish rejects the whole order and says which line", async () => {
+    const s = await setup();
+    await setBranchItem(s.branchId, tea, { soldOut: true });
+    const r = await submitStaffOrder(s.branchId, s.sessionId, { items: [...items(), { itemId: tea, options: {}, quantity: 1 }], idempotencyKey: key() }, null);
+    expect(r).toEqual({ ok: false, reason: "unavailable", bad: [{ index: 1, why: "soldOut" }] });
+    expect(await listOrders(s.sessionId)).toHaveLength(1);
+  });
+
+  test("other branch, closed table and bad input are refused", async () => {
+    const a = await setup();
+    const b = await setup();
+    const order = () => ({ items: items(), idempotencyKey: key() });
+    expect(await submitStaffOrder(b.branchId, a.sessionId, order(), null)).toEqual({ ok: false, reason: "not_found" });
+    await expect(submitStaffOrder(a.branchId, a.sessionId, { items: [], idempotencyKey: key() }, null)).rejects.toThrow();
+    await expect(submitStaffOrder(a.branchId, a.sessionId, { items: [{ itemId: rice, options: {}, quantity: 21 }], idempotencyKey: key() }, null)).rejects.toThrow();
+    await closeSession(a.branchId, a.sessionId);
+    expect(await submitStaffOrder(a.branchId, a.sessionId, order(), null)).toEqual({ ok: false, reason: "closed" });
+    expect(await listOrders(a.sessionId)).toHaveLength(1);
   });
 });

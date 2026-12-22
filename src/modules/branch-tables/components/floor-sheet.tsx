@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRightLeft, Brush, Check, DoorClosed, ListChecks, Minus, Play, Plus, Receipt, TimerReset, TriangleAlert, UserCheck } from "lucide-react";
+import { ArrowRightLeft, Brush, Check, DoorClosed, ListChecks, Minus, Play, Plus, Receipt, TimerReset, TriangleAlert, UserCheck, UtensilsCrossed } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useId, useState, type ReactNode } from "react";
 import { FormField } from "@/components/form-section";
@@ -15,7 +15,7 @@ import { tableAttention } from "../attention";
 import { EXTEND_MINUTES, seatsLabel, type Floor, type FloorTable, type UnservedBatch } from "../board";
 import { TableStatusBadge, useAttentionText } from "./table-card";
 
-/** 看板上打开的操作面板：桌台详情（点卡片）、开台（可带「这张桌几点有订座」的提示）、换桌、关台确认、结账、已点的菜。 */
+/** 看板上打开的操作面板：桌台详情（点卡片）、开台（可带「这张桌几点有订座」的提示）、换桌、关台确认、结账、已点的菜、员工代点。 */
 export type SheetState =
   | { kind: "table"; tableId: number }
   | { kind: "open"; tableId: number; booked?: { startsAt: number | null } }
@@ -23,7 +23,8 @@ export type SheetState =
   | { kind: "move"; tableId: number }
   | { kind: "close"; tableId: number; unpaid?: boolean; /** 厨房还没出的单（D16）：列出来，确认后才关台。force：经理的「不收款关台」确认要带着。 */ unserved?: UnservedBatch[]; force?: boolean }
   | { kind: "bill"; tableId: number }
-  | { kind: "orders"; tableId: number };
+  | { kind: "orders"; tableId: number }
+  | { kind: "add"; tableId: number };
 
 /** 别的模块的面板由页面注入（branch-tables 不认识 billing 和 qr-ordering）：拿到这桌的会话，返回面板内容。 */
 export type RenderPanel = (ctx: { table: FloorTable; sessionId: number; onFloor: (floor: Floor) => void; onDismiss: () => void; show: (sheet: SheetState) => void }) => ReactNode;
@@ -57,6 +58,7 @@ export function FloorSheet({
   handlers,
   renderBill,
   renderOrders,
+  renderAdd,
   canCloseUnpaid,
   onFloor,
   onDismiss,
@@ -67,6 +69,7 @@ export function FloorSheet({
   handlers: SheetHandlers;
   renderBill?: RenderPanel;
   renderOrders?: RenderPanel;
+  renderAdd?: RenderPanel;
   /** 经理及以上：可以不收款关台。 */
   canCloseUnpaid: boolean;
   onFloor: (floor: Floor) => void;
@@ -80,11 +83,11 @@ export function FloorSheet({
   const table = view ? floor.tables.find((x) => x.id === view.tableId) : undefined;
   return (
     <Sheet open={sheet !== null && table !== undefined} onOpenChange={(open) => !open && onDismiss()}>
-      <SheetContent side="right" closeLabel={t("closePanel")} className={cn("data-[side=right]:w-full", view?.kind === "bill" || view?.kind === "orders" ? "data-[side=right]:sm:max-w-md" : "data-[side=right]:sm:max-w-sm")}>
+      <SheetContent side="right" closeLabel={t("closePanel")} className={cn("data-[side=right]:w-full", view?.kind === "add" ? "data-[side=right]:sm:max-w-3xl" : view?.kind === "bill" || view?.kind === "orders" ? "data-[side=right]:sm:max-w-md" : "data-[side=right]:sm:max-w-sm")}>
         {view && table && (
           // key：换了桌或换了操作就重新挂载，表单草稿不会带到下一次。
           <div key={`${view.kind}-${table.id}`} className="flex min-h-0 flex-1 flex-col">
-            {view.kind === "table" && <TableDetails table={table} now={floor.now} handlers={handlers} canBill={renderBill !== undefined} canSeeOrders={renderOrders !== undefined} />}
+            {view.kind === "table" && <TableDetails table={table} now={floor.now} handlers={handlers} canBill={renderBill !== undefined} canSeeOrders={renderOrders !== undefined} canAdd={renderAdd !== undefined} />}
             {view.kind === "open" && (
               <OpenForm table={table} now={floor.now} booked={view.booked} defaultDurationMinutes={defaultDurationMinutes} onSubmit={(input) => handlers.open(table, input)} onCancel={onDismiss} />
             )}
@@ -104,9 +107,9 @@ export function FloorSheet({
                 onCancel={onDismiss}
               />
             )}
-            {(view.kind === "bill" || view.kind === "orders") &&
+            {(view.kind === "bill" || view.kind === "orders" || view.kind === "add") &&
               table.session &&
-              (view.kind === "bill" ? renderBill : renderOrders)?.({ table, sessionId: table.session.id, onFloor, onDismiss, show: handlers.show })}
+              { bill: renderBill, orders: renderOrders, add: renderAdd }[view.kind]?.({ table, sessionId: table.session.id, onFloor, onDismiss, show: handlers.show })}
           </div>
         )}
       </SheetContent>
@@ -223,7 +226,7 @@ function OpenForm({
 }
 
 /** 桌台详情：这桌现在的情况和全部操作。桌卡上只放一个主操作，其余都在这里。 */
-function TableDetails({ table, now, handlers, canBill, canSeeOrders }: { table: FloorTable; now: number; handlers: SheetHandlers; canBill: boolean; canSeeOrders: boolean }) {
+function TableDetails({ table, now, handlers, canBill, canSeeOrders, canAdd }: { table: FloorTable; now: number; handlers: SheetHandlers; canBill: boolean; canSeeOrders: boolean; canAdd: boolean }) {
   const t = useTranslations("FloorBoard");
   const td = useTranslations("Duration");
   const format = useFormatter();
@@ -297,12 +300,20 @@ function TableDetails({ table, now, handlers, canBill, canSeeOrders }: { table: 
       <SheetFooter>
         {state === "dining" && (
           <>
-            {canSeeOrders && (
-              <Button type="button" variant="outline" className={action} disabled={pending} onClick={() => handlers.show({ kind: "orders", tableId: table.id })}>
-                <ListChecks aria-hidden />
-                {t("orders")}
-              </Button>
-            )}
+            <div className="grid grid-cols-2 gap-2">
+              {canAdd && (
+                <Button type="button" variant="outline" className={action} disabled={pending} onClick={() => handlers.show({ kind: "add", tableId: table.id })}>
+                  <UtensilsCrossed aria-hidden />
+                  {t("addDishes")}
+                </Button>
+              )}
+              {canSeeOrders && (
+                <Button type="button" variant="outline" className={action} disabled={pending} onClick={() => handlers.show({ kind: "orders", tableId: table.id })}>
+                  <ListChecks aria-hidden />
+                  {t("orders")}
+                </Button>
+              )}
+            </div>
             {canBill && (
               <Button type="button" variant={table.requests?.some((r) => r.kind === "bill") ? "default" : "outline"} className={action} disabled={pending} onClick={() => handlers.bill(table)}>
                 <Receipt aria-hidden />

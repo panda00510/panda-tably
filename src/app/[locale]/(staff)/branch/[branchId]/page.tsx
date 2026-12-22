@@ -19,11 +19,13 @@ import {
   extendSessionAction,
   loadBillAction,
   loadOrdersAction,
+  loadStaffMenuAction,
   moveSessionAction,
   openTableAction,
   payBillAction,
   resolveRequestAction,
   seatReservationAction,
+  submitStaffOrderAction,
 } from "./actions";
 
 export default function BranchPage({ params }: PageProps<"/[locale]/branch/[branchId]">) {
@@ -71,6 +73,7 @@ async function Branch({ params }: Pick<PageProps<"/[locale]/branch/[branchId]">,
         canCloseUnpaid={hasRole(staff, "branch_manager")}
         billActions={{ load: loadBillAction.bind(null, id), pay: payBillAction.bind(null, id) }}
         orderActions={{ load: loadOrdersAction.bind(null, id), cancel: cancelDishAction.bind(null, id) }}
+        addActions={{ menu: loadStaffMenuAction.bind(null, id), submit: submitStaffOrderAction.bind(null, id) }}
         actions={{
           open: openTableAction.bind(null, id),
           seat: seatReservationAction.bind(null, id),

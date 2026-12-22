@@ -847,7 +847,8 @@
     "doneLabel": "{code}: mark handled",
     "attentionRest": "+{count} more",
     "orders": "Ordered dishes",
-    "back": "Back"
+    "back": "Back",
+    "addDishes": "Add dishes"
   },
   "Booking": {
     "title": "Book a table",
@@ -1814,6 +1815,34 @@
       "needs_manager": "The kitchen just served it. A manager has to cancel it.",
       "not_found": "That dish isn't on this table any more.",
       "invalid": "Choose a reason (and write a note for \"Other\")."
+    }
+  },
+  "StaffOrder": {
+    "title": "Order for table {code}",
+    "description": "Goes straight to the kitchen. The guests' cart isn't touched.",
+    "search": "Search dishes",
+    "all": "All",
+    "noMatch": "No dish matches.",
+    "menuEmpty": "This branch has no dishes on sale.",
+    "thisOrder": "This order",
+    "count": "{count, plural, one {# item} other {# items}}",
+    "none": "Tap a dish to add it.",
+    "gone": "Dish no longer on the menu",
+    "noteFor": "Note for {name}",
+    "addToOrder": "Add to order",
+    "fixBlocked": "Remove or replace the dishes marked in red.",
+    "back": "Back",
+    "review": "Review ({count})",
+    "keepPicking": "Menu",
+    "sent": "Table {code}: {count, plural, one {# item} other {# items}} sent to the kitchen",
+    "loadFailed": "Couldn't load the menu.",
+    "retry": "Try again",
+    "errors": {
+      "network": "Couldn't send. Your picks are kept; tap again.",
+      "unavailable": "Some dishes can't be ordered right now. Nothing was sent.",
+      "closed": "This table's bill is paid or the table is closed.",
+      "not_found": "This table session no longer exists.",
+      "invalid": "Check the quantities and notes, then try again."
     }
   }
 }

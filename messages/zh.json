@@ -847,7 +847,8 @@
     "doneLabel": "{code} 标为已处理",
     "attentionRest": "另 {count} 项",
     "orders": "已点的菜",
-    "back": "返回"
+    "back": "返回",
+    "addDishes": "加菜"
   },
   "Booking": {
     "title": "在线订座",
@@ -1814,6 +1815,34 @@
       "needs_manager": "厨房刚把它出了，要经理才能退。",
       "not_found": "这桌已经没有这道菜了。",
       "invalid": "请选原因（选「其他」要写备注）。"
+    }
+  },
+  "StaffOrder": {
+    "title": "给 {code} 桌点菜",
+    "description": "直接送厨房，不动客人的购物车。",
+    "search": "搜索菜品",
+    "all": "全部",
+    "noMatch": "没有匹配的菜。",
+    "menuEmpty": "本店还没有在售菜品。",
+    "thisOrder": "这一单",
+    "count": "{count} 份",
+    "none": "点菜品加进来。",
+    "gone": "菜单上已经没有这道菜",
+    "noteFor": "给 {name} 加备注",
+    "addToOrder": "加到这一单",
+    "fixBlocked": "请删掉或换掉标红的菜。",
+    "back": "返回",
+    "review": "看已选（{count}）",
+    "keepPicking": "回菜单",
+    "sent": "{code} 桌：{count} 份已送厨房",
+    "loadFailed": "没能读出菜单。",
+    "retry": "重试",
+    "errors": {
+      "network": "没发出去，已选的菜还在，再点一次。",
+      "unavailable": "有菜现在点不了，这一单没有下。",
+      "closed": "这桌已结账或已关台。",
+      "not_found": "这桌的就餐记录不存在了。",
+      "invalid": "检查一下份数和备注后再试。"
     }
   }
 }
