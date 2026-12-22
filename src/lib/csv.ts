@@ -5,10 +5,11 @@ export type CsvCell = string | number | null;
 export const BOM = "\uFEFF";
 
 /**
- * 公式注入防护（OWASP CSV injection）：字符串以 = + - @ 开头（或以制表符 / 回车开头，Excel 会跳过它们再判断）时，
+ * 公式注入防护（OWASP CSV injection）：字符串以 = + - @（含全角写法）开头，或以制表符 / 回车 / 换行开头（Excel 会跳过它们再判断）时，
  * 前面补一个单引号，表格软件就把它当文字。数字类型的单元格不经过这里，所以负数照常是 -12.34。
+ * 以 + 开头的电话号码同样补引号：不补的话表格软件会把它当数字读，+ 号丢掉。
  */
-export const guardFormula = (s: string) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
+export const guardFormula = (s: string) => (/^[=+\-@\t\r\n＝＋－＠]/.test(s) ? `'${s}` : s);
 
 /** RFC 4180：含逗号、引号、换行的单元格加双引号，内部引号翻倍。 */
 export function csvCell(cell: CsvCell): string {

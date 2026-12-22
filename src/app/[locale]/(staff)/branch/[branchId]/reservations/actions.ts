@@ -1,6 +1,7 @@
 "use server";
 
 import { z, ZodError } from "zod";
+import { dateInput, dbId } from "@/lib/input";
 import { requireBranchAccess } from "@/modules/auth";
 import {
   addToWaitlist,
@@ -36,10 +37,9 @@ import {
 // 入参来自浏览器，不可信：id、日期、时间在这里用 zod 先拦，门店范围由 service 按 branchId 限定（别店的预订一律「不存在」）。
 // 无论成败都带回 date 当天最新的列表，界面直接用它覆盖乐观更新的结果。
 
-const idInput = z.int().positive();
-const dateInput = z.iso.date();
-const tableInput = z.int().positive();
-const instantInput = z.number().int().min(0).max(8.64e15);
+const idInput = dbId;
+const tableInput = dbId;
+const instantInput = z.number().int().min(0).max(Date.UTC(3000, 0, 1));
 
 async function respond(branchId: number, date: unknown, result: ManageResult | "invalid"): Promise<ManageActionResult> {
   const day = dateInput.safeParse(date);

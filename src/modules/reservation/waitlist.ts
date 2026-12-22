@@ -1,6 +1,7 @@
 // 现场候位（D33）。个人数据：手机号只在「等待中」保留，营业日过去后姓名和备注也清掉（purge）。
 import { and, asc, eq, isNotNull, lt, ne, or } from "drizzle-orm";
 import { z } from "zod";
+import { textInput } from "@/lib/input";
 import { ANONYMISED_NAME } from "@/lib/anonymised";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
@@ -90,7 +91,7 @@ export async function getWaitlist(branchId: number, now = new Date()): Promise<W
 }
 
 export const waitInput = z.object({
-  name: z.string().trim().min(1).max(80),
+  name: textInput().trim().min(1).max(80),
   partySize: z.int().min(1).max(100),
   /** 选填；填了就必须是合法号码。 */
   phone: z

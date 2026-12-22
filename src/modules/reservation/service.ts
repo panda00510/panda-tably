@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { z } from "zod";
+import { dateInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { zonedParts } from "@/lib/time";
@@ -31,7 +31,6 @@ export async function updateBookingRules(branchId: number, input: unknown): Prom
   return getBookingRules(branchId);
 }
 
-const dateInput = z.iso.date();
 
 /**
  * 某门店某天（门店本地日期）某人数的可订起始时间，升序。把真实数据接到 getAvailableSlots 的纯函数上：

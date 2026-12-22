@@ -1,6 +1,9 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient, type PoolConfig } from "pg";
 import { getEnv } from "@/lib/env";
+import { installDbErrorScrubbing } from "./scrub";
+
+installDbErrorScrubbing(); // 失败查询的错误信息里不带参数值（日志里不能出现个人数据和密钥）
 
 // 只在服务端使用（service / route handler / server action）。DATABASE_URL 没有 NEXT_PUBLIC_ 前缀，不会进前端包。
 // 开发模式下热更新会反复执行本文件，用 globalThis 复用连接池，避免连接数涨满。

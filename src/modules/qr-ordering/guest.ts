@@ -1,5 +1,6 @@
 import { and, eq, gte, ne } from "drizzle-orm";
 import { z } from "zod";
+import { dbId, textInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { getTableByToken } from "@/modules/branch-tables";
@@ -53,9 +54,10 @@ export type GuestLimitKind = keyof typeof limits;
 
 /** 记一次并判断是否放行。取不到 IP 时只按 token 限流。 */
 export function guestLimit(kind: GuestLimitKind, token: string, ip: string | undefined): { ok: true } | { ok: false; retryAfterSeconds: number } {
-  const hits = [limits[kind].token(`${kind}:${token}`), ...(ip ? [limits[kind].ip(`${kind}:${ip}`)] : [])];
-  const blocked = hits.flatMap((h) => (h.ok ? [] : [h.retryAfterMs]));
-  return blocked.length === 0 ? { ok: true } : { ok: false, retryAfterSeconds: Math.max(1, Math.ceil(Math.max(...blocked) / 1000)) };
+  // 先按 IP：被挡下的请求不再往 token 那张表里记，拿随机桌码刷的人挤不掉真实桌子的计数。
+  let hit = ip ? limits[kind].ip(`${kind}:${ip}`) : null;
+  if (!hit || hit.ok) hit = limits[kind].token(`${kind}:${token}`);
+  return hit.ok ? { ok: true } : { ok: false, retryAfterSeconds: Math.max(1, Math.ceil(hit.retryAfterMs / 1000)) };
 }
 
 export const isGuestToken = (token: unknown): token is string => typeof token === "string" && TOKEN.test(token);
@@ -141,7 +143,7 @@ export const guestAddLine = (token: unknown, ip: string | undefined, raw: unknow
 
 export const guestSetQuantity = (token: unknown, ip: string | undefined, lineId: unknown, quantity: unknown, sessionKey?: string): Promise<GuestSetQuantityResult> =>
   withGuestSession<GuestSetQuantityResult>(token, ip, "write", async ({ sessionId }) => {
-    const id = z.int().positive().parse(lineId);
+    const id = dbId.parse(lineId);
     return { ok: true, cart: toGuestCart(await setCartLineQuantity(sessionId, id, z.int().min(0).max(20).parse(quantity))) };
   }, sessionKey);
 
@@ -155,15 +157,15 @@ export const guestChangeQuantity = (
   sessionKey?: string,
 ): Promise<GuestSetQuantityResult> =>
   withGuestSession<GuestSetQuantityResult>(token, ip, "write", async ({ sessionId }) => {
-    const id = z.int().positive().parse(lineId);
+    const id = dbId.parse(lineId);
     const d = z.int().min(-20).max(20).parse(delta);
-    const key = z.string().min(8).max(64).parse(changeKey);
+    const key = textInput().min(8).max(64).parse(changeKey);
     return { ok: true, cart: toGuestCart(await changeCartLineQuantity(sessionId, id, d, key)) };
   }, sessionKey);
 
 export const guestSubmit = (token: unknown, ip: string | undefined, raw: unknown, sessionKey?: string): Promise<GuestSubmitResult> =>
   withGuestSession<GuestSubmitResult>(token, ip, "write", async ({ sessionId }) => {
-    const input = z.object({ expectedVersion: z.int().min(0), idempotencyKey: z.string().min(8).max(64) }).parse(raw);
+    const input = z.object({ expectedVersion: z.int().min(0), idempotencyKey: textInput().min(8).max(64) }).parse(raw);
     const r = await submitCart(sessionId, input);
     const cart = toGuestCart(r.cart);
     if (r.ok) return { ok: true, seq: r.seq, replayed: r.replayed, cart, orders: toGuestOrders(await listOrders(sessionId)) };

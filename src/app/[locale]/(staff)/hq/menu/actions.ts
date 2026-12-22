@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import type { LocalizedText } from "@/i18n/localized-text";
+import { dbId } from "@/lib/input";
 import { requireRole } from "@/modules/auth";
 import {
   createCategory,
@@ -36,17 +37,17 @@ async function run(op: () => Promise<unknown>): Promise<MenuActionResult> {
 }
 
 export const createCategoryAction = async (name: LocalizedText) => run(() => createCategory({ name }));
-export const renameCategoryAction = async (id: number, name: LocalizedText) => run(() => updateCategory(id, { name }));
-export const deleteCategoryAction = async (id: number) => run(() => deleteCategory(id));
+export const renameCategoryAction = async (id: number, name: LocalizedText) => run(() => updateCategory(dbId.parse(id), { name }));
+export const deleteCategoryAction = async (id: number) => run(() => deleteCategory(dbId.parse(id)));
 export const reorderCategoriesAction = async (ids: number[]) => run(() => reorderCategories(ids));
-export const reorderItemsAction = async (categoryId: number, ids: number[]) => run(() => reorderItems(categoryId, ids));
-export const setItemActiveAction = async (id: number, isActive: boolean) => run(() => setItemActive(id, isActive));
+export const reorderItemsAction = async (categoryId: number, ids: number[]) => run(() => reorderItems(dbId.parse(categoryId), ids));
+export const setItemActiveAction = async (id: number, isActive: boolean) => run(() => setItemActive(dbId.parse(id), isActive));
 
 /** 新建（id 为 null）或保存菜品。成功后由编辑器跳回菜单列表。 */
 export async function saveItemAction(id: number | null, payload: ItemPayload): Promise<ItemSaveResult> {
   await requireRole("hq_admin");
   try {
-    const item = id === null ? await createItem(payload) : await updateItem(id, payload);
+    const item = id === null ? await createItem(payload) : await updateItem(dbId.parse(id), payload);
     return item ? { ok: true, id: item.id } : { ok: false, errors: ["id"] };
   } catch (e) {
     return itemSaveError(e);
