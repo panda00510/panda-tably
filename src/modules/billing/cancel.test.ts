@@ -13,6 +13,7 @@ import {
   closeSession,
   getCart,
   guestPoll,
+  getFloor,
   listKitchenTickets,
   listOrders,
   listStaffOrders,
@@ -22,6 +23,7 @@ import {
   openTable,
   SessionNotFoundError,
   submitCart,
+  setServiceRequest,
   submitStaffOrder,
   undoBatchServed,
   type CancelInput,
@@ -318,6 +320,15 @@ describe("submitStaffOrder (D35)", () => {
     expect(await submitStaffOrder(a.branchId, a.sessionId, order(), null)).toEqual({ ok: false, reason: "closed" });
     expect(await listOrders(a.sessionId)).toHaveLength(1);
   });
+});
+
+test("the floor card's 'bill asked, N not served' ignores cancelled dishes", async () => {
+  const s = await setup();
+  await setServiceRequest(s.sessionId, "bill", true);
+  const unserved = async () => (await getFloor(s.branchId)).tables.find((t) => t.session?.id === s.sessionId)?.requests?.[0]?.unserved;
+  expect(await unserved()).toBe(2);
+  await cancelDish(s.branchId, s.sessionId, input(s.riceLine, 3, 3), staff);
+  expect(await unserved()).toBe(1);
 });
 
 describe("kitchen acknowledgement", () => {
