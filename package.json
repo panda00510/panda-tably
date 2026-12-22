@@ -23,6 +23,7 @@
     "demo:start": "tsx --env-file-if-exists=.env scripts/demo.mts start",
     "local": "node --env-file-if-exists=.env --import tsx scripts/local.mts",
     "staff:create": "tsx --env-file-if-exists=.env scripts/create-staff.mts",
+    "perf:data": "tsx scripts/perf-data.mts",
     "worker": "tsx --env-file-if-exists=.env scripts/worker.mts",
     "backup": "tsx --env-file-if-exists=.env scripts/backup.mts",
     "backup:check": "tsx --env-file-if-exists=.env scripts/restore-check.mts"
