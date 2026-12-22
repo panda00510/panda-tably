@@ -1,5 +1,5 @@
 // 现场候位（D33）。个人数据：手机号只在「等待中」保留，营业日过去后姓名和备注也清掉（purge）。
-import { and, asc, eq, isNotNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, lt, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { ANONYMISED_NAME } from "@/lib/anonymised";
 import { db } from "@/lib/db";
@@ -16,23 +16,32 @@ import { quoteWait, tableOutlook, type Waitlist, type WaitReason, type WaitTable
 
 const inBranch = (branchId: number) => and(eq(waitlistEntries.brandId, CURRENT_BRAND_ID), eq(waitlistEntries.branchId, branchId));
 
+/** 行上还有个人信息要清（或还挂着「等待中」要结束）。purge 和 purgeWaitlists 挑门店共用。 */
+const scrubbable = or(ne(waitlistEntries.name, ANONYMISED_NAME), isNotNull(waitlistEntries.phone), isNotNull(waitlistEntries.note));
+const stillWaiting = eq(waitlistEntries.status, "waiting");
+
 /**
  * 过去营业日的行：姓名、手机号、备注清掉，还挂着「等待中」的记为已离开。
  * 读候位名单时做一次，通知 worker 另外每小时对所有门店做一次（purgeWaitlists）。
  */
 async function purge(branchId: number, today: string, now: Date) {
   const past = and(inBranch(branchId), lt(waitlistEntries.businessDate, today));
-  await db.update(waitlistEntries).set({ status: "left", closedAt: now }).where(and(past, eq(waitlistEntries.status, "waiting")));
-  await db
-    .update(waitlistEntries)
-    .set({ name: ANONYMISED_NAME, phone: null, note: null })
-    .where(and(past, or(ne(waitlistEntries.name, ANONYMISED_NAME), isNotNull(waitlistEntries.phone), isNotNull(waitlistEntries.note))));
+  await db.update(waitlistEntries).set({ status: "left", closedAt: now }).where(and(past, stillWaiting));
+  await db.update(waitlistEntries).set({ name: ANONYMISED_NAME, phone: null, note: null }).where(and(past, scrubbable));
 }
 
 /** 通知 worker 定时调用：所有门店（含停用的）过了营业日的候位个人数据一起清掉，不靠有人打开页面。 */
 export async function purgeWaitlists(now = new Date()) {
+  // 只看可能有过期数据的门店。营业日最多比 UTC 日期超前一天（时区最多 +14），所以晚于今天（UTC）的行一定还没过期。
+  const tomorrow = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+  const due = await db
+    .selectDistinct({ id: waitlistEntries.branchId })
+    .from(waitlistEntries)
+    .where(and(eq(waitlistEntries.brandId, CURRENT_BRAND_ID), lt(waitlistEntries.businessDate, tomorrow), or(stillWaiting, scrubbable)));
+  if (due.length === 0) return;
+  const ids = new Set(due.map((d) => d.id));
   const failed: string[] = [];
-  for (const branch of await listBranches({ includeInactive: true })) {
+  for (const branch of (await listBranches({ includeInactive: true })).filter((b) => ids.has(b.id))) {
     // 一家店出错（时区填坏了之类）不能让后面的店都留着个人数据。
     try {
       await purge(branch.id, await currentBusinessDate(branch, now), now);
@@ -102,8 +111,8 @@ export async function addToWaitlist(branchId: number, rawInput: unknown, opts: {
   if (!branch?.isActive) return { ok: false };
   const date = await currentBusinessDate(branch, now);
   const [rows, tables] = await Promise.all([rowsOn(branchId, date), outlook(branch, now)]);
-  const waiting = rows.filter((r) => r.status === "waiting").map((r) => ({ partySize: r.partySize, createdAt: r.createdAt.getTime() }));
-  const quote = quoteWait(input.partySize, waiting, tables);
+  const queue = rows.filter((r) => r.status === "waiting").map((r) => ({ partySize: r.partySize, createdAt: r.createdAt.getTime() }));
+  const quote = quoteWait(input.partySize, queue, tables);
   await db
     .insert(waitlistEntries)
     .values({
