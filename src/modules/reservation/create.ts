@@ -134,10 +134,12 @@ export async function createReservation(
   if (existing) return replay(existing, input);
 
   const staff = opts.staff === true;
-  const limited = staff ? undefined : [opts.clientKey ? ipRate(`ip:${opts.clientKey}`, now.getTime()) : null, phoneRate(`phone:${input.phone}`, now.getTime())].find(
-    (r) => r && !r.ok,
-  );
-  if (limited && !limited.ok) return { ok: false, reason: "rate_limited", retryAfterSeconds: Math.ceil(limited.retryAfterMs / 1000) };
+  if (!staff) {
+    // 先按 IP：被挡下的请求不记到手机号上，否则刷接口的人能顺便把别人的号码锁住。
+    let hit = opts.clientKey ? ipRate(`ip:${opts.clientKey}`, now.getTime()) : null;
+    if (!hit || hit.ok) hit = phoneRate(`phone:${input.phone}`, now.getTime());
+    if (!hit.ok) return { ok: false, reason: "rate_limited", retryAfterSeconds: Math.ceil(hit.retryAfterMs / 1000) };
+  }
 
   const branch = await getBranch(input.branchId);
   if (!branch?.isActive) return { ok: false, reason: "slot_unavailable" };

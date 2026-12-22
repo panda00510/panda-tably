@@ -9,9 +9,11 @@ export function createRateLimiter(opts: { limit: number; windowMs: number; maxKe
 
   /** 记一次并判断：允许返回 ok；超限返回 retryAfterMs（距离窗口结束还有多久）。被拒绝的请求不再累计。 */
   return function hit(key: string, now: number = Date.now()): { ok: true } | { ok: false; retryAfterMs: number } {
-    if (hits.size >= maxKeys) for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k); // 只在表满时清扫过期项
     const cur = hits.get(key);
     if (!cur || cur.resetAt <= now) {
+      hits.delete(key); // 重开窗口的挪到末尾：Map 按插入顺序遍历，开头就是最先过期的
+      // 表满丢最早的一个。内存有上限、每次 O(1)；乱造海量 key 既撑不爆内存，也不会让每次请求扫全表。
+      if (hits.size >= maxKeys) hits.delete(hits.keys().next().value!);
       hits.set(key, { count: 1, resetAt: now + windowMs });
       return { ok: true };
     }

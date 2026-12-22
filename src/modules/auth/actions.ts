@@ -3,6 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { clientIp } from "@/lib/client-ip";
 import { decidePath, landingPath, safeNextPath } from "./policy";
 import { getCurrentStaff } from "./current";
 import { login, logout, SESSION_COOKIE, sessionCookieOptions, setStaffLocale } from "./service";
@@ -16,19 +17,13 @@ const loginForm = z.object({
   next: z.string().max(2048).optional(),
 });
 
-/** 客户端 IP，仅用于登录限流。ponytail: 信任第一层 x-forwarded-for，部署在可信反向代理之后才成立（Vercel 等平台满足）。 */
-async function clientIp() {
-  const h = await headers();
-  return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "unknown";
-}
-
 export async function loginAction(_prev: LoginState, formData: FormData): Promise<LoginState> {
   if (!(formData instanceof FormData)) return { error: "invalid_input" };
   const parsed = loginForm.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "invalid_input", email: String(formData.get("email") ?? "").slice(0, 254) };
 
   const { email, password, next } = parsed.data;
-  const result = await login(email, password, await clientIp());
+  const result = await login(email, password, clientIp(await headers()) ?? "unknown");
   if (!result.ok) return { error: result.reason, email };
 
   const jar = await cookies();

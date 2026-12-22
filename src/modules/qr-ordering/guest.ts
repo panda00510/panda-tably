@@ -54,9 +54,10 @@ export type GuestLimitKind = keyof typeof limits;
 
 /** 记一次并判断是否放行。取不到 IP 时只按 token 限流。 */
 export function guestLimit(kind: GuestLimitKind, token: string, ip: string | undefined): { ok: true } | { ok: false; retryAfterSeconds: number } {
-  const hits = [limits[kind].token(`${kind}:${token}`), ...(ip ? [limits[kind].ip(`${kind}:${ip}`)] : [])];
-  const blocked = hits.flatMap((h) => (h.ok ? [] : [h.retryAfterMs]));
-  return blocked.length === 0 ? { ok: true } : { ok: false, retryAfterSeconds: Math.max(1, Math.ceil(Math.max(...blocked) / 1000)) };
+  // 先按 IP：被挡下的请求不再往 token 那张表里记，拿随机桌码刷的人挤不掉真实桌子的计数。
+  let hit = ip ? limits[kind].ip(`${kind}:${ip}`) : null;
+  if (!hit || hit.ok) hit = limits[kind].token(`${kind}:${token}`);
+  return hit.ok ? { ok: true } : { ok: false, retryAfterSeconds: Math.max(1, Math.ceil(hit.retryAfterMs / 1000)) };
 }
 
 export const isGuestToken = (token: unknown): token is string => typeof token === "string" && TOKEN.test(token);

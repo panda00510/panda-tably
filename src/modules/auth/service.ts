@@ -106,11 +106,14 @@ export async function login(emailInput: string, password: string, ip: string): P
   const email = normalizeEmail(emailInput);
   const since = new Date(Date.now() - FAILURE_WINDOW_MS);
 
+  // 先记一条再数（数到的包含自己）：「先数后记」时，同时发出的一批请求读到的都是旧值，会一起通过。密码对了再删掉。
+  const [attempt] = await db.insert(loginFailures).values({ email, ip }).returning({ id: loginFailures.id });
   const [[byEmail], [byIp]] = await Promise.all([
     db.select({ n: count() }).from(loginFailures).where(and(eq(loginFailures.email, email), gt(loginFailures.at, since))),
     db.select({ n: count() }).from(loginFailures).where(and(eq(loginFailures.ip, ip), gt(loginFailures.at, since))),
   ]);
-  if ((byEmail?.n ?? 0) >= MAX_FAILURES_PER_EMAIL || (byIp?.n ?? 0) >= MAX_FAILURES_PER_IP) {
+  if ((byEmail?.n ?? 0) > MAX_FAILURES_PER_EMAIL || (byIp?.n ?? 0) > MAX_FAILURES_PER_IP) {
+    await db.delete(loginFailures).where(eq(loginFailures.id, attempt!.id)); // 被挡下的不累计，否则锁定会一直续下去
     return { ok: false, reason: "rate_limited" };
   }
 
@@ -121,7 +124,6 @@ export async function login(emailInput: string, password: string, ip: string): P
 
   const valid = row ? await verifyPassword(password, row.passwordHash) : (await burnPasswordCheck(password), false);
   if (!row || !valid || !row.isActive) {
-    await db.insert(loginFailures).values({ email, ip });
     // ponytail: 顺手清理一天前的失败记录，量大时改成定时任务。
     await db.delete(loginFailures).where(lt(loginFailures.at, new Date(Date.now() - DAY_MS)));
     return { ok: false, reason: "invalid_credentials" };

@@ -144,3 +144,15 @@ test("language preference is saved; unsupported languages are refused", async ()
   expect(row?.locale).toBe("zh");
   await expect(setStaffLocale(s.id, "fr")).rejects.toBeInstanceOf(ZodError);
 });
+
+describe("login rate limit under parallel attempts", () => {
+  test("a burst cannot get more than 5 password checks for one account", async () => {
+    await newStaff("burst");
+    const results = await Promise.all(Array.from({ length: 20 }, () => login(email("burst"), "wrong-password", ip(7))));
+    expect(results.filter((r) => !r.ok && r.reason === "invalid_credentials").length).toBeLessThanOrEqual(5);
+    // 被挡下的不累计
+    const rows = await db.select().from(loginFailures).where(eq(loginFailures.email, email("burst")));
+    expect(rows.length).toBeLessThanOrEqual(5);
+    await db.delete(loginFailures).where(eq(loginFailures.email, email("burst")));
+  });
+});

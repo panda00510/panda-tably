@@ -121,9 +121,9 @@ Remove-Item Env:STAFF_PASSWORD
    New-NetFirewallRule -DisplayName 'Caddy HTTP/HTTPS' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 80,443
    ```
 
-**真实客户端 IP**：应用的限流（登录、订座、确认页）取 `X-Forwarded-For` 的第一段。Caddy 默认会丢掉客户端自带的该请求头并写成真实连接地址，所以伪造不了——不要给 Caddy 加 `trusted_proxies`，除非前面还有你自己控制的代理。（Mac 上用 Caddy 官方镜像验证过：客户端发 `X-Forwarded-For: 6.6.6.6`，后端收到的是 Caddy 看到的真实地址。）
+**真实客户端 IP**：应用的限流（登录、订座、确认页）取 `X-Forwarded-For` 的最后一段（离应用最近的代理写的那个）。Caddy 默认会丢掉客户端自带的该请求头并写成真实连接地址，所以伪造不了——不要给 Caddy 加 `trusted_proxies`，除非前面还有你自己控制的代理。（Mac 上用 Caddy 官方镜像验证过：客户端发 `X-Forwarded-For: 6.6.6.6`，后端收到的是 Caddy 看到的真实地址。）
 
-**用 IIS + ARR 代替 Caddy（参考，未验证）**：装 URL Rewrite 和 Application Request Routing；服务器级打开 ARR 代理；新建站点绑定域名和证书（证书需自己申请 / 续期，IIS 不会自动）；站点 `web.config` 做一条反向代理规则指向 `http://127.0.0.1:3000/{R:1}`，并且**必须覆盖** `X-Forwarded-For` 为连接地址：在 URL Rewrite 的 Server Variables 里允许 `HTTP_X_FORWARDED_FOR`，规则里把它设成 `{REMOTE_ADDR}`（ARR 默认是在客户端自带的值后面追加，客户端能伪造第一段，限流会被绕过）。同时把 ARR 的「Preserve client IP」关掉或保持一致，勾选保留 Host 头（`preserveHostHeader`），并关闭响应缓冲。IIS 路线的细节你需要在实机上对着 IIS 管理器确认。
+**用 IIS + ARR 代替 Caddy（参考，未验证）**：装 URL Rewrite 和 Application Request Routing；服务器级打开 ARR 代理；新建站点绑定域名和证书（证书需自己申请 / 续期，IIS 不会自动）；站点 `web.config` 做一条反向代理规则指向 `http://127.0.0.1:3000/{R:1}`，并且**必须覆盖** `X-Forwarded-For` 为连接地址：在 URL Rewrite 的 Server Variables 里允许 `HTTP_X_FORWARDED_FOR`，规则里把它设成 `{REMOTE_ADDR}`（ARR 默认是在客户端自带的值后面追加；应用只认最后一段并去掉端口号，但仍建议覆盖）。同时把 ARR 的「Preserve client IP」关掉或保持一致，勾选保留 Host 头（`preserveHostHeader`），并关闭响应缓冲。IIS 路线的细节你需要在实机上对着 IIS 管理器确认。
 
 ## 六、防火墙
 
