@@ -103,8 +103,9 @@ export async function listBranches(opts: { includeInactive?: boolean } = {}): Pr
     .orderBy(asc(branches.id));
 }
 
-export async function getBranch(id: number): Promise<Branch | null> {
-  const [row] = await db
+/** 在事务里调用时必须把 tx 传进来（别的模块也一样），不然要占第二个连接。 */
+export async function getBranch(id: number, exec: Pick<typeof db, "select"> = db): Promise<Branch | null> {
+  const [row] = await exec
     .select()
     .from(branches)
     .where(and(eq(branches.brandId, CURRENT_BRAND_ID), eq(branches.id, id)));

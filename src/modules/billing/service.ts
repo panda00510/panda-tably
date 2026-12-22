@@ -24,7 +24,10 @@ async function findBill(exec: Executor, branchId: number, sessionId: number): Pr
  * 已付的账单不会走到这里（调用方先判断）。
  */
 async function saveOpenBill(tx: Executor, s: TableSession, orderType: OrderType): Promise<Bill> {
-  const [orders, rules, table] = await Promise.all([listOrders(s.id, tx), getTaxRules(s.branchId, orderType, tx), getTable(s.branchId, s.tableId)]);
+  // 事务只有一个连接：一条一条查（并发发在同一个连接上，pg 9 起不再支持）。
+  const orders = await listOrders(s.id, tx);
+  const rules = await getTaxRules(s.branchId, orderType, tx);
+  const table = await getTable(s.branchId, s.tableId, tx);
   const lines: BillLine[] = orders.flatMap((b) =>
     b.lines.map((l) => ({
       batchSeq: b.seq,

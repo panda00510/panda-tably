@@ -37,8 +37,8 @@ export class CategoryNotEmptyError extends Error {
   }
 }
 
-export async function listCategories(): Promise<MenuCategory[]> {
-  return db.select().from(menuCategories).where(brandCategories).orderBy(asc(menuCategories.sortOrder), asc(menuCategories.id));
+export async function listCategories(exec: Pick<typeof db, "select"> = db): Promise<MenuCategory[]> {
+  return exec.select().from(menuCategories).where(brandCategories).orderBy(asc(menuCategories.sortOrder), asc(menuCategories.id));
 }
 
 /** 新分类排在最后。 */
@@ -261,20 +261,19 @@ export async function setBranchItem(branchId: number, itemId: number, patch: z.i
  * 某家分店的菜单（已归档的菜品不出现）。
  * - 分店后台（默认）：包含本店下架的菜，用来重新上架。
  * - 食客端（forGuests）：只要本店上架的菜，空分类去掉；估清的菜保留，由界面标灰。
+ * 下单事务里调用时传 exec（两条查询一前一后：同一个连接不能并发发查询）。
  */
-export async function getBranchMenu(branchId: number, opts: { forGuests?: boolean } = {}): Promise<BranchMenuCategory[]> {
-  const [categories, rows] = await Promise.all([
-    listCategories(),
-    db
-      .select({ item: menuItems, setting: branchMenuItems })
-      .from(menuItems)
-      .leftJoin(
-        branchMenuItems,
-        and(eq(branchMenuItems.itemId, menuItems.id), eq(branchMenuItems.branchId, branchId)),
-      )
-      .where(and(brandItems, eq(menuItems.isActive, true)))
-      .orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
-  ]);
+export async function getBranchMenu(branchId: number, opts: { forGuests?: boolean } = {}, exec: Pick<typeof db, "select"> = db): Promise<BranchMenuCategory[]> {
+  const categories = await listCategories(exec);
+  const rows = await exec
+    .select({ item: menuItems, setting: branchMenuItems })
+    .from(menuItems)
+    .leftJoin(
+      branchMenuItems,
+      and(eq(branchMenuItems.itemId, menuItems.id), eq(branchMenuItems.branchId, branchId)),
+    )
+    .where(and(brandItems, eq(menuItems.isActive, true)))
+    .orderBy(asc(menuItems.sortOrder), asc(menuItems.id));
 
   const byCategory = new Map<number, BranchMenuItem[]>();
   for (const { item, setting } of rows) {
