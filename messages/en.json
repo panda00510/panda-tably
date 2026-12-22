@@ -1109,7 +1109,7 @@
     "notSeated": {
       "not_open": {
         "title": "This table isn't ready for ordering yet",
-        "body": "Please ask a member of staff to seat you, then scan the code again."
+        "body": "Please ask a member of staff to open the table. The menu will then appear here by itself."
       },
       "busy": {
         "title": "Too many requests",
