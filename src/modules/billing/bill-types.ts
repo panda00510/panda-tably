@@ -1,5 +1,5 @@
 // 账单的界面 / server action 之间传递的数据（可序列化，不含数据库依赖，客户端组件可以直接导入）。
-import type { Floor, UnservedBatch } from "@/modules/branch-tables";
+import type { Floor, FloorActions, UnservedBatch } from "@/modules/branch-tables";
 import type { BillLine, BillStatus, PaymentMethod } from "./schema";
 import type { BillCharge, OrderType } from "./tax";
 
@@ -17,7 +17,7 @@ export type BillView = {
   paidAt: number | null;
 };
 
-export type BillError = "missingRules" | "notFound" | "badState" | "invalid";
+export type BillError = "missingRules" | "notFound" | "badState" | "invalid" | "nothingDue";
 
 export type BillLoadResult = { ok: true; bill: BillView } | { ok: false; error: BillError };
 /**
@@ -34,6 +34,8 @@ export type BillPayResult =
 export type BillActions = {
   load: (sessionId: number) => Promise<BillLoadResult>;
   pay: (sessionId: number, method: PaymentMethod, expectedTotalCents: number, confirmUnserved?: boolean) => Promise<BillPayResult>;
+  /** 应收 $0 时不收款关台（D36）：和桌态看板的关台是同一个操作。 */
+  close: FloorActions["close"];
 };
 
 export type TaxRuleDraft = { name: string; rateBp: number; cascading: boolean };

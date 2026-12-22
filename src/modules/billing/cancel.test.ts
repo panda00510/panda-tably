@@ -27,7 +27,7 @@ import {
   type CancelInput,
 } from "@/modules/qr-ordering";
 import { bills, taxRules } from "./schema";
-import { cancelDish, generateBill, getBill, hasUnpaidOrders, markBillPaid, seedDefaultTaxRules } from "./index";
+import { cancelDish, closeWithoutPayment, generateBill, getBill, hasUnpaidOrders, markBillPaid, seedDefaultTaxRules } from "./index";
 
 // 退菜（D34）。测试库在各测试文件间共享：只建、只删自己的数据。
 const suffix = Math.random().toString(36).slice(2, 8);
@@ -314,5 +314,39 @@ describe("submitStaffOrder (D35)", () => {
     await closeSession(a.branchId, a.sessionId);
     expect(await submitStaffOrder(a.branchId, a.sessionId, order(), null)).toEqual({ ok: false, reason: "closed" });
     expect(await listOrders(a.sessionId)).toHaveLength(1);
+  });
+});
+
+describe("$0 bills (D36)", () => {
+  async function allCancelled() {
+    const s = await setup();
+    await cancelDish(s.branchId, s.sessionId, input(s.riceLine, 3, 3), staff);
+    await cancelDish(s.branchId, s.sessionId, input(s.teaLine, 2, 2), staff);
+    return s;
+  }
+
+  test("no payment can be recorded; closing without payment needs no manager and leaves no paid bill", async () => {
+    const s = await allCancelled();
+    expect(await markBillPaid(s.branchId, s.sessionId, { method: "cash", expectedTotalCents: 0 })).toMatchObject({ ok: false, reason: "nothing_due" });
+    expect(await closeWithoutPayment(s.branchId, s.sessionId)).toBe(true);
+    expect(await getBill(s.branchId, s.sessionId)).toMatchObject({ status: "open", totalCents: 0, paymentMethod: null });
+  });
+
+  test("closing right after cancelling doesn't hide it from the kitchen: the notice stays until seen (or 30 minutes)", async () => {
+    const s = await allCancelled();
+    await closeWithoutPayment(s.branchId, s.sessionId);
+    const [ticket] = (await listKitchenTickets(s.branchId)).open;
+    expect(ticket!.lines.map((l) => [l.quantity, l.cancelled, l.unseen?.quantity])).toEqual([[0, 3, 3], [0, 2, 2]]);
+    expect((await listKitchenTickets(s.branchId, new Date(Date.now() + 31 * 60_000))).open).toEqual([]);
+    await acknowledgeCancellations(s.branchId, s.riceLine);
+    await acknowledgeCancellations(s.branchId, s.teaLine);
+    expect((await listKitchenTickets(s.branchId)).open).toEqual([]);
+  });
+
+  test("a partly cancelled dish on a closed table shows only the cancellation, nothing to serve", async () => {
+    const s = await setup();
+    await cancelDish(s.branchId, s.sessionId, input(s.riceLine, 1, 3), staff);
+    await closeWithoutPayment(s.branchId, s.sessionId, { force: true });
+    expect((await listKitchenTickets(s.branchId)).open[0]!.lines).toMatchObject([{ quantity: 0, cancelled: 1, unseen: { quantity: 1 } }]);
   });
 });

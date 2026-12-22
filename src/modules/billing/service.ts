@@ -110,13 +110,15 @@ export const payInput = z.object({
   paidBy: z.int().positive().nullable().default(null),
 });
 
-export type PayResult = { ok: true; bill: Bill; changed: boolean } | { ok: false; reason: "stale"; bill: Bill };
+/** nothing_due：应收 $0（没点菜或全退了，D36），不产生已付账单，走不收款关台。 */
+export type PayResult = { ok: true; bill: Bill; changed: boolean } | { ok: false; reason: "stale" | "nothing_due"; bill: Bill };
 
 /**
  * 标记已付：重算账单 → 校验合计 → 冻结为已付 → 关台（会话 open → closed，释放占用），全在一个事务里。
  * - 先锁会话行：之后食客的提交会被拒（会话已关）或排在前面（我们就把它算进来），不会漏单。
  * - 多个员工同时点：恰好一个 changed = true，其余拿到同一张已付账单（changed = false，付款方式以先到者为准）。
  * - 合计对不上 expectedTotalCents → { ok: false, reason: "stale" }，账单已刷新、未付、会话仍开着。
+ * - 应收 $0 → { ok: false, reason: "nothing_due" }（D36）：不记付款方式、不进营业额。
  * - 已付的账单重复调用幂等；会话已清台且没有账单 → SessionStateError。
  * 关台之后「预订标为已完成」不在这里（billing 不认识预订）：app 层的结账 action 随后调 completeReservationForSession，它本身幂等。
  */
@@ -129,6 +131,7 @@ export async function markBillPaid(branchId: number, sessionId: number, input: z
     if (s.status === "cleared") throw new SessionStateError(s.id, s.status);
     const bill = await saveOpenBill(tx, s, existing?.orderType ?? "dine_in");
     if (expectedTotalCents !== undefined && expectedTotalCents !== bill.totalCents) return { ok: false, reason: "stale", bill };
+    if (bill.totalCents === 0) return { ok: false, reason: "nothing_due", bill };
     const [paid] = await tx
       .update(bills)
       .set({ status: "paid", paymentMethod: method, paidAt: now, paidBy })

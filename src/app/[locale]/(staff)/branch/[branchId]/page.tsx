@@ -71,7 +71,7 @@ async function Branch({ params }: Pick<PageProps<"/[locale]/branch/[branchId]">,
         defaultDurationMinutes={rules.durationMinutes}
         setupHref={hasRole(staff, "branch_manager") ? `/branch/${id}/settings/tables` : undefined}
         canCloseUnpaid={hasRole(staff, "branch_manager")}
-        billActions={{ load: loadBillAction.bind(null, id), pay: payBillAction.bind(null, id) }}
+        billActions={{ load: loadBillAction.bind(null, id), pay: payBillAction.bind(null, id), close: closeSessionAction.bind(null, id) }}
         orderActions={{ load: loadOrdersAction.bind(null, id), cancel: cancelDishAction.bind(null, id) }}
         addActions={{ menu: loadStaffMenuAction.bind(null, id), submit: submitStaffOrderAction.bind(null, id) }}
         actions={{

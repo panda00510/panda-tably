@@ -14,6 +14,7 @@ import { lockSession } from "./service";
 // 范围一律按 branchId 限定（批次自己带 branch_id），别店的批次 / 订单行一律当作不存在。
 // 退菜（D34）：行的份数按剩余算；没出的菜被退了，票留在待出里直到厨房点「知道了」，不会悄悄消失。
 // 已关台（closed / cleared）的桌不出现在列表里：客人已走，厨房不该再为它出菜；批次仍留在库里，M4.6 结账照常读。
+// 例外：刚退掉、厨房还没点「知道了」的菜，关了台也留 RECENT_SERVED_MINUTES 分钟（只剩退菜提示），不然厨房还在做却没人告诉它。
 
 const brandBatches = eq(orderBatches.brandId, CURRENT_BRAND_ID);
 const inBranch = (branchId: number) => and(brandBatches, eq(orderBatches.branchId, branchId));
@@ -21,10 +22,10 @@ const liveSession = eq(tableSessions.status, "open");
 
 async function fetchTickets(branchId: number, where: SQL | undefined, order: SQL[], limit?: number): Promise<KitchenTicket[]> {
   const query = db
-    .select({ batch: orderBatches, tableId: tableSessions.tableId })
+    .select({ batch: orderBatches, tableId: tableSessions.tableId, sessionStatus: tableSessions.status })
     .from(orderBatches)
     .innerJoin(tableSessions, eq(tableSessions.id, orderBatches.sessionId))
-    .where(and(inBranch(branchId), eq(tableSessions.branchId, branchId), liveSession, where))
+    .where(and(inBranch(branchId), eq(tableSessions.branchId, branchId), where))
     .orderBy(...order);
   const rows = await (limit ? query.limit(limit) : query);
   if (rows.length === 0) return [];
@@ -38,7 +39,7 @@ async function fetchTickets(branchId: number, where: SQL | undefined, order: SQL
     listTables(branchId, { includeArchived: true }),
   ]);
   const codes = new Map(tables.map((t) => [t.id, t.code]));
-  return rows.map(({ batch, tableId }) => ({
+  return rows.map(({ batch, tableId, sessionStatus }) => ({
     id: batch.id,
     seq: batch.seq,
     tableId,
@@ -61,12 +62,15 @@ async function fetchTickets(branchId: number, where: SQL | undefined, order: SQL
           note: l.note,
           servedAt: l.servedAt?.getTime() ?? null,
         };
-      }),
+      })
+      // 已关台：没有要做的菜了，只留退菜提示。
+      .flatMap((l) => (sessionStatus === "open" ? [l] : l.unseen ? [{ ...l, quantity: 0, cancelled: l.unseen.quantity }] : [])),
   }));
 }
 
-/** 这个批次里有没有厨房还没看到的退菜。 */
-const hasUnseenCancel = sql`exists (select 1 from order_line_cancellations c join order_lines l on l.id = c.line_id where l.batch_id = order_batches.id and c.acknowledged_at is null and not c.served)`;
+/** 这个批次里有没有厨房还没看到的退菜（已关台的只算 since 之后退的）。 */
+const hasUnseenCancel = (since: Date) =>
+  sql`exists (select 1 from order_line_cancellations c join order_lines l on l.id = c.line_id where l.batch_id = order_batches.id and c.acknowledged_at is null and not c.served and (table_sessions.status = 'open' or c.cancelled_at >= ${since.toISOString()}))`;
 /** 至少出过一道菜：整批退光的票不进「最近已出」。 */
 const hasServedLine = sql`exists (select 1 from order_lines l where l.batch_id = order_batches.id and l.served_at is not null)`;
 
@@ -74,10 +78,10 @@ const hasServedLine = sql`exists (select 1 from order_lines l where l.batch_id =
 export async function listKitchenTickets(branchId: number, now = new Date()): Promise<KitchenState> {
   const since = new Date(now.getTime() - RECENT_SERVED_MINUTES * 60_000);
   const [open, served] = await Promise.all([
-    fetchTickets(branchId, or(eq(orderBatches.status, "submitted"), hasUnseenCancel), [asc(orderBatches.createdAt), asc(orderBatches.id)]),
+    fetchTickets(branchId, or(and(liveSession, eq(orderBatches.status, "submitted")), hasUnseenCancel(since)), [asc(orderBatches.createdAt), asc(orderBatches.id)]),
     fetchTickets(
       branchId,
-      and(eq(orderBatches.status, "served"), gte(orderBatches.servedAt, since), hasServedLine, not(hasUnseenCancel)),
+      and(liveSession, eq(orderBatches.status, "served"), gte(orderBatches.servedAt, since), hasServedLine, not(hasUnseenCancel(since))),
       [desc(orderBatches.servedAt), desc(orderBatches.id)],
       RECENT_SERVED_LIMIT,
     ),

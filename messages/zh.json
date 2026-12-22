@@ -1425,7 +1425,6 @@
       "other": "其他"
     },
     "markPaid": "标记已付 · {amount}",
-    "payEmpty": "关台（无需付款）",
     "back": "返回",
     "retry": "重试",
     "stale": "你查看账单期间，这桌又下了新单，合计已更新为 {amount}。请核对账单后再次标记已付。",
@@ -1437,11 +1436,16 @@
       "missingRules": "本店还没有设置税费规则，无法生成账单。经理可在设置里的「税费」页配置。",
       "notFound": "这桌的用餐记录已不存在，看板已更新。",
       "badState": "这桌已经清台，不能再结账了。",
-      "invalid": "请求有误，请重新打开账单再试。"
+      "invalid": "请求有误，请重新打开账单再试。",
+      "nothingDue": "应收 $0：请选「不用收款，关台」。"
     },
     "unservedTitle": "还有 {count} 张单没出",
     "unservedHint": "请和厨房确认。仍可以收款并关台。",
-    "payAnyway": "收款 {amount} 并关台"
+    "payAnyway": "收款 {amount} 并关台",
+    "closeFree": "不用收款，关台",
+    "nothingDue": "这桌应收 $0，不用收款。",
+    "closedFreeToast": "{code} 桌已关台，没有收款",
+    "changed": "这桌刚有变化，请再看一下账单。"
   },
   "TaxRules": {
     "title": "税费",

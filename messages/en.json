@@ -1425,7 +1425,6 @@
       "other": "Other"
     },
     "markPaid": "Mark paid · {amount}",
-    "payEmpty": "Close table (nothing to pay)",
     "back": "Back",
     "retry": "Try again",
     "stale": "More items were ordered while you were looking. The total is now {amount}. Check the bill, then mark it paid again.",
@@ -1437,11 +1436,16 @@
       "missingRules": "This branch has no tax rules set up, so a bill can't be made. A manager can set them under Tax & service charge in settings.",
       "notFound": "This table session no longer exists. The board is up to date now.",
       "badState": "This table was already cleared, so it can't be billed any more.",
-      "invalid": "Something in the request was invalid. Reopen the bill and try again."
+      "invalid": "Something in the request was invalid. Reopen the bill and try again.",
+      "nothingDue": "Nothing is owed: close the table without payment."
     },
     "unservedTitle": "{count, plural, one {# order hasn't} other {# orders haven't}} been served yet",
     "unservedHint": "Check with the kitchen. You can still take payment and close the table.",
-    "payAnyway": "Pay {amount} and close anyway"
+    "payAnyway": "Pay {amount} and close anyway",
+    "closeFree": "Close table, nothing to pay",
+    "nothingDue": "Nothing is owed on this table.",
+    "closedFreeToast": "Table {code} closed, nothing to pay",
+    "changed": "The table just changed. Check the bill again."
   },
   "TaxRules": {
     "title": "Tax & service charge",

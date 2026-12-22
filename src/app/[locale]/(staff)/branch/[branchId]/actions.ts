@@ -127,11 +127,11 @@ export async function payBillAction(
     const unserved = await listUnservedBatches(branchId, sessionId);
     if (unserved.length > 0) return { ok: false, error: "unserved", unserved, floor: await getStaffFloor(branchId) };
   }
-  let outcome: { bill: ReturnType<typeof toBillView>; stale: boolean } | { error: ReturnType<typeof billError> };
+  let outcome: { bill: ReturnType<typeof toBillView>; stale: boolean } | { error: ReturnType<typeof billError> | "nothingDue" };
   try {
     const r = await markBillPaid(branchId, sessionId, { method, expectedTotalCents, paidBy: staff.id });
     if (r.ok) await completeReservationForSession(branchId, sessionId);
-    outcome = { bill: toBillView(r.bill), stale: !r.ok };
+    outcome = !r.ok && r.reason === "nothing_due" ? { error: "nothingDue" } : { bill: toBillView(r.bill), stale: !r.ok };
   } catch (e) {
     outcome = { error: billError(e) };
   }
