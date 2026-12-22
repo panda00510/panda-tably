@@ -7,6 +7,7 @@ import { Link } from "@/i18n/navigation";
 import { BranchTable } from "./branch-table";
 import { buildSeries } from "./branch-series";
 import type { Dashboard } from "./compose";
+import { DishSales } from "./dish-sales";
 import { KpiTiles } from "./kpi-tiles";
 import { TrendChart } from "./trend-chart";
 
@@ -35,6 +36,7 @@ export function DashboardView({ data }: { data: Dashboard }) {
       <KpiTiles total={data.total} />
       <TrendChart daily={data.daily} series={data.branches.length > 1 ? buildSeries(data.branches.map((b) => b.branch), data.branchDaily) : []} />
       <BranchTable rows={data.branches} total={data.total} />
+      <DishSales dishes={data.dishes} />
       <details className="rounded-2xl border bg-card px-5 py-3.5 text-sm shadow-xs">
         <summary className="cursor-pointer font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50">{t("notes.title")}</summary>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-muted-foreground">

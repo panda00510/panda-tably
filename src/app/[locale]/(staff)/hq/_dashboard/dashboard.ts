@@ -1,10 +1,10 @@
 import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
 import { requireRole } from "@/modules/auth";
-import { getChargeTotalsByBranch, getRevenueByBranchDay } from "@/modules/billing";
+import { getChargeTotalsByBranch, getPaidSessionIds, getRevenueByBranchDay } from "@/modules/billing";
 import { countActiveTablesByBranch } from "@/modules/branch-tables";
 import { getBusinessDays, listBranches } from "@/modules/branches";
-import { getSessionStatsByBranchDay } from "@/modules/qr-ordering";
+import { getDishSales, getSessionStatsByBranchDay } from "@/modules/qr-ordering";
 import { getBookingStatsByBranchDay } from "@/modules/reservation";
 import { buildDashboard, type Dashboard } from "./compose";
 import type { DateRange } from "./range";
@@ -20,16 +20,17 @@ export async function getDashboard(range: DateRange, locale: Locale, now = new D
   const windows = (
     await Promise.all(branches.map(async (b) => (await getBusinessDays(b, range.from, range.to)).map((d) => ({ branchId: b.id, timeZone: b.timezone, ...d }))))
   ).flat();
-  const [revenue, charges, bookings, sessions, tables] = await Promise.all([
+  const [revenue, charges, bookings, sessions, tables, dishes] = await Promise.all([
     getRevenueByBranchDay(windows),
     getChargeTotalsByBranch(windows),
     getBookingStatsByBranchDay(windows, now),
     getSessionStatsByBranchDay(windows),
     countActiveTablesByBranch(),
+    getPaidSessionIds(windows).then(getDishSales),
   ]);
   return buildDashboard(
     range,
     branches.map((b) => ({ id: b.id, name: localize(b.name, locale), timeZone: b.timezone, isActive: b.isActive })),
-    { revenue, charges, bookings, sessions, tables },
+    { revenue, charges, bookings, sessions, tables, dishes: dishes.map((d) => ({ ...d, name: localize(d.name, locale) })) },
   );
 }

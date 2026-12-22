@@ -1597,15 +1597,27 @@
         "noShowRate": "No-show rate (%)",
         "cancelRate": "Cancellation rate (%)",
         "turnover": "Table turnover",
-        "spendPerCover": "Spend per cover (SGD)"
-      }
+        "spendPerCover": "Spend per cover (SGD)",
+        "dish": "Dish",
+        "quantity": "Quantity sold",
+        "dishRevenue": "Value before charges (SGD)"
+      },
+      "dishes": "Dish sales",
+      "dishesHint": "Quantity and value per dish, all branches"
     },
     "welcome": {
       "title": "Create your first branch",
       "body": "Sales and bookings show up here once a branch is running. After creating it, a checklist takes you through these steps.",
       "action": "Create a branch"
     },
-    "emptyAction": "View branches"
+    "emptyAction": "View branches",
+    "dishes": {
+      "title": "Best sellers",
+      "note": "All branches, from paid bills. Menu prices before service charge and tax; cancelled dishes aren't counted.",
+      "sold": "{count} sold",
+      "empty": "No dishes on paid bills in this period.",
+      "more": "Show {count, plural, one {# more dish} other {# more dishes}}"
+    }
   },
   "Duration": {
     "minutes": "{m} min",

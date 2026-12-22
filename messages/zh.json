@@ -1597,15 +1597,27 @@
         "noShowRate": "未到店率（%）",
         "cancelRate": "取消率（%）",
         "turnover": "翻台率",
-        "spendPerCover": "人均消费（SGD）"
-      }
+        "spendPerCover": "人均消费（SGD）",
+        "dish": "菜品",
+        "quantity": "售出份数",
+        "dishRevenue": "金额不含费用（SGD）"
+      },
+      "dishes": "菜品销量",
+      "dishesHint": "全部门店每道菜的份数和金额"
     },
     "welcome": {
       "title": "先建第一家门店",
       "body": "门店开起来之后，营业额和订座数据会显示在这里。建好门店后，开店清单会带你做完下面几步。",
       "action": "新建门店"
     },
-    "emptyAction": "查看门店"
+    "emptyAction": "查看门店",
+    "dishes": {
+      "title": "菜品销量",
+      "note": "全部门店，按已付账单计。金额按菜价算，不含服务费和税；退掉的份数不算。",
+      "sold": "{count} 份",
+      "empty": "这段时间的已付账单里没有菜品。",
+      "more": "再看 {count} 道菜"
+    }
   },
   "Duration": {
     "minutes": "{m} 分钟",

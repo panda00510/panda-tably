@@ -11,10 +11,10 @@ import { createArea, createTable } from "@/modules/branch-tables";
 import { diningTables, tableBlocks } from "@/modules/branch-tables/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createBranch, replaceWeeklyHours } from "@/modules/branches";
 import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
-import { createCategory, createItem } from "@/modules/hq-menu";
+import { createCategory, createItem, setItemActive, updateItem } from "@/modules/hq-menu";
 import { menuCategories, menuItems } from "@/modules/hq-menu/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { addCartLine, listOrders, markLineServed, openTable, submitCart } from "@/modules/qr-ordering";
-import { orderBatches, tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
+import { tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 
 // 日结（M8.3）：真实的登录会话、service 和数据库，只把 cookie 和跳转换成假的。测试库各文件共享：只建、只删自己的数据。
 const session = vi.hoisted(() => ({ token: "" }));
@@ -327,5 +327,38 @@ describe("payment method correction (D37)", () => {
     expect(retries.every((r) => r.ok)).toBe(true);
     expect(await steps(b.id)).toEqual(["cash>card"]);
     expect(await db.select().from(unpaidClosures).where(eq(unpaidClosures.branchId, other.id))).toEqual([]);
+  });
+});
+
+describe("dish sales on the HQ dashboard", () => {
+  test("options and renames stay one row, archived dishes still count; cancelled, unpaid and written-off dishes don't", async () => {
+    const groups = [{ id: "size", name: { en: "Size" }, minSelect: 1, maxSelect: 1, options: [{ id: "s", name: { en: "Small" }, priceDeltaCents: 0 }, { id: "l", name: { en: "Large" }, priceDeltaCents: 300 }] }];
+    const soup = (await createItem({ categoryId, name: { en: "Soup", zh: "汤" }, priceCents: 500, optionGroups: groups })).id;
+    const b = await newBranch();
+    const day = "2026-09-09";
+    const order = async (size: "s" | "l", quantity: number) => {
+      const t = await table(b, 0);
+      const cart = await addCartLine(t.sessionId, { itemId: soup, options: { size: [size] }, quantity, clientKey: key() });
+      await submitCart(t.sessionId, { expectedVersion: cart.version, idempotencyKey: key() });
+      return { sessionId: t.sessionId, lineId: (await listOrders(t.sessionId))[0]!.lines[0]!.id };
+    };
+    const small = await order("s", 2);
+    await pay(b, small.sessionId, "cash", sgt(day, "19:00:00"));
+    await updateItem(soup, { categoryId, name: { en: "Pork soup", zh: "猪肉汤" }, priceCents: 500, optionGroups: groups });
+    const large = await order("l", 3);
+    await cancel(b, large, 1, 3, sgt(day, "19:30:00"));
+    await pay(b, large.sessionId, "card", sgt(day, "20:00:00"));
+    await order("s", 4); // 还没付
+    await closeWithoutPayment(b.id, (await order("s", 5)).sessionId, { force: true, now: sgt(day, "21:00:00") });
+    await setItemActive(soup, false);
+
+    session.token = admin.token;
+    const data = await getDashboard(resolveRange({ range: "custom", from: day, to: day }, day), "zh");
+    // 2 份小份 × 5.00 + 2 份大份 × 8.00；看板是全部门店的，别的测试同一天没有账单
+    expect(data.dishes.filter((d) => d.itemId === soup)).toEqual([{ itemId: soup, name: "猪肉汤", quantity: 4, revenueCents: 2600 }]);
+    const { exportRows } = await import("../../../hq/_dashboard/export");
+    const labels = new Proxy({}, { get: (_, k) => String(k) }) as Parameters<typeof exportRows>[2];
+    expect(exportRows("dishes", data, labels)).toEqual(expect.arrayContaining([["dish", "quantity", "dishRevenue"], ["猪肉汤", 4, 26]]));
+    await db.delete(menuItems).where(eq(menuItems.id, soup));
   });
 });
