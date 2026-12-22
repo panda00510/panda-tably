@@ -242,9 +242,11 @@ describe("anonymiseMemberData", () => {
     ok(await cancelReservation(branchId, booked.reservation.id, { now: NOW }));
     const member = (await getMemberByPhone(phone))!;
     memberIds.push(member.id);
-    await addToWaitlist(branchId, { name: `${PAT} waiting`, partySize: 2, phone, note: "", key: nextKey() }, { now: NOW });
+    // 日期放到很久以后：waitlist.test.ts 的全店清理（清到 2026-12-19）和它同时跑，会把更早的行标成已离开。
+    const later = new Date("2030-01-07T12:00:00+08:00");
+    await addToWaitlist(branchId, { name: `${PAT} waiting`, partySize: 2, phone, note: "", key: nextKey() }, { now: later });
     await anon(member.id);
-    expect((await getWaitlist(branchId, NOW)).entries).toMatchObject([{ name: ANONYMISED_NAME, phone: null, status: "waiting" }]);
+    expect((await getWaitlist(branchId, later)).entries).toMatchObject([{ name: ANONYMISED_NAME, phone: null, status: "waiting" }]);
     expect((await auditFor(member.id))[0]!.meta).toMatchObject({ waitlist: 1 });
   });
 
