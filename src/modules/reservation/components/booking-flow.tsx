@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Clock, MapPin, Users } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useBackClose } from "@/components/use-back-close";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -104,14 +105,9 @@ export function BookingFlow({
     setWanted(iso);
     setBooking(iso);
     setAlert(null);
-    // 第 2 步占一条历史记录：手机上按返回键回到第 1 步，而不是离开页面、丢掉填过的内容。
-    window.history.pushState(null, "");
   };
-  useEffect(() => {
-    const toStep1 = () => setBooking(null);
-    window.addEventListener("popstate", toStep1);
-    return () => window.removeEventListener("popstate", toStep1);
-  }, []);
+  // 第 2 步占一条历史记录：手机上按返回键回到第 1 步，而不是离开页面、丢掉填过的内容。
+  useBackClose(booking !== null, () => setBooking(null));
   const changeDate = (d: string) => {
     setDate(d);
     setAlert(null);
@@ -143,7 +139,6 @@ export function BookingFlow({
     // 时间没订到：回到第 1 步挑别的，填过的姓名、手机号、备注都还在。
     const backToTimes = (next: Alert) => {
       setBooking(null);
-      window.history.back(); // 退掉 pick() 加的那条
       setWanted(null);
       setAlert(next);
       slots.refresh();
@@ -311,7 +306,7 @@ export function BookingFlow({
           <section aria-label={t("yourTable")} className="rounded-3xl border border-primary/20 bg-brand-soft p-4 sm:p-5">
             <h2 className="text-xs font-medium text-brand">{t("yourTable")}</h2>
             <p className="mt-1 text-lg font-semibold tabular-nums">{summary(booking)}</p>
-            <Button type="button" variant="outline" onClick={() => window.history.back()} className="mt-3 h-11 rounded-xl bg-card px-3.5">
+            <Button type="button" variant="outline" onClick={() => setBooking(null)} className="mt-3 h-11 rounded-xl bg-card px-3.5">
               <ArrowLeft aria-hidden />
               {t("back")}
             </Button>

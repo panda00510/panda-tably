@@ -665,9 +665,10 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - 索引：`(next_attempt_at) WHERE status='pending'`（worker 只扫待投递的行）、`provider_message_id`（回调对号）。
 
 **投递 worker `processDueNotifications({ adapter?, now?, limit = 20 })`**
-- 一个事务里 `SELECT … WHERE status='pending' AND next_attempt_at <= now ORDER BY next_attempt_at, id LIMIT n FOR UPDATE SKIP LOCKED`，逐条渲染、发送、回写。**可以同时跑任意多个 worker**：每一行同一时刻只被一个 worker 拿到，别的 worker 直接跳过（测试：4 个 worker 并发处理 12 行，每行恰好发 1 次；去掉 `FOR UPDATE` 后该测试失败）。
-- 行锁持有到事务提交：worker 在「已发出、未提交」之间崩溃 → 事务回滚 → 该批行回到待投递，**至少一次投递**；适配器收到稳定的 `idempotencyKey`（= `dedupe_key`），真实渠道要用它去重。
-- 失败：指数退避 1、2、4、8 分钟（封顶 1 小时，`backoffMs`），共 `MAX_ATTEMPTS = 5` 次，第 5 次失败进 `dead`；适配器抛 `PermanentDeliveryError`（号码没有 WhatsApp、模板被拒等）直接进 `dead`。单次发送 15 秒超时（视为可重试失败），避免一个卡死的适配器长期占着行锁。
+- 每条通知分三步（M8.1 起）：短事务里 `FOR UPDATE SKIP LOCKED` 领取一条，把 `next_attempt_at` 推到租约到期（发送超时 + 60 秒）并提交；**事务外**发送；按自己的租约时间回写。渠道再慢也不占数据库连接和行锁。**可以同时跑任意多个 worker**：已领取的行不再到期，别的 worker 拿不到。
+- worker 在发送途中崩溃 → 行仍是 `pending`，租约到期后重新领取，**至少一次投递**；租约过期、被别人领走后，迟到的结果不覆盖别人的。适配器收到稳定的 `idempotencyKey`（= `dedupe_key`）；WhatsApp Cloud API 不支持幂等键，崩在「已发出、未回写」之间会重发一次。
+- 渠道回执只进不退：sent < failed < delivered < read，乱序晚到的旧状态忽略。
+- 失败：指数退避 1、2、4、8 分钟（封顶 1 小时，`backoffMs`），共 `MAX_ATTEMPTS = 5` 次，第 5 次失败进 `dead`；适配器抛 `PermanentDeliveryError`（号码没有 WhatsApp、模板被拒等）直接进 `dead`。单次发送 15 秒超时（视为可重试失败），避免一个卡死的适配器拖住整批。
 - 返回 `{ sent, retried, dead }`。`dedupeKeyPrefix` 选项只处理某个前缀的行（测试隔离、以后按业务分流）。
 - **谁来调用它**：M5.5 已接线——常驻进程 `pnpm worker`（`scripts/worker.mts`，见 §33）。不跑这个进程，通知会一直停在 `pending`。
 
@@ -934,7 +935,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - **qr-ordering 不认识预订**：`openTable(branchId, { tableId, blockId, … }, now, exec?)` 多了一个可选的 `blockId`：给了它，就**采用这条占用**（不再新建 walk-in 占用），并校验它是本店这张桌上仍有效的预订占用（来源 `reservation`、`active`、桌号一致，否则 `BlockNotUsableError`）。校验只用 branch-tables 的新接口 `getBlock`。不给 `blockId` 时走原来的散客路径，行为没动。`exec` 让会话和预订状态能在 reservation 的事务里一起提交 / 回滚。
 - **reservation 调 qr-ordering**：`seatReservation` 在一个事务里「锁预订行 → 校验 → `openTable(…blockId…, tx)` → 预订改 seated、写 `session_id`」。
 - **看板上要显示预订的客人**：`getStaffFloor(branchId)`（reservation 导出）= qr-ordering 的 `getFloor` + 按 `FloorTable.reservationId` 补客人姓名和人数（`FloorTable.reservation`）。看板页、轮询接口、所有看板 server action 都改用它；`runFloorAction` 多了第三个参数 `load`。
-- **关台要把预订标为已完成**：qr-ordering 的 `closeSession` 不能反过来调 reservation，所以由 app 层的 `closeSessionAction` 先 `closeSession` 再 `completeReservationForSession(branchId, sessionId)`（按 `reservations.session_id` 找，不是 seated 或没有对应预订就什么也不做）。**M4.6 结账完成时也要调同一个函数**，别漏。换桌（`moveSession`）会换占用，所以链接放在会话上而不是占用上。
+- **关台要把预订标为已完成**：qr-ordering 的 `closeSession` 不能反过来调 reservation，所以由 app 层的 `closeSessionAction` 先关台（M8.1 起走 billing 的 `closeWithoutPayment`，见 §51）再 `completeReservationForSession(branchId, sessionId)`（按 `reservations.session_id` 找，不是 seated 或没有对应预订就什么也不做）。**M4.6 结账完成时也要调同一个函数**，别漏。换桌（`moveSession`）会换占用，所以链接放在会话上而不是占用上。
 
 ### 状态机
 `confirmed →（入座）seated →（关台）completed`；`confirmed →（取消）cancelled`；`confirmed →（未到店）no_show`。其余转换一律 `bad_state`。重复同一个操作（取消已取消的、入座已入座的、未到店已未到店的）原样成功，`changed = false`，不重复发通知。没有单独的「已到店、等位」状态：到了就入座（`schema` 的状态集没改）。
@@ -1249,7 +1250,7 @@ M5.3 是一轮全站打磨，没有改版。这一节记下以后新增页面要
 - `X-Robots-Tag: noindex, nofollow`：`/hq`、`/branch`、`/login`、`/forbidden`、`/t`、`/book/r`、`/api`；`src/app/robots.ts` 同样禁止抓取。
 - `GET /api/health`：`connection()` 保证动态；`select 1`（3 秒超时），200 `{"status":"ok"}` 或 503 `{"status":"error"}`，不带版本和错误详情（详情只进日志）。
 - `pnpm db:seed`（`scripts/seed.mts`）：`NODE_ENV=production` 默认拒绝，显式 `--allow-production` 才跑并打警告（seed 会把演示账号密码重置成公开测试密码）。生产第一个管理员用 `pnpm staff:create`（`scripts/create-staff.mts`，密码只读环境变量，不打印）：目前没有员工管理界面，这是唯一途径。
-- 迁移：`pnpm db:migrate`（drizzle-kit），每次部署先迁移再启动新代码；`compose.prod.yaml` 的 `migrate` 一次性服务在 app / worker 之前跑完。
+- 迁移：`pnpm db:migrate`（`scripts/migrate.mts`：和 drizzle-kit 同一个迁移器、同一张记录表，但失败时会写明原因；自己连库，不受应用连接池的超时限制），每次部署先迁移再启动新代码；`compose.prod.yaml` 的 `migrate` 一次性服务在 app / worker 之前跑完。
 - 容器：`Dockerfile` 多阶段（deps → build → `tools` / `app`）。`app` 是 standalone 产物，非 root，`HEALTHCHECK` 打 `/api/health`；`tools` 带完整依赖和源码，用于迁移、worker、建管理员。`compose.prod.yaml`：db + migrate + app（仅 `127.0.0.1:3000`）+ worker（`stop_grace_period: 60s`），数据库不对外发布。`.dockerignore` 排除 `.env*`，密钥绝不进镜像。
 
 **测试隔离修复**：`webhook.test.ts` 曾偶发 `updated: 0`。原因：订座页 / 创建预订的测试清理时按**收件人号码**整行删 outbox（`+6591234567`），而 webhook 测试的行也用这个号码，并行跑全量时被别的文件删掉。现在 webhook 测试用只有它自己使用的号码（worker 测试同理，另外一律用 `dedupeKeyPrefix` 限定处理范围）。连跑 5 次全量无失败。
@@ -1276,7 +1277,9 @@ M5.3 是一轮全站打磨，没有改版。这一节记下以后新增页面要
 ### 为了「任何时候跑都一样」做的取舍
 - 订座规则默认最短提前 1 小时，而入座最早只能提前 1 小时，所以默认规则下「订了马上入座」只有恰好踩在边界上才行。e2e 库把门店 chinatown 改成全周 00:00–23:59 营业、提前量 0、每 5 分钟一格、用餐 15 分钟、无清台缓冲；用例选第 3 个时间格（避开「点确认时这一格已经过去」）。所以 **e2e 不验证默认订座规则**，那部分归 `reservation/*.test.ts`。
 - **并行**：`pnpm e2e:fast` 构建一次，再把全部用例分 3 份同时跑；`E2E_SLOT=N` 让每份用自己的端口（3200+N）、数据库（`panda_tably_e2e_N`）和输出目录。用例和 `pnpm e2e` 完全相同。
-- **GitHub 自动测试**（`.github/workflows/ci.yml`）：推送到 main 和每个 PR 都跑 `pnpm check` 和 3 片 e2e；失败时保留 7 天报告。数据库用同一份 `compose.yaml`，不需要任何仓库密钥。
+- **真机引擎和尺寸**（M8.4）：`e2e/devices.spec.ts` 只在三个设备项目里跑——`iphone`、`ipad`（WebKit）和 `android`（Chromium）；其余用例仍只跑桌面 Chromium。WebKit 不在 `http://localhost` 上保存 Secure cookie，所以设备项目经过 `e2e/https.ts`（测试时临时生成证书的本机转发）。模拟不能代替真机：声音、屏幕键盘、真 Safari 的模糊效果要真机确认。
+- **先开台再扫码**：`openTable` 会等数据库里真的开了台才返回。桌卡是先变色、服务器后确认，慢机器上客人页会抢跑。
+- **GitHub 自动测试**（`.github/workflows/ci.yml`）：推送到 main 和每个 PR 都跑 `pnpm check` 和 3 片 e2e；失败时保留 7 天报告。e2e 跑在 Playwright 官方镜像里（浏览器和字体都在镜像内，不走 apt），镜像版本必须和 `package.json` 的 Playwright 一致，不一致时任务会直接报错；数据库是任务自带的 Postgres 服务。不需要任何仓库密钥。
 - 和时钟无关：`scripts/e2e-prepare.mts` 按当前 UTC 时间把测试门店放在「现在约上午 10 点」的固定偏移时区（`Etc/GMT±N`，只改 e2e 库；界面里新建的那家由 `setup.spec` 直接改库），任何时刻跑，当天都有足够的订座时间格。
 - 桌号不写死：从订座列表读出系统分配的桌，再从 e2e 库读该桌的二维码 token（`e2e/db.ts`）。二维码本身是图片，真人用手机扫；测试里读库等价于「扫了码」。
 
@@ -1631,6 +1634,28 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 10. **一年后数据多了会变慢吗？** 没有用一年的数据量测过。→ M8.7。
 
 **原则**：钱和订单的历史只追加、不抹掉（退菜、更正都留下谁、何时、为什么）；老规则不变时行为不变；每个子任务单独提交，GitHub 自动测试保持绿色。
+
+## 51. 并发可靠性（M8.1 已落地）
+
+- **事务里只用 `tx`**：调用别的模块的 service 也要把 `tx` 传进去，并且逐条 `await`，不要 `Promise.all`。事务已占一个连接，再向连接池要一个，并发数一到上限就会互相等死（原来的结账、客人下单、开台、换桌、改订座、员工账号都有这个问题）。Vitest 里的检测器（`src/lib/db/test-tx-guard.ts`，常开，生产代码不引用）会让违规的测试直接失败。
+- **连接池**（`src/lib/db/index.ts`）：每个进程最多 10 个连接（`DATABASE_POOL_MAX`）。超时：取连接 5 秒、等锁 8 秒、单条语句 15 秒、事务空闲 30 秒、客户端兜底 20 秒。迁移和备份用自己的连接，不受影响。这些限制作为连接启动参数传给数据库，以后若在前面加 PgBouncer 要另配。
+- **数据库忙或断开时**：页面显示出错提示和「重试」，不再一直转圈；已打开的客人页和看板显示「重新连接中」，恢复后自动接上。`proxy.ts` 查不了会话时放行到页面，由页面、action、接口自己查权限；查不了就报错，不会露出数据。
+- **不收款关台** `closeWithoutPayment`（billing）：同一事务里锁会话行、查未付的单、关台，和客人下单串行，关台瞬间下的单不会漏收。经理强制关台跳过检查。
+- **整批替换的设置**（营业时间、特殊日期）先锁门店行：两个人同时保存，结果是其中一份，不会混成两份。
+- **候位清理**只查还有过期个人信息的门店，不再逐店查询。
+- **返回键**：盖在页面上的一层（点单页各弹层、订座第 2 步、桌态页侧边面板）统一用 `useBackClose(open, close)`（`src/components/use-back-close.ts`）：打开时占一条历史记录，用别的办法关掉时把它退掉。同一页只用一个实例，几个弹层合成一个 `open`；新增弹层要接入。付款途中关掉面板，结果仍用提示告诉员工。
+- **先扫码、后开台**：客人页在「还不能点菜」时每 5 秒自己看一次，员工开台后菜单自动出现。
+
+## 52. 生产部署与备份（M8.6 已落地）
+
+2026-12-23 在本机用 Docker 把 `compose.prod.yaml` 从首次部署、升级、故障恢复到「换一台新服务器」完整演练过；步骤以 README「部署」为准。真的 Linux 服务器、真域名 HTTPS 和 Windows 脚本还没有实机跑过。
+
+- **项目名 `panda-tably-prod`**，不能和开发库的 `panda-tably` 相同：同名时在开发机上启动会接管开发库的容器和数据卷。
+- **服务**：db / migrate / app / worker / backup。`backup`（`docker/backup.sh`）每天备份、保留 14 份、停机错过会补；恢复总是进一个新库并列出行数，确认后再改名换上，不覆盖正式库。备份还要自己复制到别的机器。
+- **升级顺序**：备份 → `build` → `run --rm migrate` → `up -d --wait`。迁移失败时网站还在跑旧版本；直接 `up -d --build` 则会停站。
+- **健康检查**：worker 每处理完一批写一次心跳文件，超过 11 分钟没写就标成 unhealthy；backup 超过 25 小时没有新备份也会。日志每个服务最多 5 × 10 MB。
+- **环境变量有误**：网站进程打印变量名后直接退出，不会带病监听。
+- **GitHub 的 `docker` 任务**：每次推送都构建镜像、起整套、检查健康、首页、登录页和 worker，再做一次备份和恢复。
 
 ## 老板拍板记录（2026-12-16：「都按照你的建议来」）
 

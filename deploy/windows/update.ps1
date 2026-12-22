@@ -99,7 +99,7 @@ try {
 
         # ---- 2. 依赖 ----
         Write-Step '安装依赖（pnpm install --frozen-lockfile）'
-        # 机器上如果设了 NODE_ENV=production，pnpm 会跳过 devDependencies，而 tsx、drizzle-kit 都在里面，所以安装时清掉它。
+        # 机器上如果设了 NODE_ENV=production，pnpm 会跳过 devDependencies，而 tsx 等都在里面，所以安装时清掉它。
         $savedNodeEnv = $env:NODE_ENV
         Remove-Item Env:NODE_ENV -ErrorAction SilentlyContinue
         try {
@@ -117,9 +117,8 @@ try {
         }
 
         # ---- 4. 迁移 ----
-        Write-Step '数据库迁移（drizzle-kit migrate）'
-        $drizzleKit = Join-Path (Join-Path (Join-Path $AppDir 'node_modules') 'drizzle-kit') 'bin.cjs'
-        Invoke-Native '数据库迁移' { & $nodeExe "--env-file=$EnvFile" $drizzleKit migrate }
+        Write-Step '数据库迁移（scripts\migrate.mts）'
+        Invoke-Native '数据库迁移' { & $nodeExe "--env-file=$EnvFile" --import tsx scripts\migrate.mts }
 
         # ---- 5. 构建 ----
         Write-Step '构建（pnpm build）'

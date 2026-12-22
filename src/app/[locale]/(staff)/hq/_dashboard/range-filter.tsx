@@ -30,7 +30,7 @@ export function RangeFilter({ range, referenceTimeZone }: { range: DateRange; re
               href={`/hq?range=${value}`}
               aria-current={range.preset === preset ? "true" : undefined}
               className={cn(
-                "flex h-8 items-center rounded-lg px-3.5 text-sm transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                "flex h-8 items-center rounded-lg px-3.5 pointer-coarse:h-11 text-sm transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 range.preset === preset ? "bg-card font-medium text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -40,10 +40,10 @@ export function RangeFilter({ range, referenceTimeZone }: { range: DateRange; re
         </nav>
         <form action="/hq" className="flex flex-wrap items-center gap-2">
           <input type="hidden" name="range" value="custom" />
-          <DateField key={`from-${range.from}`} label={t("from")} name="from" required defaultValue={range.from} className="h-9 w-48 rounded-xl bg-card" />
+          <DateField key={`from-${range.from}`} label={t("from")} name="from" required defaultValue={range.from} className="h-9 w-48 pointer-coarse:h-11 rounded-xl bg-card" />
           <span aria-hidden className="text-muted-foreground">–</span>
-          <DateField key={`to-${range.to}`} label={t("to")} name="to" required defaultValue={range.to} className="h-9 w-48 rounded-xl bg-card" />
-          <Button type="submit" variant={range.preset === "custom" ? "default" : "outline"} className="h-9 rounded-xl">
+          <DateField key={`to-${range.to}`} label={t("to")} name="to" required defaultValue={range.to} className="h-9 w-48 pointer-coarse:h-11 rounded-xl bg-card" />
+          <Button type="submit" variant={range.preset === "custom" ? "default" : "outline"} className="h-9 rounded-xl pointer-coarse:h-11">
             {t("apply")}
           </Button>
         </form>
