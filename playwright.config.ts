@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { BASE_URL, E2E_DATABASE_URL, E2E_PORT } from "./e2e/env";
+import { BASE_URL, E2E_DATABASE_URL, E2E_PORT, E2E_SLOT, RESULTS_DIR } from "./e2e/env";
 
 // 端到端冒烟：用 pnpm e2e 跑。流程和注意事项见 ARCHITECTURE「端到端冒烟」一节。
 // 数据库：专用库 panda_tably_e2e（global-setup 每次删掉重建，永远不碰开发库 / 测试库）。
@@ -7,7 +7,7 @@ import { BASE_URL, E2E_DATABASE_URL, E2E_PORT } from "./e2e/env";
 
 export default defineConfig({
   testDir: "./e2e",
-  outputDir: "./e2e-results",
+  outputDir: RESULTS_DIR,
   globalSetup: "./e2e/global-setup.ts",
   globalTeardown: "./e2e/global-teardown.ts",
   // 所有用例共用同一家门店的同一批桌台，串行跑。
@@ -17,7 +17,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   timeout: 90_000,
   expect: { timeout: 15_000 },
-  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
+  reporter: [["list"], ["html", { open: "never", outputFolder: `playwright-report${E2E_SLOT ? `/slot_${E2E_SLOT}` : ""}` }]],
   use: { baseURL: BASE_URL, trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [
     {

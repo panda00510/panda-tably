@@ -34,6 +34,7 @@ pnpm dev                 # http://localhost:3000
 | `pnpm check` | 提交前必跑：lint + 类型检查 + 全部测试 |
 | `pnpm test` / `pnpm test:watch` | Vitest。只连 `TEST_DATABASE_URL` 指向的测试库，绝不碰开发库 |
 | `pnpm e2e` | Playwright 端到端测试，见「端到端与验收测试」。用专用库 `panda_tably_e2e`，每次重建；`E2E_SKIP_BUILD=1` 跳过构建。端口 3200 被占会说明是谁占着（不会代为结束进程）。任何时刻都能跑：测试门店放在一个「现在约上午 10 点」的固定偏移时区 |
+| `pnpm e2e:fast` | 同样的端到端用例分 3 份并行，约 2 分钟（`pnpm e2e` 约 4 分钟）。推送后 GitHub 会自动跑同一套（`.github/workflows/ci.yml`） |
 | `pnpm local` | 本机一键运行生产构建（网站 + worker），见「本机一键运行」 |
 | `pnpm demo` / `pnpm demo:start` | 重建演示库 `panda_tably_demo`（周五晚高峰现场，密码打印一次）/ 用它起开发服务器 |
 | `pnpm db:up` / `db:down` | 起 / 停本地数据库容器 |

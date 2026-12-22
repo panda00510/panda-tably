@@ -1,0 +1,67 @@
+# 每次推送到 main 和每个 PR 自动跑：lint、类型检查、单元测试、生产构建、端到端测试。
+# 数据库是每个任务自己的临时容器，密码只在里面有效；不用任何仓库密钥。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DATABASE_URL: postgres://panda:panda@localhost:5433/panda_tably
+  TEST_DATABASE_URL: postgres://panda:panda@localhost:5433/panda_tably_test
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6 # 版本取 package.json 的 packageManager
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:up # 和本机同一份 compose.yaml：Postgres 18，端口 5433，自动建测试库
+      - run: pnpm check
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:up
+      - name: 安装浏览器和中文字体
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+          pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e --shard=${{ matrix.shard }}/3 # 里面先做生产构建
+      - name: 失败时保留测试报告
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ matrix.shard }}
+          path: playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7

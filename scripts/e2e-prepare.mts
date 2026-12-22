@@ -12,9 +12,8 @@ import { seedMenu } from "@/modules/hq-menu";
 import { updateBookingRules } from "@/modules/reservation";
 import { seedDemo } from "./demo-data.mjs";
 
-const E2E_DB = "panda_tably_e2e";
 const { DATABASE_URL = "", E2E_PASSWORD, E2E_META_FILE } = process.env;
-if (new URL(DATABASE_URL).pathname !== `/${E2E_DB}`) throw new Error(`e2e-prepare 只能连 ${E2E_DB}`);
+if (!/^\/panda_tably_e2e(_\d)?$/.test(new URL(DATABASE_URL).pathname)) throw new Error("e2e-prepare 只能连 panda_tably_e2e（或分片用的 panda_tably_e2e_N）");
 if (!E2E_PASSWORD || !E2E_META_FILE) throw new Error("缺少 E2E_PASSWORD / E2E_META_FILE");
 
 try {
