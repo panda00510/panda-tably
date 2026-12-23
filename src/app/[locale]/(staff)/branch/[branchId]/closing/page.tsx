@@ -106,7 +106,7 @@ async function Closing({ params, searchParams }: Props) {
       </header>
 
       {isToday && (
-        <div role="status" className="flex gap-3 rounded-2xl border border-status-dining/50 bg-status-dining-soft p-4 text-sm text-status-dining-foreground print:rounded-none print:p-2">
+        <div role="status" className="flex gap-3 rounded-2xl border border-status-dining/50 bg-status-dining-soft p-4 text-sm text-status-dining-foreground print:rounded-none print:border-foreground print:bg-card print:p-2 print:text-foreground">
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 print:hidden" />
           <div className="min-w-0 space-y-1">
             <p className="font-semibold">{t("incomplete.title", { day: dayText })}</p>
@@ -141,7 +141,7 @@ async function Closing({ params, searchParams }: Props) {
         />
       ) : (
         <>
-          <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3 print:block print:space-y-3">
+          <div className="grid items-start gap-4 md:grid-cols-2 print:block print:space-y-3">
             <Card title={t("takings.title")}>
               <p className="text-3xl font-semibold tracking-tight tabular-nums print:text-xl" data-testid="closing-total">
                 {money(takings.totalCents)}
@@ -161,13 +161,16 @@ async function Closing({ params, searchParams }: Props) {
               />
             </Card>
 
-            <Card title={t("methods.title")}>
-              <Rows rows={takings.methods.map((m) => [`${tm(m.method)} · ${t("takings.bills", { count: m.bills })}`, money(m.totalCents)])} />
-            </Card>
+            {/* 付款方式和清点现金叠在右栏，和左边的营业额大致等高。 */}
+            <div className="space-y-4 print:space-y-3">
+              <Card title={t("methods.title")}>
+                <Rows rows={takings.methods.map((m) => [`${tm(m.method)} · ${t("takings.bills", { count: m.bills })}`, money(m.totalCents)])} />
+              </Card>
 
-            <Card title={t("cash.title")}>
-              <CashCount key={date} expectedCents={cash.totalCents} />
-            </Card>
+              <Card title={t("cash.title")}>
+                <CashCount key={date} expectedCents={cash.totalCents} />
+              </Card>
+            </div>
           </div>
 
           <Card title={t("bills.title")}>
@@ -279,8 +282,8 @@ function ClosingSkeleton() {
         <Skeleton className="h-4 w-80 max-w-full" />
       </div>
       <Skeleton className="h-11 w-72 max-w-full" />
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {[0, 1, 2].map((i) => (
+      <div className="grid gap-4 md:grid-cols-2">
+        {[0, 1].map((i) => (
           <Skeleton key={i} className="h-44 rounded-2xl" />
         ))}
       </div>
