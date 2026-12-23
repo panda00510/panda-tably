@@ -135,6 +135,7 @@ export async function loadClosing(branchId: number, requested: unknown, now = ne
       backfilled: w.backfilled,
     })),
     freeCloses: closedIds.filter((id) => !settled.has(id)).length,
-    open: open.map(({ tableId, ...rest }) => ({ tableCode: codeOf(tableId), ...rest })),
+    // 按桌号的自然顺序：A2 排在 A10 前面
+    open: open.map(({ tableId, ...rest }) => ({ tableCode: codeOf(tableId), ...rest })).sort((a, b) => a.tableCode.localeCompare(b.tableCode, "en", { numeric: true })),
   };
 }
