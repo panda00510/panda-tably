@@ -12,7 +12,7 @@ import type { Locale } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
 import type { Floor, UnservedBatch } from "@/modules/branch-tables";
 import type { BillActions, BillError, BillView } from "../bill-types";
-import { PAYMENT_METHODS, type PaymentMethod } from "../schema";
+import { PAYMENT_METHODS, type PaymentMethod } from "../bill-types";
 
 const methodIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, card: CreditCard, other: Wallet };
 

@@ -1,7 +1,11 @@
 // 账单的界面 / server action 之间传递的数据（可序列化，不含数据库依赖，客户端组件可以直接导入）。
 import type { Floor, FloorActions, UnservedBatch } from "@/modules/branch-tables";
-import type { BillLine, BillStatus, PaymentMethod } from "./schema";
+import type { BillLine, BillStatus } from "./schema";
 import type { BillCharge, OrderType } from "./tax";
+
+// 放在这里而不是 schema.ts：客户端组件要用这个列表，从 schema 导入会把整个 drizzle 打进浏览器包。
+export const PAYMENT_METHODS = ["cash", "card", "other"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export type BillView = {
   id: number;
