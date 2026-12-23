@@ -58,7 +58,7 @@ export async function getPaidSessionIds(windows: BranchWindow[]): Promise<number
     SELECT b.session_id AS id
     FROM ${bills} b
     JOIN ${windowsTable(windows)} ON w.branch_id = b.branch_id AND b.paid_at >= w.from_at AND b.paid_at < w.to_at
-    WHERE b.status = 'paid' AND b.brand_id = ${CURRENT_BRAND_ID}`);
+    WHERE b.status = 'paid' AND b.brand_id = ${CURRENT_BRAND_ID} AND ${withinWindows(sql`b.paid_at`, windows)}`);
   return rows.map((r) => r.id);
 }
 
