@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, date, index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { ANONYMISED_NAME } from "@/lib/anonymised";
 import { brandScope, timestamps } from "@/lib/db/columns";
 import { diningTables } from "@/modules/branch-tables/schema";
 import { branches } from "@/modules/branches/schema";
@@ -125,6 +126,11 @@ export const waitlistEntries = pgTable(
   (t) => [
     uniqueIndex("waitlist_client_key_uq").on(t.brandId, t.clientKey),
     index("waitlist_branch_date_idx").on(t.branchId, t.businessDate),
+    // 还有东西要清的候位行（在等，或还带个人信息）。清理每次打开订座页都跑，只靠上面那个要把过去每一行读一遍。
+    // 条件要和 waitlist.ts 的 stillWaiting / scrubbable 一致，不一致时数据库只是不用这个索引。
+    index("waitlist_due_idx")
+      .on(t.branchId, t.businessDate)
+      .where(sql`${t.status} = 'waiting' OR ${t.name} <> ${sql.raw(`'${ANONYMISED_NAME}'`)} OR ${t.phone} IS NOT NULL OR ${t.note} IS NOT NULL`),
     check("waitlist_status_valid", sql`${t.status} IN ('waiting', 'seated', 'left')`),
     check("waitlist_party_valid", sql`${t.partySize} BETWEEN 1 AND 100`),
     check("waitlist_name_len", sql`char_length(${t.name}) BETWEEN 1 AND 80`),
