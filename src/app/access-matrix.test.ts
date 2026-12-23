@@ -84,6 +84,7 @@ const ENTRIES: Record<string, Entry> = {
   "page /book/r/[code]":                      { level: "public" }, // 不可猜的编号即凭证
   "page /t/[token]":                          { level: "public" }, // 桌码即凭证
   "page /branch/[branchId]":                  { level: "branch" },
+  "page /branch/[branchId]/closing":          { level: "branchManager" },
   "page /branch/[branchId]/kitchen":          { level: "branch" },
   "page /branch/[branchId]/menu":             { level: "branch" },
   "page /branch/[branchId]/reservations":     { level: "branch" },
@@ -119,6 +120,7 @@ const ENTRIES: Record<string, Entry> = {
   "GET /api/branch/[branchId]/floor":         { level: "branch", args: (f) => [req("/x"), at({ branchId: String(f.a.id) })] },
   "GET /api/branch/[branchId]/kitchen":       { level: "branch", args: (f) => [req("/x"), at({ branchId: String(f.a.id) })] },
   "GET /(staff)/hq/export":                   { level: "hq", args: () => [req("/x?kind=daily"), at({ locale: "en" })] },
+  "GET /(staff)/branch/[branchId]/closing/export": { level: "branchManager", args: (f) => [req("/x?date=2026-01-02"), at({ locale: "en", branchId: String(f.a.id) })] },
   "POST /api/media":                          { level: "hq", args: () => [req("/x", png())] },
 
   // ----- 食客和登录的 action（公开；凭证是桌码 / 预订编号，在各自模块测）-----
@@ -158,6 +160,9 @@ const ENTRIES: Record<string, Entry> = {
   [`${BRANCH}/kitchen/actions#acknowledgeCancelAction`]: { level: "branch", args: (f) => [f.a.id, f.a.orderLineId, 2_147_483_647], foreign: [bId((b) => b.orderLineId, [2_147_483_647])] },
   [`${BRANCH}/menu/actions#setSoldOutAction`]:    { level: "branch", args: (f) => [f.a.id, f.itemId, true] },
   [`${BRANCH}/menu/actions#setOnMenuAction`]:     { level: "branchManager", args: (f) => [f.a.id, f.itemId, false] },
+
+  // ----- 日结 -----
+  [`${BRANCH}/closing/actions#correctPaymentMethodAction`]: { level: "branchManager", args: (f) => [f.a.id, f.a.billId, fix(f)], foreign: [(f) => [f.a.id, f.b.billId, fix(f)]] },
 
   // ----- 预订与候位 -----
   [`${BRANCH}/reservations/actions#seatAction`]:              { level: "branch", args: (f) => [f.a.id, f.date, f.a.reservationId], foreign: [bResv()] },
@@ -212,6 +217,7 @@ const ENTRIES: Record<string, Entry> = {
   "modules/auth/staff-actions#resetStaffPasswordAction": { level: "staffAdmin", args: (f) => [f.victimId, "matrix-new-password"], foreign: [(f) => [f.otherStaffId, "matrix-new-password"]] },
 };
 
+const fix = (f: Fixtures) => ({ from: "cash", to: "card", requestKey: `mx-fix-${f.suffix}` });
 const cancel = (f: Fixtures, side: Side) => ({ lineId: side.orderLineId, quantity: 1, expectedRemaining: 1, reason: "changed_mind", note: "n", requestKey: `mx-cancel-${f.suffix}` });
 const staffOrder = (f: Fixtures) => ({ items: [{ itemId: f.itemId, options: {}, quantity: 1, note: "n" }], idempotencyKey: `mx-staff-${f.a.id}` });
 
@@ -355,6 +361,8 @@ type Side = {
   reservationId: number;
   code: string;
   waitId: number;
+  /** 另一拨已经走了的客人的已付账单（更正付款方式用）。 */
+  billId: number;
 };
 type Fixtures = { suffix: string; date: string; a: Side; b: Side; categoryId: number; emptyCategoryId: number; itemId: number; memberId: number; victimId: number; otherStaffId: number };
 
@@ -396,8 +404,12 @@ async function seedSide(tag: "a" | "b" | "c", itemId: number, date: string): Pro
   await addToWaitlist(branch.id, { name: `SECRET-${tag}`, partySize: 2, phone: "", note: "", key: `mx-${tag}-${suffix}` });
   const { wait } = await one<{ wait: number }>(sql`select id as wait from waitlist_entries where branch_id = ${branch.id}`);
   const { token } = await one<{ token: string }>(sql`select qr_token as token from dining_tables where id = ${table.id}`);
+  const { billId } = await one<{ billId: number }>(sql`
+    with s as (insert into table_sessions (brand_id, branch_id, table_id, status, closed_at, cleared_at) values (1, ${branch.id}, ${spare.id}, 'cleared', now(), now()) returning id)
+    insert into bills (brand_id, branch_id, session_id, order_type, table_code, status, lines, subtotal_cents, charges, total_cents, payment_method, paid_at)
+    select 1, ${branch.id}, s.id, 'dine_in', ${`${tag}-T3`}, 'paid', '[]', 100, '[]', 100, 'cash', now() from s returning id as "billId"`);
 
-  return { id: branch.id, slug: branch.slug, areaId: area.id, emptyAreaId: emptyArea.id, tableId: table.id, spare: spare.id, token, sessionId: open.id, batchId: batch, orderLineId: line, requestId: request, cartLineId: cartLine, guestKey, reservationId: r.reservation.id, code: r.reservation.publicCode, waitId: wait };
+  return { id: branch.id, slug: branch.slug, areaId: area.id, emptyAreaId: emptyArea.id, tableId: table.id, spare: spare.id, token, sessionId: open.id, batchId: batch, orderLineId: line, requestId: request, cartLineId: cartLine, guestKey, reservationId: r.reservation.id, code: r.reservation.publicCode, waitId: wait, billId };
 }
 
 async function account(tag: string, role: "hq_admin" | "branch_manager" | "branch_staff", branchId: number | null) {
@@ -474,12 +486,13 @@ async function cleanup() {
 async function snapshot() {
   const b = idList([fx.a.id, fx.b.id]);
   const sessions = sql`(select id from table_sessions where branch_id in (${b}))`;
-  const byBranch = ["bills", "branch_hours", "branch_menu_items", "branch_setup", "branch_special_dates", "dining_areas", "dining_tables", "order_batches", "reservation_rules", "reservations", "service_requests", "table_sessions", "tax_rules", "waitlist_entries"];
+  const byBranch = ["bills", "branch_hours", "branch_menu_items", "branch_setup", "branch_special_dates", "dining_areas", "dining_tables", "order_batches", "reservation_rules", "reservations", "service_requests", "table_sessions", "tax_rules", "unpaid_closures", "waitlist_entries"];
   const queries = [
     ...byBranch.map((t) => sql`select * from ${sql.identifier(t)} where branch_id in (${b})`),
     sql`select * from branches where id in (${b})`,
     sql`select * from staff_users where id in (${idList(staffIds)}) or branch_id in (${b})`,
     sql`select * from cart_lines where session_id in ${sessions}`,
+    sql`select * from bill_method_changes where bill_id in (select id from bills where branch_id in (${b}))`,
     sql`select * from order_lines where batch_id in (select id from order_batches where branch_id in (${b}))`,
     sql`select * from table_blocks where table_id in (select id from dining_tables where branch_id in (${b}))`,
     sql`select * from menu_items where id = ${fx.itemId}`,

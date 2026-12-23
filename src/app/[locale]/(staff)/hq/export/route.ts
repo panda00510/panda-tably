@@ -8,7 +8,7 @@ import { exportCsv, exportFilename, type ExportLabels } from "../_dashboard/expo
 import { EXPORT_KINDS } from "../_dashboard/export-href";
 import { resolveRange, todayIn } from "../_dashboard/range";
 
-// 总部看板的 CSV 导出（M6.6）：GET /hq/export?kind=daily|branches|ledger&range=7d|today|30d|custom[&from=&to=]。
+// 总部看板的 CSV 导出（M6.6）：GET /hq/export?kind=daily|branches|ledger|dishes&range=7d|today|30d|custom[&from=&to=]。
 // 路径在 proxy 的 /hq 拦截范围内（非总部账号得到 403 页面），这里仍自己再查一次登录和角色；数据函数里还有一道。
 // 范围走和看板同一套 resolveRange 规则；看板会把不合法的范围悄悄换成近 7 天，下载不行（文件内容和请求不一致会误导），所以直接 400。
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -42,5 +42,5 @@ export async function GET(request: Request, ctx: RouteContext<"/[locale]/hq/expo
 
 const COLUMN_KEYS = [
   "day", "branch", "timeZone", "status", "active", "paused", "tables", "tradingDays", "revenue", "subtotal", "charges", "paidBills", "covers", "seatings",
-  "bookings", "arrivals", "noShows", "cancelled", "noShowRate", "cancelRate", "turnover", "spendPerCover",
+  "bookings", "arrivals", "noShows", "cancelled", "noShowRate", "cancelRate", "turnover", "spendPerCover", "dish", "quantity", "dishRevenue",
 ] as const satisfies readonly (keyof ExportLabels)[];

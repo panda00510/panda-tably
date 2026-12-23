@@ -97,3 +97,62 @@ export const bills = pgTable(
     check("bills_money_valid", sql`${t.subtotalCents} >= 0 AND ${t.totalCents} >= ${t.subtotalCents}`),
   ],
 );
+
+/**
+ * 付款方式更正（D37）。只追加：bills.payment_method 永远是当前方式（日结按它算），改过几次这里就有几行，
+ * 第一行的 from_method 是最初收款时选的方式。金额从不改。
+ */
+export const billMethodChanges = pgTable(
+  "bill_method_changes",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    ...brandScope,
+    billId: integer("bill_id")
+      .notNull()
+      .references(() => bills.id, { onDelete: "cascade" }),
+    fromMethod: text("from_method").$type<PaymentMethod>().notNull(),
+    toMethod: text("to_method").$type<PaymentMethod>().notNull(),
+    changedBy: integer("changed_by").references(() => staffUsers.id, { onDelete: "set null" }),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+    // 同一次点按重试只记一步。
+    requestKey: text("request_key").notNull(),
+  },
+  (t) => [
+    uniqueIndex("bill_method_changes_bill_key_uq").on(t.billId, t.requestKey),
+    check(
+      "bill_method_changes_methods_valid",
+      sql`${t.fromMethod} IN ('cash', 'card', 'other') AND ${t.toMethod} IN ('cash', 'card', 'other') AND ${t.fromMethod} <> ${t.toMethod}`,
+    ),
+  ],
+);
+
+/**
+ * 欠着钱却不收款关台（经理强制关台）。只追加，关台的同一个事务里写；应收 $0 和没点菜的桌不进这张表。
+ * backfilled = 这张表上线之前关的台（迁移补的行）：当时没记是谁、没记含费用的合计，只有菜品金额能从订单算出来。
+ */
+export const unpaidClosures = pgTable(
+  "unpaid_closures",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    ...brandScope,
+    branchId: integer("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "cascade" }),
+    sessionId: integer("session_id")
+      .notNull()
+      .references(() => tableSessions.id, { onDelete: "cascade" }),
+    tableCode: text("table_code").notNull(),
+    closedAt: timestamp("closed_at", { withTimezone: true }).notNull(),
+    closedBy: integer("closed_by").references(() => staffUsers.id, { onDelete: "set null" }),
+    /** 菜品金额（不含费用，退掉的份数不算）。 */
+    subtotalCents: integer("subtotal_cents").notNull(),
+    /** 含服务费和税的应收；关台时税费规则缺失、或补录的老数据为空。 */
+    totalCents: integer("total_cents"),
+    backfilled: boolean("backfilled").notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex("unpaid_closures_session_uq").on(t.sessionId),
+    index("unpaid_closures_branch_idx").on(t.branchId, t.closedAt),
+    check("unpaid_closures_money_valid", sql`${t.subtotalCents} > 0 AND (${t.totalCents} IS NULL OR ${t.totalCents} >= ${t.subtotalCents})`),
+  ],
+);

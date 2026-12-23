@@ -117,7 +117,8 @@
     "setup": "开店清单",
     "newBranch": "新建门店",
     "newDish": "新建菜品",
-    "qrCodes": "打印二维码"
+    "qrCodes": "打印二维码",
+    "closing": "日结"
   },
   "StaffAdmin": {
     "title": "员工账号",
@@ -372,7 +373,7 @@
   },
   "HoursEditor": {
     "title": "营业时间",
-    "description": "{branch}接受订座的时间。午市和晚市分开的，可以给同一天加第二段。",
+    "description": "{branch}接受订座的时间。午市和晚市分开的，可以给同一天加第二段。打烊后 {hours} 小时内收的款仍算当天；以后改这里的时间，报表里过去零点之后收的款也可能换到另一天。",
     "noHours": "还没有设置营业时间。设置之前，食客无法预订这家门店。",
     "closed": "休息",
     "opensAt": "{day}开门时间",
@@ -1556,12 +1557,12 @@
     },
     "notes": {
       "title": "这些数字怎么算的",
-      "timeZone": "日期是每家门店自己时区的日历日：东京店的 12 月 17 日从东京零点开始，新加坡店的从新加坡零点开始。每日图按这个日期标签把各店加起来。今天、近 7 天、近 30 天从上面显示的基准时区的今天往回数。",
-      "revenue": "营业额只算已付账单，记在付款当天，含服务费和消费税；未付款和还开着的账单不算。",
+      "timeZone": "日期是每家门店自己时区的营业日，和日结、预订列表同一口径：一天到最后一次打烊后 {hours} 小时为止（不早于 0 点，不晚于次日开门），打烊后收的款算在前一晚。以后改营业时间，过去零点之后收的款可能换到另一天。每日图按这个日期标签把各店加起来。今天、近 7 天、近 30 天从上面显示的基准时区的今天往回数。",
+      "revenue": "营业额只算已付账单，记在付款所在的营业日，含服务费和消费税；未付款和还开着的账单不算。",
       "bookings": "订座按预订开始那天算。到店人数是当天开台的客人数，包括没有预订的散客。",
       "noShow": "未到店率 = 未到店 ÷（到店 + 未到店）。已取消的、还没人标记结果的预订不进分母。",
       "turnover": "翻台率 = 开台数 ÷（在用桌数 × 至少开过一桌的天数），桌数用门店现在的在用桌台。",
-      "spend": "人均消费 = 营业额 ÷ 已结束开台的到店人数；只要其中有一桌没填人数就不显示。"
+      "spend": "人均消费 = 营业额 ÷ 已结束开台的到店人数（没收款就关台的桌也算在内）；只要其中有一桌没填人数就不显示。"
     },
     "export": {
       "menu": "导出",
@@ -1596,15 +1597,27 @@
         "noShowRate": "未到店率（%）",
         "cancelRate": "取消率（%）",
         "turnover": "翻台率",
-        "spendPerCover": "人均消费（SGD）"
-      }
+        "spendPerCover": "人均消费（SGD）",
+        "dish": "菜品",
+        "quantity": "售出份数",
+        "dishRevenue": "金额不含费用（SGD）"
+      },
+      "dishes": "菜品销量",
+      "dishesHint": "全部门店每道菜的份数和金额"
     },
     "welcome": {
       "title": "先建第一家门店",
       "body": "门店开起来之后，营业额和订座数据会显示在这里。建好门店后，开店清单会带你做完下面几步。",
       "action": "新建门店"
     },
-    "emptyAction": "查看门店"
+    "emptyAction": "查看门店",
+    "dishes": {
+      "title": "菜品销量",
+      "note": "全部门店，按已付账单计。金额按菜价算，不含服务费和税；退掉的份数不算。",
+      "sold": "{count} 份",
+      "empty": "这段时间的已付账单里没有菜品。",
+      "more": "再看 {count} 道菜"
+    }
   },
   "Duration": {
     "minutes": "{m} 分钟",
@@ -1850,5 +1863,125 @@
       "not_found": "这桌的就餐记录不存在了。",
       "invalid": "检查一下份数和备注后再试。"
     }
+  },
+  "Closing": {
+    "title": "日结",
+    "description": "{branch}：一个营业日收了多少钱、怎么收的。",
+    "export": "导出 CSV",
+    "print": "打印",
+    "pickDay": "选择营业日",
+    "day": "营业日",
+    "show": "查看",
+    "previousDay": "前一天",
+    "nextDay": "后一天",
+    "backToToday": "回到今天",
+    "printedAt": "打印时间 {time}",
+    "by": "操作人：{name}",
+    "beforeCharges": "菜品金额 {amount}（不含费用）",
+    "incomplete": {
+      "title": "{day} 还没结束，下面的数字还会变",
+      "none": "现在没有等着结账的桌。",
+      "open": "还有 {count} 桌没结账："
+    },
+    "empty": {
+      "title": "{day} 没有记录",
+      "body": "这个营业日没有已付账单、退菜，也没有欠款关台。"
+    },
+    "takings": {
+      "title": "营业额",
+      "bills": "{count} 张账单",
+      "average": "平均每单 {amount}",
+      "subtotal": "小计",
+      "total": "实收合计"
+    },
+    "methods": {
+      "title": "按付款方式"
+    },
+    "cash": {
+      "title": "清点现金",
+      "expected": "应有现金收款",
+      "counted": "实点现金（SGD）",
+      "matches": "和现金收款一致",
+      "over": "多出 {amount}",
+      "short": "少了 {amount}",
+      "invalid": "请输入金额，例如 120.50",
+      "notSaved": "不会保存，只出现在打印件上。备用金不要算进去。"
+    },
+    "bills": {
+      "title": "已付账单",
+      "none": "这一天没有付款的账单。",
+      "locked": "只有当前营业日的账单能更正付款方式。",
+      "table": "{code} 号桌",
+      "originally": "原为{method}",
+      "change": "更正方式",
+      "changeLabel": "更正方式：{code} 号桌，{time}",
+      "actuallyPaid": "这 {amount} 实际是怎么付的？",
+      "save": "保存",
+      "cancel": "取消",
+      "history": "{time} {name} 把{from}改为{to}",
+      "unknownStaff": "已删除的账号",
+      "changedToast": "{code} 号桌已改记为{method}",
+      "failed": "没存上。请检查网络后再试。",
+      "errors": {
+        "changed": "别人刚改过这张账单，请再看一下。",
+        "not_today": "那个营业日已经过了，不能再改付款方式。",
+        "not_found": "找不到这张账单。",
+        "invalid": "这个改动无效。"
+      }
+    },
+    "cancelled": {
+      "title": "退菜",
+      "none": "没有退菜。",
+      "total": "{count} 份，{amount}",
+      "served": "已经出了",
+      "notServed": "还没出",
+      "hint": "金额按菜价算，不含服务费和税。退掉的菜不在任何账单里。"
+    },
+    "writeOffs": {
+      "title": "欠款关台",
+      "none": "没有欠着钱就关掉的桌。",
+      "total": "{count} 桌，核销 {amount}",
+      "unrecorded": "其中 {count} 桌当时没记含费用的合计：菜品金额 {amount}。",
+      "backfilled": "关台时还没有这项记录：是谁关的、含费用的合计都没存下来。",
+      "noTotal": "合计未记录",
+      "freeCloses": "另有 {count} 桌没有要收的钱就关了（没点菜，或全退了）。"
+    },
+    "csv": {
+      "title": "日结",
+      "branch": "门店",
+      "day": "营业日",
+      "status": "状态",
+      "complete": "已结束",
+      "stillOpen": "当天尚未结束",
+      "method": "付款方式",
+      "bills": "账单数",
+      "amount": "金额（SGD）",
+      "subtotal": "小计（SGD）",
+      "total": "实收合计（SGD）",
+      "paidBills": "已付账单数",
+      "average": "平均每单（SGD）",
+      "time": "时间",
+      "table": "桌号",
+      "originalMethod": "收款时方式",
+      "charges": "服务费和税（SGD）",
+      "from": "原方式",
+      "to": "改为",
+      "by": "操作人",
+      "dish": "菜品",
+      "quantity": "份数",
+      "value": "金额不含费用（SGD）",
+      "reason": "原因",
+      "note": "备注",
+      "served": "是否已出",
+      "yes": "是",
+      "no": "否",
+      "corrections": "付款方式更正",
+      "cancelled": "退菜",
+      "writeOffs": "欠款关台",
+      "dishesValue": "菜品金额不含费用（SGD）",
+      "writtenOff": "核销金额含费用（SGD）",
+      "notRecorded": "未记录"
+    },
+    "dayRule": "营业日到打烊后 {hours} 小时为止（不晚于次日开门）。以后改营业时间，过去零点之后收的款可能换到另一天。"
   }
 }

@@ -148,6 +148,8 @@
   --sidebar-ring: var(--brand);
 }
 
+/* 暗色只用于屏幕：打印永远是白纸黑字（下面的 @media print），应用开着暗色也一样。 */
+@media screen {
 .dark {
   /* 暗色品牌色：清透柔光班兰绿，在深邃暖炭底上具备极佳可读性与低眩光体验（适合晚市前厅与厨显平板）。 */
   --brand: oklch(0.74 0.125 156);
@@ -211,6 +213,19 @@
   --sidebar-accent-foreground: oklch(0.96 0.005 140);
   --sidebar-border: oklch(0.26 0.008 155);
   --sidebar-ring: var(--brand);
+}
+}
+
+@media print {
+  :root {
+    --background: oklch(1 0 0);
+    --card: oklch(1 0 0);
+    --foreground: oklch(0 0 0);
+    --card-foreground: oklch(0 0 0);
+    --muted-foreground: oklch(0 0 0);
+    --border: oklch(0.6 0 0);
+    color-scheme: light !important;
+  }
 }
 
 @layer base {

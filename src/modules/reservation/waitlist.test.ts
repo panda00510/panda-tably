@@ -143,8 +143,8 @@ describe("waitlist", () => {
   test("belongs to the business day: still there after midnight, scrubbed once that day is over", async () => {
     const { branchId } = await setup([2]);
     await add(branchId, { name: "Night owl", phone: "91234567", note: "quiet corner" }, at("23:30"));
-    expect(await entries(branchId, at("01:30", "2026-12-19"))).toMatchObject([{ name: "Night owl", status: "waiting" }]);
-    expect(await entries(branchId, at("02:30", "2026-12-19"))).toEqual([]);
+    expect(await entries(branchId, at("04:30", "2026-12-19"))).toMatchObject([{ name: "Night owl", status: "waiting" }]); // 02:00 打烊 + 3 小时内（D38）
+    expect(await entries(branchId, at("05:30", "2026-12-19"))).toEqual([]);
     const [row] = await db.select().from(waitlistEntries).where(eq(waitlistEntries.branchId, branchId));
     expect(row).toMatchObject({ businessDate: "2026-12-18", name: ANONYMISED_NAME, phone: null, note: null, status: "left" });
   });
@@ -153,9 +153,9 @@ describe("waitlist", () => {
     const { branchId } = await setup([2]);
     await add(branchId, { name: "Unread", phone: "91234567" }, at("23:30"));
     const row = async () => (await db.select().from(waitlistEntries).where(eq(waitlistEntries.branchId, branchId)))[0];
-    await purgeWaitlists(at("01:30", "2026-12-19")); // 还是同一个营业日
+    await purgeWaitlists(at("04:30", "2026-12-19")); // 还是同一个营业日（02:00 打烊 + 3 小时，D38）
     expect(await row()).toMatchObject({ name: "Unread", status: "waiting" });
-    await purgeWaitlists(at("02:30", "2026-12-19"));
+    await purgeWaitlists(at("05:30", "2026-12-19"));
     expect(await row()).toMatchObject({ name: ANONYMISED_NAME, phone: null, status: "left" });
   });
 
@@ -166,7 +166,7 @@ describe("waitlist", () => {
     const spy = vi.spyOn(businessDay, "currentBusinessDate").mockImplementation((branch, now) => (branch.id === bad.branchId ? Promise.reject(new Error("boom")) : original(branch, now)));
     const row = async (branchId: number) => (await db.select().from(waitlistEntries).where(eq(waitlistEntries.branchId, branchId)))[0];
     try {
-      await expect(purgeWaitlists(at("02:30", "2026-12-19"))).rejects.toThrow(/1 家门店清理失败.*boom/);
+      await expect(purgeWaitlists(at("05:30", "2026-12-19"))).rejects.toThrow(/1 家门店清理失败.*boom/);
       expect(await row(good.branchId)).toMatchObject({ name: ANONYMISED_NAME, phone: null });
       expect(await row(bad.branchId)).toMatchObject({ name: "Still here" });
       const visited = spy.mock.calls.map(([branch]) => branch.id);

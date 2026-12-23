@@ -42,8 +42,9 @@ export function decidePath(pathname: string, actor: Actor | null): PathDecision 
     const id = Number(branch[1]);
     if (!Number.isSafeInteger(id) || id <= 0) return { kind: "forbidden" };
     if (!canAccessBranch(actor, id)) return { kind: "forbidden" };
-    // 门店设置（营业时段等）只有分店经理及以上能改，分店员工看不到也进不去。
-    if (pathname.startsWith(`/branch/${branch[1]}/settings`) && !hasRole(actor, "branch_manager")) return { kind: "forbidden" };
+    // 门店设置（营业时段等）和日结（全天营业额）只给分店经理及以上，分店员工看不到也进不去。
+    const managerOnly = ["settings", "closing"].some((page) => pathname.startsWith(`/branch/${branch[1]}/${page}`));
+    if (managerOnly && !hasRole(actor, "branch_manager")) return { kind: "forbidden" };
     return { kind: "allow" };
   }
 

@@ -368,12 +368,13 @@ function OrderedList({ token, view, store }: { token: string; view: GuestView; s
           <p className="text-sm font-semibold">{t("billSoFar")}</p>
           <Totals subtotalCents={subtotal} quote={quote} totalLabel={t("billTotal")} />
         </div>
+        {/* 应收 $0（全退了）时不提买单；已经叫过的仍显示「马上过来」。 */}
         {billAsked ? (
           <p role="status" className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-soft px-3 text-center text-sm font-medium text-brand">
             <Check aria-hidden className="size-4 shrink-0" />
             {t("billAsked")}
           </p>
-        ) : (
+        ) : subtotal === 0 ? null : (
           <Button type="button" variant="outline" size="lg" onClick={() => store.service("bill", true)} className="h-12 w-full rounded-xl text-base">
             <Receipt aria-hidden />
             {t("askBill")}

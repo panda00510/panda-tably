@@ -1,5 +1,5 @@
 // 员工后台有哪些页面、谁看得到、用什么词能搜到。纯数据，侧栏、底部 Tab、⌘K 和测试共用。
-import { Armchair, CalendarClock, CalendarDays, CalendarOff, ChefHat, Clock, LayoutDashboard, LayoutGrid, ListChecks, Percent, Plus, Printer, Store, UserCog, UtensilsCrossed, Users, type LucideIcon } from "lucide-react";
+import { Armchair, CalendarClock, CalendarDays, CalendarOff, ChefHat, Clock, LayoutDashboard, LayoutGrid, ListChecks, Percent, Receipt, Plus, Printer, Store, UserCog, UtensilsCrossed, Users, type LucideIcon } from "lucide-react";
 import type { StaffRole } from "@/modules/auth";
 
 // 当前所在的工作区：总部，或某家门店。由地址决定，刷新、分享链接都不会丢。
@@ -11,7 +11,7 @@ export function workspaceOf(pathname: string): Workspace {
 
 export type NavLabel =
   | "dashboard" | "branches" | "menu" | "members" | "staff"
-  | "overview" | "reservations" | "kitchen"
+  | "overview" | "reservations" | "kitchen" | "closing"
   | "openingHours" | "specialDates" | "bookingRules" | "tables" | "taxRules" | "setup"
   | "newBranch" | "newDish" | "qrCodes";
 export type NavSectionTitle = "sectionManagement" | "sectionOperations" | "sectionBooking" | "sectionSetup";
@@ -53,8 +53,9 @@ export function navSections(ws: Workspace, role: StaffRole): NavSection[] {
       ],
     },
   ];
-  // 设置类页面只给分店经理及以上（和 proxy 的权限规则一致）。
+  // 日结和设置类页面只给分店经理及以上（和 proxy 的权限规则一致）。
   if (role !== "branch_staff") {
+    sections[0]!.items.push(exact(`${base}/closing`, "closing", Receipt));
     sections.push(
       {
         title: "sectionBooking",
@@ -94,6 +95,7 @@ export const SEARCH_WORDS: Record<NavLabel, string> = {
   overview: "floor tables board 桌态 看板 现场 开台",
   reservations: "reservations bookings waitlist 订座管理 预订 订座 排队 候位",
   kitchen: "kitchen orders tickets 出单 厨房 后厨 吧台",
+  closing: "daily closing end of day cash up takings payments 日结 打烊 对账 现金 收款",
   openingHours: "opening hours business time 营业时间 营业时段",
   specialDates: "special dates holidays closed 特殊日期 节假日 休息",
   bookingRules: "booking rules reservation settings 订座规则 预订规则 时段",
