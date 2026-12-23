@@ -262,6 +262,22 @@ const statements: [string, string][] = [
      LATERAL (SELECT s.sc AS sc, ((x.sub + s.sc) * 900 + 5000) / 10000 AS gst) c
      WHERE v.kind IN ('past', 'lunch') ORDER BY v.closed_at`,
   ],
+  [
+    "打烊后收款、核销、更正付款方式",
+    // 日结要处理的边角：约 1% 的账单在过了午夜才付（算前一个营业日），少量欠款关台和付款方式更正。
+    `UPDATE bills b SET paid_at = x.at, created_at = x.at, updated_at = x.at
+       FROM (SELECT b2.id, (((b2.paid_at AT TIME ZONE ctx.tz)::date + 1)::timestamp + (b2.id % 110) * interval '1 minute') AT TIME ZONE ctx.tz AS at
+             FROM bills b2, ctx WHERE b2.id % 97 = 0 AND (b2.paid_at AT TIME ZONE ctx.tz)::date < ctx.today - 1) x
+       WHERE x.id = b.id;
+     UPDATE table_sessions s SET closed_at = b.paid_at, cleared_at = b.paid_at + interval '5 minutes'
+       FROM bills b WHERE b.session_id = s.id AND b.id % 97 = 0 AND s.closed_at < b.paid_at;
+     INSERT INTO unpaid_closures (branch_id, session_id, table_code, closed_at, closed_by, subtotal_cents, total_cents)
+       SELECT branch_id, session_id, table_code, paid_at, paid_by, subtotal_cents, total_cents FROM bills WHERE id % 211 = 0 ORDER BY paid_at;
+     DELETE FROM bills WHERE id % 211 = 0;
+     INSERT INTO bill_method_changes (bill_id, from_method, to_method, changed_by, changed_at, request_key)
+       SELECT id, CASE payment_method WHEN 'cash' THEN 'card' ELSE 'cash' END, payment_method, paid_by, paid_at + interval '5 minutes', 'perf-m-' || id
+       FROM bills WHERE id % 101 = 0 ORDER BY paid_at`,
+  ],
   // ---------- 现场：购物车、桌边请求、候位、通知 ----------
   [
     "购物车和桌边请求",
