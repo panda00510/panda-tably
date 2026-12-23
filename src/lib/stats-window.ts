@@ -16,17 +16,15 @@ export function windowFor(branchId: number, timeZone: string, fromDate: string, 
 }
 
 /**
- * `(VALUES …) AS w(branch_id, tz, from_at, to_at, day)`，各模块在原生 SQL 里 `JOIN` 它。
- * 没有门店时返回「永远查不到行」的空表，调用方不用特判。
+ * `unnest(…) AS w(branch_id, tz, from_at, to_at, day)`，各模块在原生 SQL 里 `JOIN` 它。没有门店时就是空表。
+ * 每列一个数组参数：看板是一店一天一个窗口，逐个值传会超过一条语句的参数上限（门店 × 天数 × 5）。
  */
 export function windowsTable(windows: BranchWindow[]): SQL {
-  if (windows.length === 0) {
-    return sql`(SELECT NULL::int AS branch_id, NULL::text AS tz, NULL::timestamptz AS from_at, NULL::timestamptz AS to_at, NULL::text AS day WHERE false) AS w`;
-  }
-  const rows = windows.map(
-    (w) => sql`(${w.branchId}::int, ${w.timeZone}::text, ${w.from.toISOString()}::timestamptz, ${w.to.toISOString()}::timestamptz, ${w.day ?? null}::text)`,
-  );
-  return sql`(VALUES ${sql.join(rows, sql`, `)}) AS w(branch_id, tz, from_at, to_at, day)`;
+  const column = <T>(pick: (w: BranchWindow) => T) => sql.param(windows.map(pick));
+  return sql`unnest(
+    ${column((w) => w.branchId)}::int[], ${column((w) => w.timeZone)}::text[],
+    ${column((w) => w.from.toISOString())}::timestamptz[], ${column((w) => w.to.toISOString())}::timestamptz[], ${column((w) => w.day ?? null)}::text[]
+  ) AS w(branch_id, tz, from_at, to_at, day)`;
 }
 
 /** 事件归哪一天："YYYY-MM-DD"。窗口带营业日就是它，否则是事件时刻在该门店时区里的日期。 */
