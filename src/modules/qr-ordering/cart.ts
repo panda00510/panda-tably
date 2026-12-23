@@ -74,9 +74,10 @@ export type Cart = { sessionId: number; version: number; lines: CartLineView[]; 
 
 type MenuIndex = Map<number, BranchMenuItem>;
 
+const indexMenu = (menu: Awaited<ReturnType<typeof getBranchMenu>>): MenuIndex => new Map(menu.flatMap((c) => c.items.map((i) => [i.id, i] as const)));
+
 export async function menuIndex(branchId: number, exec?: Executor): Promise<MenuIndex> {
-  const menu = await getBranchMenu(branchId, { forGuests: true }, exec);
-  return new Map(menu.flatMap((c) => c.items.map((i) => [i.id, i] as const)));
+  return indexMenu(await getBranchMenu(branchId, { forGuests: true }, exec));
 }
 
 /** 用当前菜单给一行定价；点不了返回原因。 */
@@ -169,8 +170,11 @@ export async function getOpenSession(tableId: number) {
   return row ?? null;
 }
 
-/** 读购物车：每行按当前菜单定价并标出点不了的原因。小计只算能下单的行。 */
-export async function getCart(sessionId: number): Promise<Cart> {
+/**
+ * 读购物车：每行按当前菜单定价并标出点不了的原因。小计只算能下单的行。
+ * loaded：调用方已经在读本店的食客菜单时传进来（轮询），不再读第二遍。
+ */
+export async function getCart(sessionId: number, loaded?: ReturnType<typeof getBranchMenu>): Promise<Cart> {
   const [session] = await db
     .select()
     .from(tableSessions)
@@ -178,7 +182,7 @@ export async function getCart(sessionId: number): Promise<Cart> {
   if (!session) throw new SessionClosedError(sessionId);
   const [rows, menu] = await Promise.all([
     db.select().from(cartLines).where(eq(cartLines.sessionId, sessionId)).orderBy(asc(cartLines.id)),
-    menuIndex(session.branchId),
+    loaded ? loaded.then(indexMenu) : menuIndex(session.branchId),
   ]);
   // 不在本店菜单上的菜（下架、归档）也要显示菜名，食客才知道删哪一行。
   const missing = [...new Set(rows.filter((r) => !menu.has(r.itemId)).map((r) => r.itemId))];
