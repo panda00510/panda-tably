@@ -373,7 +373,7 @@
   },
   "HoursEditor": {
     "title": "Opening hours",
-    "description": "When {branch} takes bookings. Add a second period for split lunch and dinner service.",
+    "description": "When {branch} takes bookings. Add a second period for split lunch and dinner service. Payments up to {hours} hours after closing still count for that day; changing these hours later can also move past after-midnight payments to another day in the reports.",
     "noHours": "No opening hours yet. Guests can't book this branch until you add some.",
     "closed": "Closed",
     "opensAt": "{day} opening time",
@@ -1557,7 +1557,7 @@
     },
     "notes": {
       "title": "How these numbers are calculated",
-      "timeZone": "Dates are business days in each branch's own time zone: a late night that runs past midnight counts to the evening it started, the same as the daily closing and the reservation list. The daily chart adds branches up by that date label. Today, last 7 days and last 30 days count back from the reference day shown above.",
+      "timeZone": "Dates are business days in each branch's own time zone, the same as the daily closing and the reservation list: a day runs until {hours} hours after the last closing time (not before midnight, never past the next opening), so late payments count to the evening before. Changing opening hours later can move past after-midnight payments to another day. The daily chart adds branches up by that date label. Today, last 7 days and last 30 days count back from the reference day shown above.",
       "revenue": "Revenue counts paid bills only, on the business day they were paid, including service charge and GST. Unpaid and open bills are not counted.",
       "bookings": "Bookings are counted on the day the reservation starts. Covers are guests at tables opened that day, walk-ins included.",
       "noShow": "No-show rate = no-shows ÷ (arrived + no-shows). Cancelled bookings and ones nobody has marked yet are left out of the denominator.",
@@ -1981,6 +1981,7 @@
       "dishesValue": "Dishes before charges (SGD)",
       "writtenOff": "Written off incl. charges (SGD)",
       "notRecorded": "Not recorded"
-    }
+    },
+    "dayRule": "A business day runs until {hours} hours after closing (never past the next opening). Changing opening hours later can move past after-midnight payments to another day."
   }
 }

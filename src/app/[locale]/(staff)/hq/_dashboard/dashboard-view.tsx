@@ -1,6 +1,7 @@
 import { BarChart3 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { EmptyState } from "@/components/empty-state";
+import { CLOSING_GRACE_HOURS } from "@/modules/branches";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
@@ -41,7 +42,7 @@ export function DashboardView({ data }: { data: Dashboard }) {
         <summary className="cursor-pointer font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50">{t("notes.title")}</summary>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-muted-foreground">
           {(["timeZone", "revenue", "bookings", "noShow", "turnover", "spend"] as const).map((k) => (
-            <li key={k}>{t(`notes.${k}`)}</li>
+            <li key={k}>{t(`notes.${k}`, { hours: CLOSING_GRACE_HOURS })}</li>
           ))}
         </ul>
       </details>

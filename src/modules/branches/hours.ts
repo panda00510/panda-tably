@@ -117,16 +117,23 @@ export function resolveOpenIntervals(
 /** 营业日 day 覆盖的时间段 [from, to)。 */
 export type BusinessDay = { day: string; from: Date; to: Date };
 
+/** D38：打烊后这么久以内收的款、发生的事，仍算当天这个营业日（打烊后才结账很常见）。 */
+export const CLOSING_GRACE_HOURS = 3;
+
 /**
- * [from, to]（含两端）里每个营业日的时间段。默认是门店本地 0 点到次日 0 点；前一个营业日跨午夜延续进来的那截归前一天，
- * 本营业日跨到次日的那截归本天。相邻两天首尾相接，任何瞬间恰好属于一天。全站只有这一个口径（订座、候位、日结、看板）。
+ * [from, to]（含两端）里每个营业日的时间段（D38）。营业日 day 到「次日开始」为止，次日开始于：
+ * max(次日本地 0 点, day 最后一次打烊 + CLOSING_GRACE_HOURS)，但不晚于次日第一次开门；
+ * 次日休息时不晚于再下一个 0 点（保证每天的起点单调，不会出现负长度的一天）。
+ * 相邻两天首尾相接，任何瞬间恰好属于一天。全站只有这一个口径（订座、候位、日结、看板）。
  */
 export function businessDays(weekly: readonly WeeklyPeriod[], specials: readonly SpecialDate[], timeZone: string, from: string, to: string): BusinessDay[] {
   const special = new Map(specials.map((s) => [s.date, s]));
+  const intervalsOn = (day: string) => resolveOpenIntervals(weekly, special.get(day), day, timeZone);
+  const midnight = (day: string) => zonedToUtc(day, 0, timeZone).getTime();
   const startOf = (day: string) => {
-    const prev = addDays(day, -1);
-    const ends = resolveOpenIntervals(weekly, special.get(prev), prev, timeZone).map((i) => i.end.getTime());
-    return new Date(Math.max(zonedToUtc(day, 0, timeZone).getTime(), ...ends));
+    const closes = intervalsOn(addDays(day, -1)).map((i) => i.end.getTime() + CLOSING_GRACE_HOURS * 3_600_000);
+    const firstOpen = intervalsOn(day)[0]?.start.getTime() ?? midnight(addDays(day, 1));
+    return new Date(Math.min(Math.max(midnight(day), ...closes), firstOpen));
   };
   const days: BusinessDay[] = [];
   let start = startOf(from);

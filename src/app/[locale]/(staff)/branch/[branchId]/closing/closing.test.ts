@@ -57,12 +57,12 @@ async function account(role: Staff["role"], branchId: number | null) {
   return { id: staff.id, token: r.token };
 }
 
-/** 营业到凌晨 2 点的门店，默认税费（堂食：服务费 10%，GST 9% 含服务费）。 */
-async function newBranch() {
+/** 默认营业到凌晨 2 点的门店，默认税费（堂食：服务费 10%，GST 9% 含服务费）。 */
+async function newBranch(closesAt = "02:00") {
   const b = await createBranch({ slug: `dc-${suffix}-${branchIds.length}`, name: { en: "Closing test", zh: "日结测试" } });
   branchIds.push(b.id);
   await seedDefaultTaxRules(b.id);
-  await replaceWeeklyHours(b.id, [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, opensAt: "18:00", closesAt: "02:00" })));
+  await replaceWeeklyHours(b.id, [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, opensAt: "18:00", closesAt })));
   const area = await createArea(b.id, { name: { en: "Hall" } });
   return { id: b.id, areaId: area.id };
 }
@@ -178,13 +178,13 @@ describe("daily closing", () => {
     expect([m.revenueCents, m.subtotalCents, m.paidBills, m.charges.map((x) => x.amountCents).sort()]).toEqual([3597, 3000, 2, [297, 300]]);
   });
 
-  test("after midnight belongs to the evening before, up to closing time, on the closing and on the dashboard", async () => {
+  test("after midnight belongs to the evening before, until 3 hours after closing (D38), on the closing and on the dashboard", async () => {
     session.token = manager.token;
     const day = "2026-04-09";
     const late = await table(main);
-    await pay(main, late.sessionId, "cash", sgt("2026-04-10", "01:59:59"));
+    await pay(main, late.sessionId, "cash", sgt("2026-04-10", "04:59:59")); // 02:00 打烊
     const next = await table(main);
-    await pay(main, next.sessionId, "card", sgt("2026-04-10", "02:00:00"));
+    await pay(main, next.sessionId, "card", sgt("2026-04-10", "05:00:00"));
     const now = sgt("2026-04-20", "12:00:00");
     expect((await loadClosing(main.id, day, now)).bills.map((x) => x.tableCode)).toEqual([late.code]);
     expect((await loadClosing(main.id, "2026-04-10", now)).bills.map((x) => x.tableCode)).toEqual([next.code]);
@@ -193,6 +193,25 @@ describe("daily closing", () => {
     // 凌晨 1 点时「今天」还是前一天；乱写和将来的日期看今天
     for (const bad of [undefined, "nope", "2026-13-40", "2026-05-01", ["a"]])
       expect((await loadClosing(main.id, bad, sgt("2026-04-10", "01:00:00"))).date).toBe(day);
+  });
+
+  test.each([
+    { closesAt: "01:00", day: "2026-05-05", paidDay: "2026-05-06", paidTime: "01:10:00" },
+    { closesAt: "23:30", day: "2026-05-12", paidDay: "2026-05-13", paidTime: "00:05:00" },
+  ])("closing $closesAt, paid $paidTime: counts for the evening before, on the closing and the dashboard, and can still be corrected", async ({ closesAt, day, paidDay, paidTime }) => {
+    const b = await newBranch(closesAt);
+    const boss = await account("branch_manager", b.id);
+    session.token = boss.token;
+    const paidAt = sgt(paidDay, paidTime);
+    const t = await table(b);
+    const bill = await pay(b, t.sessionId, "cash", paidAt);
+    const c = await loadClosing(b.id, undefined, paidAt);
+    expect([c.date, c.takings.totalCents]).toEqual([day, 1199]);
+    expect(await correctPaymentMethod(b.id, bill.id, { from: "cash", to: "card", requestKey: key() }, boss.id, paidAt)).toEqual({ ok: true, replayed: false });
+    session.token = admin.token;
+    const m = await getDashboard(resolveRange({ range: "custom", from: day, to: paidDay }, paidDay), "en");
+    session.token = boss.token;
+    expect(m.branchDaily.find((x) => x.branchId === b.id)!.points.map((d) => [d.day, d.revenueCents])).toEqual([[day, 1199], [paidDay, 0]]);
   });
 
   test("open tables are listed, with the amount including charges, only on the current business day", async () => {
@@ -303,15 +322,15 @@ describe("payment method correction (D37)", () => {
     expect(await fix(bill.id, "card", "other")).toEqual({ ok: false, reason: "changed" });
     expect(await fix(bill.id, "cash", "cash")).toEqual({ ok: false, reason: "invalid" });
     expect(await fix(bill.id, "cash", "card", "x y")).toEqual({ ok: false, reason: "invalid" });
-    expect(await fix(bill.id, "cash", "card", key(), sgt("2026-08-12", "02:00:00"))).toEqual({ ok: false, reason: "not_today" });
+    expect(await fix(bill.id, "cash", "card", key(), sgt("2026-08-12", "05:00:00"))).toEqual({ ok: false, reason: "not_today" });
     expect(await fix(bill.id, "cash", "card", key(), NOW, other.id)).toEqual({ ok: false, reason: "not_found" });
     const open = await table(main);
     expect(await fix((await generateBill(main.id, open.sessionId)).id, "cash", "card")).toEqual({ ok: false, reason: "not_found" });
     expect(await fix(2_000_000_000, "cash", "card")).toEqual({ ok: false, reason: "not_found" });
     expect(await steps(bill.id)).toEqual([]);
     expect((await row(bill.id)).paymentMethod).toBe("cash");
-    // 打烊前的凌晨还是同一个营业日
-    expect(await fix(bill.id, "cash", "card", key(), sgt("2026-08-12", "01:59:00"))).toMatchObject({ ok: true });
+    // 打烊后 3 小时内还是同一个营业日（D38）
+    expect(await fix(bill.id, "cash", "card", key(), sgt("2026-08-12", "04:59:00"))).toMatchObject({ ok: true });
   });
 
   test("concurrent different changes: one wins; concurrent retries of one change: one step", async () => {

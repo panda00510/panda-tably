@@ -12,6 +12,7 @@ import { Link } from "@/i18n/navigation";
 import { addDays } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { requireBranchAccess, requireRole } from "@/modules/auth";
+import { CLOSING_GRACE_HOURS } from "@/modules/branches";
 import { correctPaymentMethodAction } from "./actions";
 import { BillList, CashCount, PrintButton } from "./closing-client";
 import { loadClosing } from "./load";
@@ -95,6 +96,7 @@ async function Closing({ params, searchParams }: Props) {
           </>
         )}
       </nav>
+      <p className="text-xs text-muted-foreground print:hidden">{t("dayRule", { hours: CLOSING_GRACE_HOURS })}</p>
 
       <header className="hidden border-b pb-2 print:block">
         <h1 className="text-base font-bold">{t("title")}</h1>

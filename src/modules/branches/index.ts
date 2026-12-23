@@ -23,6 +23,7 @@ export {
 } from "./service";
 export {
   businessDays,
+  CLOSING_GRACE_HOURS,
   findOverlap,
   isOpenAt,
   openIntervalsOn,
