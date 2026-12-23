@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
-import { localDay, windowsTable, type BranchWindow } from "@/lib/stats-window";
+import { localDay, windowsTable, withinWindows, type BranchWindow } from "@/lib/stats-window";
 import { tableSessions } from "./schema";
 
 /*
@@ -36,7 +36,7 @@ export async function getSessionStatsByBranchDay(windows: BranchWindow[]): Promi
            (count(*) FILTER (WHERE s.status <> 'open' AND s.party_size IS NULL))::int AS "settledNoParty"
     FROM ${tableSessions} s
     JOIN ${windowsTable(windows)} ON w.branch_id = s.branch_id AND s.opened_at >= w.from_at AND s.opened_at < w.to_at
-    WHERE s.brand_id = ${CURRENT_BRAND_ID}
+    WHERE s.brand_id = ${CURRENT_BRAND_ID} AND ${withinWindows(sql`s.opened_at`, windows)}
     GROUP BY 1, 2
     ORDER BY 1, 2`);
   return rows;

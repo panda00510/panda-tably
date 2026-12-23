@@ -28,5 +28,16 @@ export function windowsTable(windows: BranchWindow[]): SQL {
   return sql`(VALUES ${sql.join(rows, sql`, `)}) AS w(branch_id, tz, from_at, to_at)`;
 }
 
+/**
+ * 所有窗口的总上下界，和 JOIN 条件一起放进 WHERE。结果不变（JOIN 出来的行本来就在里面），只是让 Postgres 事先知道
+ * 要读哪一段：只靠 VALUES 表里的边界它估不出行数，7 天的看板也会把整张历史表扫一遍。
+ */
+export function withinWindows(instant: SQL, windows: BranchWindow[]): SQL {
+  if (windows.length === 0) return sql`true`;
+  const from = new Date(Math.min(...windows.map((w) => w.from.getTime())));
+  const to = new Date(Math.max(...windows.map((w) => w.to.getTime())));
+  return sql`${instant} >= ${from.toISOString()}::timestamptz AND ${instant} < ${to.toISOString()}::timestamptz`;
+}
+
 /** 事件时刻在该窗口门店时区里的日期，文本 "YYYY-MM-DD"。 */
 export const localDay = (instant: SQL | { getSQL(): SQL }): SQL => sql`to_char(${instant} AT TIME ZONE w.tz, 'YYYY-MM-DD')`;

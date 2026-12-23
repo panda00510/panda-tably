@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
-import { localDay, windowsTable, type BranchWindow } from "@/lib/stats-window";
+import { localDay, windowsTable, withinWindows, type BranchWindow } from "@/lib/stats-window";
 import { bills } from "./schema";
 
 /*
@@ -28,7 +28,7 @@ export async function getRevenueByBranchDay(windows: BranchWindow[]): Promise<Da
            sum(b.subtotal_cents)::int AS "subtotalCents", sum(b.total_cents)::int AS "totalCents"
     FROM ${bills} b
     JOIN ${windowsTable(windows)} ON w.branch_id = b.branch_id AND b.paid_at >= w.from_at AND b.paid_at < w.to_at
-    WHERE b.status = 'paid' AND b.brand_id = ${CURRENT_BRAND_ID}
+    WHERE b.status = 'paid' AND b.brand_id = ${CURRENT_BRAND_ID} AND ${withinWindows(sql`b.paid_at`, windows)}
     GROUP BY 1, 2
     ORDER BY 1, 2`);
   return rows;
@@ -46,7 +46,7 @@ export async function getChargeTotalsByBranch(windows: BranchWindow[]): Promise<
     FROM ${bills} b
     JOIN ${windowsTable(windows)} ON w.branch_id = b.branch_id AND b.paid_at >= w.from_at AND b.paid_at < w.to_at
     CROSS JOIN LATERAL jsonb_array_elements(b.charges) AS c
-    WHERE b.status = 'paid' AND b.brand_id = ${CURRENT_BRAND_ID}
+    WHERE b.status = 'paid' AND b.brand_id = ${CURRENT_BRAND_ID} AND ${withinWindows(sql`b.paid_at`, windows)}
     GROUP BY 1, 2
     ORDER BY 1, 2`);
   return rows;
