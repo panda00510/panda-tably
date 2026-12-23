@@ -73,12 +73,25 @@ const hasUnseenCancel = (since: Date) =>
   sql`exists (select 1 from order_line_cancellations c join order_lines l on l.id = c.line_id where l.batch_id = order_batches.id and c.acknowledged_at is null and not c.served and (table_sessions.status = 'open' or c.cancelled_at >= ${since.toISOString()}))`;
 /** 至少出过一道菜：整批退光的票不进「最近已出」。 */
 const hasServedLine = sql`exists (select 1 from order_lines l where l.batch_id = order_batches.id and l.served_at is not null)`;
+/**
+ * 待出的票只可能是两类批次：开着的桌的，或 since 之后刚退过菜的。单是下面那个「状态 或 退菜」的条件，
+ * 数据库只能把本店历史上的全部批次读一遍（一年几万张）；先按这两类收窄，读的量只和现场有关。只收窄，不改结果。
+ */
+const mayBeOpenTicket = (branchId: number, since: Date) =>
+  or(
+    sql`${orderBatches.sessionId} = any(array(select s.id from table_sessions s where s.branch_id = ${branchId} and s.status = 'open'))`,
+    sql`${orderBatches.id} = any(array(select l.batch_id from order_line_cancellations c join order_lines l on l.id = c.line_id where c.branch_id = ${branchId} and c.cancelled_at >= ${since.toISOString()}))`,
+  );
 
 /** 待出的票（下单最早的在前，里面可能有已出的菜）+ 最近 30 分钟刚出齐的票（刚出的在前，给撤销用）。 */
 export async function listKitchenTickets(branchId: number, now = new Date()): Promise<KitchenState> {
   const since = new Date(now.getTime() - RECENT_SERVED_MINUTES * 60_000);
   const [open, served] = await Promise.all([
-    fetchTickets(branchId, or(and(liveSession, eq(orderBatches.status, "submitted")), hasUnseenCancel(since)), [asc(orderBatches.createdAt), asc(orderBatches.id)]),
+    fetchTickets(
+      branchId,
+      and(mayBeOpenTicket(branchId, since), or(and(liveSession, eq(orderBatches.status, "submitted")), hasUnseenCancel(since))),
+      [asc(orderBatches.createdAt), asc(orderBatches.id)],
+    ),
     fetchTickets(
       branchId,
       and(liveSession, eq(orderBatches.status, "served"), gte(orderBatches.servedAt, since), hasServedLine, not(hasUnseenCancel(since))),
