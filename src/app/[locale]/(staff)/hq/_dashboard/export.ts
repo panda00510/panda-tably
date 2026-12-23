@@ -3,13 +3,14 @@ import type { Dashboard } from "./compose";
 
 import type { ExportKind } from "./export-href";
 
-// 三份导出（EXPORT_KINDS 在 export-href.ts，客户端菜单也要用）。每份对应看板上的一块数据，口径和看板一致（ARCHITECTURE 第 30 / 40 节）。
+// 四份导出（EXPORT_KINDS 在 export-href.ts，客户端菜单也要用）。每份对应看板上的一块数据，口径和看板一致（ARCHITECTURE 第 30 / 40 节）。
 
 /** 本语种的表头 / 状态文字（调用方从 messages 取，这里只管排列）。 */
 export type ExportLabels = Record<
   | "day" | "branch" | "timeZone" | "status" | "active" | "paused" | "tables" | "tradingDays"
   | "revenue" | "subtotal" | "charges" | "paidBills" | "covers" | "seatings" | "bookings"
-  | "arrivals" | "noShows" | "cancelled" | "noShowRate" | "cancelRate" | "turnover" | "spendPerCover",
+  | "arrivals" | "noShows" | "cancelled" | "noShowRate" | "cancelRate" | "turnover" | "spendPerCover"
+  | "dish" | "quantity" | "dishRevenue",
   string
 >;
 
@@ -21,6 +22,9 @@ const round2 = (n: number | null) => (n === null ? null : Math.round(n * 100) / 
  * 金额一律是纯数字（12.34，单位见表头，不带符号）；比例是百分数（12.5 = 12.5%）；算不出来的（分母为 0）留空，不写 0。
  */
 export function exportRows(kind: ExportKind, data: Dashboard, l: ExportLabels): CsvCell[][] {
+  if (kind === "dishes") {
+    return [[l.dish, l.quantity, l.dishRevenue], ...data.dishes.map((d) => [d.name, d.quantity, money(d.revenueCents)])];
+  }
   if (kind === "ledger") {
     return [
       [l.day, l.paidBills, l.subtotal, l.charges, l.revenue],

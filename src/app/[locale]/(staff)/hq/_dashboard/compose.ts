@@ -58,7 +58,9 @@ export type DailyPoint = {
 export type BranchMetrics = { branch: BranchRef; tables: number; tradingDays: number; metrics: Metrics };
 /** 一家门店在范围内每一天的点（与 `daily` 同样零填充、同样升序），趋势图「按门店」和 CSV 都用它。 */
 export type BranchDaily = { branchId: number; points: DailyPoint[] };
-export type Dashboard = { range: DateRange; branches: BranchMetrics[]; total: Metrics; daily: DailyPoint[]; branchDaily: BranchDaily[] };
+/** 一道菜在范围内（全部门店）的销量，来自已付账单；金额不含费用。名字已按界面语种取好。卖得多的在前。 */
+export type DishRow = { itemId: number; name: string; quantity: number; revenueCents: number };
+export type Dashboard = { range: DateRange; branches: BranchMetrics[]; total: Metrics; daily: DailyPoint[]; branchDaily: BranchDaily[]; dishes: DishRow[] };
 
 const emptyPoint = (day: string): DailyPoint => ({ day, revenueCents: 0, subtotalCents: 0, paidBills: 0, bookings: 0, covers: 0, sessions: 0 });
 
@@ -99,6 +101,7 @@ export type Raw = {
   sessions: DailySessions[];
   /** 各店在用桌台数。 */
   tables: Map<number, number>;
+  dishes?: DishRow[];
 };
 
 export function buildDashboard(range: DateRange, branches: BranchRef[], raw: Raw): Dashboard {
@@ -173,6 +176,7 @@ export function buildDashboard(range: DateRange, branches: BranchRef[], raw: Raw
     branches: rows,
     total,
     daily: range.days.map((d) => daily.get(d)!),
+    dishes: raw.dishes ?? [],
     branchDaily: branches.map((b) => ({ branchId: b.id, points: range.days.map((d) => dailyOf.get(b.id)!.get(d)!) })),
   };
 }

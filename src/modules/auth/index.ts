@@ -7,6 +7,7 @@ export {
   createStaff,
   createStaffSchema,
   getActiveStaffActor,
+  getStaffNames,
   purgeExpiredSessions,
   SESSION_COOKIE,
   sessionCookieOptions,

@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localize } from "@/i18n/localized-text";
 import { requireBranchAccess, requireRole } from "@/modules/auth";
-import { getBranch, getWeeklyHours } from "@/modules/branches";
+import { CLOSING_GRACE_HOURS, getBranch, getWeeklyHours } from "@/modules/branches";
 import { HoursEditor } from "@/modules/branches/components";
 import { saveHoursAction } from "./actions";
 
@@ -28,7 +28,7 @@ async function Hours({ params }: Pick<PageProps<"/[locale]/branch/[branchId]/set
 
   return (
     <div className="space-y-6">
-      <PageHeader titleInBar title={t("title")} description={t("description", { branch: localize(branch.name, locale) })} />
+      <PageHeader titleInBar title={t("title")} description={t("description", { branch: localize(branch.name, locale), hours: CLOSING_GRACE_HOURS })} />
       <HoursEditor initial={hours} timeZone={branch.timezone} action={saveHoursAction.bind(null, id)} />
     </div>
   );

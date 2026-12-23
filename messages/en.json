@@ -117,7 +117,8 @@
     "setup": "Opening checklist",
     "newBranch": "New branch",
     "newDish": "New dish",
-    "qrCodes": "Print QR codes"
+    "qrCodes": "Print QR codes",
+    "closing": "Daily closing"
   },
   "StaffAdmin": {
     "title": "Staff accounts",
@@ -372,7 +373,7 @@
   },
   "HoursEditor": {
     "title": "Opening hours",
-    "description": "When {branch} takes bookings. Add a second period for split lunch and dinner service.",
+    "description": "When {branch} takes bookings. Add a second period for split lunch and dinner service. Payments up to {hours} hours after closing still count for that day; changing these hours later can also move past after-midnight payments to another day in the reports.",
     "noHours": "No opening hours yet. Guests can't book this branch until you add some.",
     "closed": "Closed",
     "opensAt": "{day} opening time",
@@ -1556,12 +1557,12 @@
     },
     "notes": {
       "title": "How these numbers are calculated",
-      "timeZone": "Dates are calendar days in each branch's own time zone: a Tokyo branch's 17 Dec starts at Tokyo midnight, a Singapore branch's at Singapore midnight. The daily chart adds branches up by that date label. Today, last 7 days and last 30 days count back from the reference day shown above.",
-      "revenue": "Revenue counts paid bills only, on the day they were paid, including service charge and GST. Unpaid and open bills are not counted.",
+      "timeZone": "Dates are business days in each branch's own time zone, the same as the daily closing and the reservation list: a day runs until {hours} hours after the last closing time (not before midnight, never past the next opening), so late payments count to the evening before. Changing opening hours later can move past after-midnight payments to another day. The daily chart adds branches up by that date label. Today, last 7 days and last 30 days count back from the reference day shown above.",
+      "revenue": "Revenue counts paid bills only, on the business day they were paid, including service charge and GST. Unpaid and open bills are not counted.",
       "bookings": "Bookings are counted on the day the reservation starts. Covers are guests at tables opened that day, walk-ins included.",
       "noShow": "No-show rate = no-shows ÷ (arrived + no-shows). Cancelled bookings and ones nobody has marked yet are left out of the denominator.",
       "turnover": "Table turnover = seatings ÷ (active tables × days with at least one seating). It uses the branch's current table count.",
-      "spend": "Spend per cover = revenue ÷ guests at finished seatings. It is hidden while any of those seatings has no party size."
+      "spend": "Spend per cover = revenue ÷ guests at finished seatings, including tables closed without payment. It is hidden while any of those seatings has no party size."
     },
     "export": {
       "menu": "Export",
@@ -1596,15 +1597,27 @@
         "noShowRate": "No-show rate (%)",
         "cancelRate": "Cancellation rate (%)",
         "turnover": "Table turnover",
-        "spendPerCover": "Spend per cover (SGD)"
-      }
+        "spendPerCover": "Spend per cover (SGD)",
+        "dish": "Dish",
+        "quantity": "Quantity sold",
+        "dishRevenue": "Value before charges (SGD)"
+      },
+      "dishes": "Dish sales",
+      "dishesHint": "Quantity and value per dish, all branches"
     },
     "welcome": {
       "title": "Create your first branch",
       "body": "Sales and bookings show up here once a branch is running. After creating it, a checklist takes you through these steps.",
       "action": "Create a branch"
     },
-    "emptyAction": "View branches"
+    "emptyAction": "View branches",
+    "dishes": {
+      "title": "Best sellers",
+      "note": "All branches, from paid bills. Menu prices before service charge and tax; cancelled dishes aren't counted.",
+      "sold": "{count} sold",
+      "empty": "No dishes on paid bills in this period.",
+      "more": "Show {count, plural, one {# more dish} other {# more dishes}}"
+    }
   },
   "Duration": {
     "minutes": "{m} min",
@@ -1850,5 +1863,125 @@
       "not_found": "This table session no longer exists.",
       "invalid": "Check the quantities and notes, then try again."
     }
+  },
+  "Closing": {
+    "title": "Daily closing",
+    "description": "{branch}: what was taken on one business day, and how.",
+    "export": "Export CSV",
+    "print": "Print",
+    "pickDay": "Choose the business day",
+    "day": "Business day",
+    "show": "Show",
+    "previousDay": "Previous day",
+    "nextDay": "Next day",
+    "backToToday": "Today",
+    "printedAt": "Printed {time}",
+    "by": "by {name}",
+    "beforeCharges": "{amount} before charges",
+    "incomplete": {
+      "title": "{day} isn't over yet, so these figures can still change",
+      "none": "No table is waiting to pay right now.",
+      "open": "{count, plural, one {# table hasn't} other {# tables haven't}} paid yet:"
+    },
+    "empty": {
+      "title": "Nothing recorded for {day}",
+      "body": "No paid bills, cancelled dishes or unpaid tables on this business day."
+    },
+    "takings": {
+      "title": "Takings",
+      "bills": "{count, plural, one {# bill} other {# bills}}",
+      "average": "{amount} per bill",
+      "subtotal": "Subtotal",
+      "total": "Total takings"
+    },
+    "methods": {
+      "title": "By payment method"
+    },
+    "cash": {
+      "title": "Count the cash",
+      "expected": "Cash taken",
+      "counted": "Cash counted (SGD)",
+      "matches": "Matches the cash taken",
+      "over": "{amount} more than taken",
+      "short": "{amount} short",
+      "invalid": "Enter an amount like 120.50",
+      "notSaved": "Not saved. It appears on the printout only. Leave any opening float out of the count."
+    },
+    "bills": {
+      "title": "Paid bills",
+      "none": "No bill was paid on this day.",
+      "locked": "Payment methods can only be corrected on the current business day.",
+      "table": "Table {code}",
+      "originally": "originally {method}",
+      "change": "Change method",
+      "changeLabel": "Change method: table {code}, {time}",
+      "actuallyPaid": "How was {amount} actually paid?",
+      "save": "Save",
+      "cancel": "Cancel",
+      "history": "{from} → {to} by {name} at {time}",
+      "unknownStaff": "a removed account",
+      "changedToast": "Table {code} is now recorded as {method}",
+      "failed": "Couldn't save. Check the connection and try again.",
+      "errors": {
+        "changed": "Someone else just changed this bill. Check it again.",
+        "not_today": "That business day is over, so the method can't be changed.",
+        "not_found": "That bill can't be found.",
+        "invalid": "That change isn't valid."
+      }
+    },
+    "cancelled": {
+      "title": "Cancelled dishes",
+      "none": "No dish was cancelled.",
+      "total": "{count, plural, one {# dish} other {# dishes}}, {amount}",
+      "served": "already served",
+      "notServed": "not served",
+      "hint": "Menu prices before charges. Cancelled dishes are not part of any bill."
+    },
+    "writeOffs": {
+      "title": "Closed without payment",
+      "none": "No table was closed while it still owed money.",
+      "total": "{count, plural, one {# table} other {# tables}}, {amount} written off",
+      "unrecorded": "{count, plural, one {# table has} other {# tables have}} no recorded total: {amount} in dishes before charges.",
+      "backfilled": "Closed before this was recorded: who did it and the total with charges weren't saved.",
+      "noTotal": "Total not recorded",
+      "freeCloses": "{count, plural, one {# other table was} other {# other tables were}} closed with nothing to pay (no order, or everything cancelled)."
+    },
+    "csv": {
+      "title": "Daily closing",
+      "branch": "Branch",
+      "day": "Business day",
+      "status": "Status",
+      "complete": "Complete",
+      "stillOpen": "Day not over yet",
+      "method": "Payment method",
+      "bills": "Bills",
+      "amount": "Amount (SGD)",
+      "subtotal": "Subtotal (SGD)",
+      "total": "Total takings (SGD)",
+      "paidBills": "Paid bills",
+      "average": "Average per bill (SGD)",
+      "time": "Time",
+      "table": "Table",
+      "originalMethod": "Method at payment",
+      "charges": "Service charge and tax (SGD)",
+      "from": "From",
+      "to": "To",
+      "by": "By",
+      "dish": "Dish",
+      "quantity": "Quantity",
+      "value": "Value before charges (SGD)",
+      "reason": "Reason",
+      "note": "Note",
+      "served": "Already served",
+      "yes": "Yes",
+      "no": "No",
+      "corrections": "Payment method corrections",
+      "cancelled": "Cancelled dishes",
+      "writeOffs": "Closed without payment",
+      "dishesValue": "Dishes before charges (SGD)",
+      "writtenOff": "Written off incl. charges (SGD)",
+      "notRecorded": "Not recorded"
+    },
+    "dayRule": "A business day runs until {hours} hours after closing (never past the next opening). Changing opening hours later can move past after-midnight payments to another day."
   }
 }

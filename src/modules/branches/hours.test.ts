@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { findOverlap, isOpenAt, openIntervalsOn, resolveOpenIntervals, specialDatesSchema, weeklyHoursSchema, type WeeklyPeriod } from "./hours";
+import { businessDays, findOverlap, isOpenAt, openIntervalsOn, resolveOpenIntervals, specialDatesSchema, weeklyHoursSchema, type WeeklyPeriod } from "./hours";
+import { addDays } from "@/lib/time";
 
 const SG = "Asia/Singapore";
 const at = (iso: string) => new Date(iso); // 用带 +08:00 的本地时间写，读起来直观
@@ -151,5 +152,83 @@ describe("special dates", () => {
     expect(ok([{ date: "2026-12-25", periods: [{ opensAt: "10:00", closesAt: "10:00" }] }])).toBe(false);
     expect(ok([{ date: "2026-12-25", periods: Array.from({ length: 5 }, (_, i) => ({ opensAt: `${String(i * 4).padStart(2, "0")}:00`, closesAt: `${String(i * 4 + 1).padStart(2, "0")}:00` })) }])).toBe(false);
     expect(ok([{ date: "2026-12-25", periods: [], note: "x".repeat(81) }])).toBe(false);
+  });
+});
+
+describe("businessDays", () => {
+  const every = (opensAt: string, closesAt: string) => [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, opensAt, closesAt }));
+  const late = every("18:00", "02:00");
+  const off = (date: string) => ({ date, periods: [], note: "" });
+  const hours = (d: { from: Date; to: Date }) => (d.to.getTime() - d.from.getTime()) / 3_600_000;
+  /** 第 17 日（周四）这个营业日在哪里结束，写成 +08:00 的本地时间。 */
+  const endOf17 = (weekly: WeeklyPeriod[], specials: Parameters<typeof businessDays>[1] = []) => businessDays(weekly, specials, SG, "2026-12-17", "2026-12-17")[0]!.to;
+  const sg = (day: string, time: string) => at(`2026-12-${day}T${time}+08:00`);
+
+  test("ends 3 hours after the last closing time, never before midnight (D38)", () => {
+    expect(endOf17(every("11:00", "01:00"))).toEqual(sg("18", "04:00"));
+    expect(endOf17(every("11:00", "23:30"))).toEqual(sg("18", "02:30"));
+    expect(endOf17(every("11:00", "21:00"))).toEqual(sg("18", "00:00")); // 21:00 + 3h 正好是 0 点
+    expect(endOf17(every("11:00", "15:00"))).toEqual(sg("18", "00:00"));
+    expect(endOf17([])).toEqual(sg("18", "00:00"));
+    expect(endOf17(late)).toEqual(sg("18", "05:00"));
+    // 休息日照样在 0 点切换，除非前一天的宽限伸了进来
+    expect(endOf17(every("11:00", "23:30"), [off("2026-12-17")])).toEqual(sg("18", "00:00"));
+    expect(endOf17(every("11:00", "23:30"), [off("2026-12-18")])).toEqual(sg("18", "02:30"));
+  });
+
+  test("never later than the next day's first opening; a 24-hour branch still switches at midnight", () => {
+    expect(endOf17(every("00:00", "23:59"))).toEqual(sg("18", "00:00"));
+    expect(endOf17(every("06:00", "04:00"))).toEqual(sg("18", "06:00"));
+    // 次日特殊时段在前一天打烊之前就开门了：以开门为界
+    expect(endOf17(late, [{ date: "2026-12-18", periods: [{ opensAt: "01:00", closesAt: "15:00" }], note: "" }])).toEqual(sg("18", "01:00"));
+  });
+
+  test("property: days are gapless, never negative, the same whatever range is asked, and keep bookings on their day", () => {
+    // 固定种子的小随机数：失败了能原样复现。
+    let seed = 20261223;
+    const random = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    const period = () => {
+      const open = random(96) * 15;
+      return { opensAt: hhmm(open), closesAt: hhmm((open + 15 + random(95) * 15) % 1440) };
+    };
+    const zones = [SG, "America/New_York", "Asia/Kathmandu"];
+    // 2026 年纽约 3 月 8 日、11 月 1 日换时
+    const starts = ["2026-03-04", "2026-10-28", "2026-12-28"];
+    for (let round = 0; round < 600; round++) {
+      const zone = zones[round % 3]!;
+      const first = starts[random(3)]!;
+      const dates = Array.from({ length: 9 }, (_, i) => addDays(first, i));
+      const weekly = [1, 2, 3, 4, 5, 6, 7].flatMap((weekday) => (random(4) === 0 ? [] : [{ weekday, ...period() }]));
+      const specials = dates.filter(() => random(5) === 0).map((date) => ({ date, periods: random(2) ? [] : [period()], note: "" }));
+      const days = businessDays(weekly, specials, zone, dates[0]!, dates[8]!);
+      const context = JSON.stringify({ zone, first, weekly, specials });
+      for (const [i, d] of days.entries()) {
+        expect(d.to.getTime(), context).toBeGreaterThanOrEqual(d.from.getTime());
+        if (i > 0) expect(d.from, context).toEqual(days[i - 1]!.to);
+        expect(businessDays(weekly, specials, zone, d.day, d.day)[0], context).toEqual(d);
+      }
+      // 正常的营业时间（当天打烊早于次日开门）里发生的事不换天
+      for (const [i, d] of days.slice(0, -1).entries()) {
+        const own = resolveOpenIntervals(weekly, specials.find((s) => s.date === d.day), d.day, zone);
+        const next = resolveOpenIntervals(weekly, specials.find((s) => s.date === days[i + 1]!.day), days[i + 1]!.day, zone);
+        const previous = i > 0 ? resolveOpenIntervals(weekly, specials.find((s) => s.date === days[i - 1]!.day), days[i - 1]!.day, zone) : null;
+        if (!previous || !own[0] || (next[0] && own[own.length - 1]!.end > next[0].start) || previous.some((p) => p.end > own[0]!.start)) continue;
+        for (const interval of own) {
+          expect(interval.start.getTime(), context).toBeGreaterThanOrEqual(d.from.getTime());
+          expect(interval.end.getTime(), context).toBeLessThanOrEqual(d.to.getTime());
+        }
+      }
+    }
+  });
+
+  test("daylight saving: a business day is 23 or 25 hours when the clock jumps", () => {
+    for (const [from, to, lengths] of [
+      ["2026-03-07", "2026-03-09", [23, 24, 24]], // 3 月 8 日凌晨 2 点跳到 3 点，落在 3 月 7 日营业日里
+      ["2026-10-31", "2026-11-02", [25, 24, 24]], // 11 月 1 日凌晨 2 点退回 1 点
+    ] as const) {
+      expect(businessDays(late, [], "America/New_York", from, to).map(hours)).toEqual(lengths);
+    }
+    expect(businessDays([], [], "America/New_York", "2026-03-08", "2026-03-08").map(hours)).toEqual([23]);
   });
 });

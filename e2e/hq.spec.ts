@@ -27,10 +27,10 @@ test.describe("总部管理员", () => {
     }
   });
 
-  test("看板有「导出」菜单，三份 CSV 都能下载（200、text/csv、带 BOM），错误的范围是 400", async ({ page }) => {
+  test("看板有「导出」菜单，四份 CSV 都能下载（200、text/csv、带 BOM），错误的范围是 400", async ({ page }) => {
     await page.goto("/hq?range=30d");
     await page.getByRole("button", { name: msg("en", "Dashboard.export.menuLabel"), exact: true }).click();
-    for (const kind of ["daily", "branches", "ledger"] as const) {
+    for (const kind of ["daily", "branches", "ledger", "dishes"] as const) {
       const item = page.getByRole("menuitem", { name: new RegExp(msg("en", `Dashboard.export.${kind}`)) });
       await expect(item).toBeVisible();
       const href = await item.getAttribute("href");

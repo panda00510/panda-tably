@@ -52,6 +52,16 @@ export async function getChargeTotalsByBranch(windows: BranchWindow[]): Promise<
   return rows;
 }
 
+/** 时间窗里付过款的会话（菜品销量按它们的订单算）。 */
+export async function getPaidSessionIds(windows: BranchWindow[]): Promise<number[]> {
+  const { rows } = await db.execute<{ id: number }>(sql`
+    SELECT b.session_id AS id
+    FROM ${bills} b
+    JOIN ${windowsTable(windows)} ON w.branch_id = b.branch_id AND b.paid_at >= w.from_at AND b.paid_at < w.to_at
+    WHERE b.status = 'paid' AND b.brand_id = ${CURRENT_BRAND_ID}`);
+  return rows.map((r) => r.id);
+}
+
 /** 一批会话的实收（已付账单的合计，含服务费和税，分）。没有已付账单的会话不在结果里。给会员历史用。 */
 export async function getPaidTotalsBySessions(sessionIds: number[]): Promise<Map<number, number>> {
   if (sessionIds.length === 0) return new Map();

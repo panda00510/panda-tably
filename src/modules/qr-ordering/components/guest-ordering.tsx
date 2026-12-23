@@ -281,7 +281,7 @@ export function GuestOrdering({
         }}
       />
       <FilterSheet open={filterOpen} onOpenChange={setFilterOpen} filters={filters} onChange={setFilters} left={left} />
-      <ServiceSheet open={serviceOpen} onOpenChange={setServiceOpen} requests={view.requests} onAsk={(kind, on) => store.service(kind, on)} />
+      <ServiceSheet open={serviceOpen} onOpenChange={setServiceOpen} requests={view.requests} owes={view.orders.some((o) => o.subtotalCents > 0)} onAsk={(kind, on) => store.service(kind, on)} />
       <CartSheet token={token} open={cartOpen} onOpenChange={onCartOpenChange} tab={tab} onTab={setTab} tableCode={tableCode} view={view} store={store} />
 
       {showBar && (

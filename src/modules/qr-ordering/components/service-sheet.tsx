@@ -14,11 +14,14 @@ export function ServiceSheet({
   open,
   onOpenChange,
   requests,
+  owes,
   onAsk,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   requests: GuestRequest[];
+  /** 已点的菜里有没有要付钱的；没有就不提供「买单」（叫过的仍列着，可以撤回）。 */
+  owes: boolean;
   onAsk: (kind: ServiceKind, on: boolean) => void;
 }) {
   const t = useTranslations("Guest.service");
@@ -31,7 +34,7 @@ export function ServiceSheet({
           <SheetDescription>{t("body")}</SheetDescription>
         </SheetHeader>
         <ul className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          {SERVICE_KINDS.map((kind) => {
+          {SERVICE_KINDS.filter((kind) => kind !== "bill" || owes || requests.some((r) => r.kind === "bill")).map((kind) => {
             const Icon = ICONS[kind];
             const status = requests.find((r) => r.kind === kind)?.status;
             return (

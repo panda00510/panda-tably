@@ -3,8 +3,9 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { getTable, type Executor } from "@/modules/branch-tables";
+import { currentBusinessDate, getBranch, getBusinessDays } from "@/modules/branches";
 import { cancelInput, cancelOrderLine, closeSession, listOrders, lockSession, SessionStateError, type CancelActor, type CancelLineResult, type TableSession } from "@/modules/qr-ordering";
-import { bills, PAYMENT_METHODS, type BillLine } from "./schema";
+import { billMethodChanges, bills, PAYMENT_METHODS, unpaidClosures, type BillLine } from "./schema";
 import { calculateBill, type OrderType } from "./tax";
 import { getTaxRules, MissingTaxRulesError } from "./tax-rules";
 
@@ -153,13 +154,90 @@ export async function hasUnpaidOrders(branchId: number, sessionId: number, exec:
 
 /**
  * 不结账关台。锁住会话行后再查一次有没有未付的单，和食客提交串行：查完到关台之间插不进新单。
- * 返回 false = 有未付的单，没有关。force = 经理强制关台（不查）。会话不在本店抛 SessionNotFoundError。
+ * 返回 false = 有未付的单，没有关。force = 经理强制关台：照关，欠着钱的话同一事务里记一笔核销（unpaid_closures）。
+ * 会话不在本店抛 SessionNotFoundError。
  */
-export async function closeWithoutPayment(branchId: number, sessionId: number, { force = false, now = new Date() } = {}): Promise<boolean> {
+export async function closeWithoutPayment(
+  branchId: number,
+  sessionId: number,
+  { force = false, closedBy = null as number | null, now = new Date() } = {},
+): Promise<boolean> {
   return db.transaction(async (tx) => {
-    await lockSession(tx, branchId, sessionId);
-    if (!force && (await hasUnpaidOrders(branchId, sessionId, tx))) return false;
+    const s = await lockSession(tx, branchId, sessionId);
+    const owed = await hasUnpaidOrders(branchId, sessionId, tx);
+    if (!force && owed) return false;
+    if (owed && s.status === "open") await recordUnpaidClosure(tx, s, closedBy, now);
     await closeSession(branchId, sessionId, now, tx);
     return true;
+  });
+}
+
+async function recordUnpaidClosure(tx: Executor, s: TableSession, closedBy: number | null, now: Date) {
+  const subtotalCents = (await listOrders(s.id, tx)).reduce((n, b) => n + b.remainingSubtotalCents, 0);
+  const bill = await findBill(tx, s.branchId, s.id);
+  // 缺税费规则不挡关台：只记菜品金额。（缺规则是查询之后抛的 JS 错误，事务没有坏。）
+  const rules = await getTaxRules(s.branchId, bill?.orderType ?? "dine_in", tx).catch((e) => {
+    if (e instanceof MissingTaxRulesError) return null;
+    throw e;
+  });
+  const table = await getTable(s.branchId, s.tableId, tx);
+  await tx.insert(unpaidClosures).values({
+    branchId: s.branchId,
+    sessionId: s.id,
+    tableCode: table?.code ?? String(s.tableId),
+    closedAt: now,
+    closedBy,
+    subtotalCents,
+    totalCents: rules && calculateBill(subtotalCents, rules).totalCents,
+  });
+}
+
+export const correctionInput = z.object({
+  /** 员工在画面上看到的当前方式：对不上说明刚被别人改过。 */
+  from: z.enum(PAYMENT_METHODS),
+  to: z.enum(PAYMENT_METHODS),
+  requestKey: z.string().regex(/^[\w-]{8,64}$/),
+});
+
+/** not_today：付款不在门店当前营业日里；changed：刚被别人改过。 */
+export type CorrectionResult = { ok: true; replayed: boolean } | { ok: false; reason: "not_found" | "not_today" | "changed" | "invalid" };
+
+/**
+ * 付款方式更正（D37）：只改方式，不碰金额；只限付款当个营业日内。每改一次追加一条记录（原方式、谁、何时）。
+ * 锁账单行串行；同一个 requestKey 重试只记一步。权限（经理及以上）由调用方查。
+ */
+export async function correctPaymentMethod(
+  branchId: number,
+  billId: number,
+  input: z.input<typeof correctionInput>,
+  changedBy: number | null,
+  now = new Date(),
+): Promise<CorrectionResult> {
+  const parsed = correctionInput.safeParse(input);
+  if (!parsed.success || parsed.data.from === parsed.data.to) return { ok: false, reason: "invalid" };
+  const { from, to, requestKey } = parsed.data;
+  const branch = await getBranch(branchId);
+  if (!branch) return { ok: false, reason: "not_found" };
+  // 营业日在事务外算：事务里不另取连接，而且它只取决于营业时间。
+  const date = await currentBusinessDate(branch, now);
+  const today = (await getBusinessDays(branch, date, date))[0]!;
+
+  return db.transaction(async (tx) => {
+    const [bill] = await tx
+      .select()
+      .from(bills)
+      .where(and(inBranch(branchId), eq(bills.id, billId), eq(bills.status, "paid")))
+      .for("update");
+    if (!bill) return { ok: false, reason: "not_found" };
+    const [prior] = await tx
+      .select({ id: billMethodChanges.id })
+      .from(billMethodChanges)
+      .where(and(eq(billMethodChanges.billId, billId), eq(billMethodChanges.requestKey, requestKey)));
+    if (prior) return { ok: true, replayed: true };
+    if (bill.paidAt! < today.from || bill.paidAt! >= today.to) return { ok: false, reason: "not_today" };
+    if (bill.paymentMethod !== from) return { ok: false, reason: "changed" };
+    await tx.insert(billMethodChanges).values({ billId, fromMethod: from, toMethod: to, changedBy, changedAt: now, requestKey });
+    await tx.update(bills).set({ paymentMethod: to, updatedAt: now }).where(eq(bills.id, billId));
+    return { ok: true, replayed: false };
   });
 }

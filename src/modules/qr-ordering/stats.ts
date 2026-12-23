@@ -1,8 +1,10 @@
-import { sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
+import type { LocalizedText } from "@/i18n/localized-text";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { localDay, windowsTable, withinWindows, type BranchWindow } from "@/lib/stats-window";
-import { tableSessions } from "./schema";
+import type { CancelReason } from "./cancel-types";
+import { orderBatches, orderLineCancellations, orderLines, tableSessions } from "./schema";
 
 /*
  * 桌台会话统计（M5.2，ARCHITECTURE 第 30 节）。一个会话 = 一桌客人（开台到清台），按开台时刻 opened_at 归日（门店本地日历日）。
@@ -40,4 +42,73 @@ export async function getSessionStatsByBranchDay(windows: BranchWindow[]): Promi
     GROUP BY 1, 2
     ORDER BY 1, 2`);
   return rows;
+}
+
+export type CancelledDish = {
+  id: number;
+  cancelledAt: Date;
+  tableId: number;
+  name: LocalizedText;
+  quantity: number;
+  /** 退掉部分的菜品金额（不含费用，分）。 */
+  valueCents: number;
+  reason: CancelReason;
+  note: string | null;
+  served: boolean;
+  cancelledBy: number | null;
+};
+
+/** 本店这段时间里的退菜记录（日结用），按时间先后。 */
+export async function listCancellations(branchId: number, from: Date, to: Date): Promise<CancelledDish[]> {
+  const c = orderLineCancellations;
+  return db
+    .select({
+      id: c.id,
+      cancelledAt: c.cancelledAt,
+      tableId: tableSessions.tableId,
+      name: orderLines.name,
+      quantity: c.quantity,
+      valueCents: sql<number>`${c.quantity} * ${orderLines.unitPriceCents}`,
+      reason: c.reason,
+      note: c.note,
+      served: c.served,
+      cancelledBy: c.cancelledBy,
+    })
+    .from(c)
+    .innerJoin(orderLines, eq(orderLines.id, c.lineId))
+    .innerJoin(orderBatches, eq(orderBatches.id, orderLines.batchId))
+    .innerJoin(tableSessions, eq(tableSessions.id, orderBatches.sessionId))
+    .where(and(eq(c.brandId, CURRENT_BRAND_ID), eq(c.branchId, branchId), gte(c.cancelledAt, from), lt(c.cancelledAt, to)))
+    .orderBy(asc(c.cancelledAt), asc(c.id));
+}
+
+/** 本店这段时间里关掉的桌（会话 id）。 */
+export async function listClosedSessionIds(branchId: number, from: Date, to: Date): Promise<number[]> {
+  const rows = await db
+    .select({ id: tableSessions.id })
+    .from(tableSessions)
+    .where(and(eq(tableSessions.brandId, CURRENT_BRAND_ID), eq(tableSessions.branchId, branchId), gte(tableSessions.closedAt, from), lt(tableSessions.closedAt, to)));
+  return rows.map((r) => r.id);
+}
+
+export type DishSales = { itemId: number; name: LocalizedText; quantity: number; revenueCents: number };
+
+/**
+ * 这批会话里每道菜卖了几份、多少钱（不含费用）。按菜品 id 合并：不同选项、改过名、归档了的都算同一道，名字取最近一次下单时的。
+ * 退掉的份数不算。调用方传已付账单的会话。卖得多的排前面。
+ */
+export async function getDishSales(sessionIds: number[]): Promise<DishSales[]> {
+  if (sessionIds.length === 0) return [];
+  // 整批 id 当一个数组参数传：逐个传会超过一条语句的参数上限。
+  const { rows } = await db.execute<{ itemId: number; name: LocalizedText; quantity: number; revenueCents: string }>(sql`
+    SELECT l.item_id AS "itemId", (array_agg(l.name ORDER BY l.id DESC))[1] AS name,
+           sum(l.quantity - x.cancelled)::int AS quantity, sum((l.quantity - x.cancelled) * l.unit_price_cents)::bigint AS "revenueCents"
+    FROM ${orderBatches} b
+    JOIN ${orderLines} l ON l.batch_id = b.id
+    CROSS JOIN LATERAL (SELECT coalesce(sum(c.quantity), 0)::int AS cancelled FROM ${orderLineCancellations} c WHERE c.line_id = l.id) x
+    WHERE b.session_id = ANY(${sql.param(sessionIds)}::int[])
+    GROUP BY l.item_id
+    HAVING sum(l.quantity - x.cancelled) > 0
+    ORDER BY quantity DESC, "revenueCents" DESC, l.item_id`);
+  return rows.map((r) => ({ ...r, revenueCents: Number(r.revenueCents) }));
 }

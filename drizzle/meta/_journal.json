@@ -183,6 +183,13 @@
       "when": 1797978336550,
       "tag": "0025_order_cancellations",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797981428004,
+      "tag": "0026_daily_closing",
+      "breakpoints": true
     }
   ]
 }

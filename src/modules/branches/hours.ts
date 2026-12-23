@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { dateInput, textInput } from "@/lib/input";
-import { isoWeekdayOf, timeToMinutes, zonedParts, zonedToUtc } from "@/lib/time";
+import { addDays, isoWeekdayOf, timeToMinutes, zonedParts, zonedToUtc } from "@/lib/time";
 
 /**
  * 每周营业时段。一天可以有多段（午市 + 晚市）。
@@ -112,6 +112,37 @@ export function resolveOpenIntervals(
   timeZone: string,
 ): OpenInterval[] {
   return special ? intervalsFromPeriods(special.periods, date, timeZone) : openIntervalsOn(weekly, date, timeZone);
+}
+
+/** 营业日 day 覆盖的时间段 [from, to)。 */
+export type BusinessDay = { day: string; from: Date; to: Date };
+
+/** D38：打烊后这么久以内收的款、发生的事，仍算当天这个营业日（打烊后才结账很常见）。 */
+export const CLOSING_GRACE_HOURS = 3;
+
+/**
+ * [from, to]（含两端）里每个营业日的时间段（D38）。营业日 day 到「次日开始」为止，次日开始于：
+ * max(次日本地 0 点, day 最后一次打烊 + CLOSING_GRACE_HOURS)，但不晚于次日第一次开门；
+ * 次日休息时不晚于再下一个 0 点（保证每天的起点单调，不会出现负长度的一天）。
+ * 相邻两天首尾相接，任何瞬间恰好属于一天。全站只有这一个口径（订座、候位、日结、看板）。
+ */
+export function businessDays(weekly: readonly WeeklyPeriod[], specials: readonly SpecialDate[], timeZone: string, from: string, to: string): BusinessDay[] {
+  const special = new Map(specials.map((s) => [s.date, s]));
+  const intervalsOn = (day: string) => resolveOpenIntervals(weekly, special.get(day), day, timeZone);
+  const midnight = (day: string) => zonedToUtc(day, 0, timeZone).getTime();
+  const startOf = (day: string) => {
+    const closes = intervalsOn(addDays(day, -1)).map((i) => i.end.getTime() + CLOSING_GRACE_HOURS * 3_600_000);
+    const firstOpen = intervalsOn(day)[0]?.start.getTime() ?? midnight(addDays(day, 1));
+    return new Date(Math.min(Math.max(midnight(day), ...closes), firstOpen));
+  };
+  const days: BusinessDay[] = [];
+  let start = startOf(from);
+  for (let day = from; day <= to; day = addDays(day, 1)) {
+    const end = startOf(addDays(day, 1));
+    days.push({ day, from: start, to: end });
+    start = end;
+  }
+  return days;
 }
 
 const dayPeriodSchema = z

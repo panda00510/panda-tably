@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, count, eq, gt, lt } from "drizzle-orm";
+import { and, count, eq, gt, inArray, lt } from "drizzle-orm";
 import { z } from "zod";
 import { routing } from "@/i18n/routing";
 import { dbId, textInput } from "@/lib/input";
@@ -86,6 +86,16 @@ export async function getActiveStaffActor(staffId: number): Promise<Actor | null
     .from(staffUsers)
     .where(and(eq(staffUsers.brandId, CURRENT_BRAND_ID), eq(staffUsers.id, staffId), eq(staffUsers.isActive, true)));
   return row ?? null;
+}
+
+/** 一批员工的名字（含已停用的）：历史记录里「谁做的」。删掉的员工不在结果里。 */
+export async function getStaffNames(ids: number[]): Promise<Map<number, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ id: staffUsers.id, name: staffUsers.name })
+    .from(staffUsers)
+    .where(and(eq(staffUsers.brandId, CURRENT_BRAND_ID), inArray(staffUsers.id, ids)));
+  return new Map(rows.map((r) => [r.id, r.name]));
 }
 
 function toStaff(row: typeof staffUsers.$inferSelect): Staff {
