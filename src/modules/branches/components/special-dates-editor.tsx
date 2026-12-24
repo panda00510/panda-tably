@@ -209,7 +209,7 @@ export function SpecialDatesEditor({
                       const overnight = p.opensAt && p.closesAt && timeToMinutes(p.closesAt) < timeToMinutes(p.opensAt);
                       return (
                         <div key={p.key} className="space-y-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1 sm:gap-2">
                             <TimeInput label={t("opensAt")} value={p.opensAt} invalid={!!problem} onChange={(v) => patchPeriod(r.key, p.key, { opensAt: v })} />
                             <span aria-hidden className="shrink-0 text-muted-foreground">
                               –
