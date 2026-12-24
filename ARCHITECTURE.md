@@ -209,7 +209,7 @@ modules/<name>/
 | 页面标题 | `PageHeader`（`@/components/page-header`） | 标题、一句说明、右侧操作 |
 | 空状态 | `EmptyState`（`@/components/empty-state`） | 图标、标题、下一步说明、可选按钮。文案要写「接下来做什么」，不要只写「暂无数据」 |
 | 加载 | `Skeleton`（`@/components/ui/skeleton`） | 放在 `<Suspense fallback>` 里，形状和真实内容一致，避免加载完跳动 |
-| 操作反馈 | `toast.success` / `toast.error`（来自 `sonner`） | 后台布局已挂好 `<Toaster />`，在右下角 |
+| 操作反馈 | `toast.success` / `toast.error`（来自 `sonner`） | 后台和食客布局都已挂好 `<Toaster />`，在顶部（底部是面板的主按钮，不能盖住） |
 | 页面出错 | `(staff)/error.tsx` | 内容区显示「重试」，侧栏仍可用。只显示错误编号，不显示服务端错误详情 |
 | 页面不存在 | `NotFoundView`（`@/components/not-found-view`） | `variant="guest"`：食客口吻、回到订座；`variant="staff"`：后台空状态样式、回到工作台。用法见第 32 节 |
 | 食客页出错 | `GuestErrorView`（`@/components/error-view`） | `book/error.tsx`、`t/error.tsx` 用，保留页头，大按钮重试，不显示技术细节 |
