@@ -14,7 +14,8 @@ export default function StaffLayout({ children }: { children: ReactNode }) {
       <main className="min-w-0 flex-1 px-4 pt-5 pb-24 sm:px-6 lg:px-10 lg:py-8 print:p-0">
         <div className="mx-auto w-full max-w-6xl">{children}</div>
       </main>
-      <Toaster position="bottom-right" />
+      {/* 放顶部：右侧面板的付款、发送等主按钮都在底部，提示放右下角会盖住它们（鼠标停在提示上还不会消失）。 */}
+      <Toaster position="top-center" offset={64} mobileOffset={{ top: 64 }} />
     </div>
   );
 }

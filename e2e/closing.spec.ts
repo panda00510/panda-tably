@@ -27,6 +27,9 @@ async function seated(page: Page, nth: number) {
   await fried.click();
   await panel.getByRole("button", { name: t("Guest.send") }).click();
   await expect(panel.getByText(t("TableOrders.byStaff"), { exact: true })).toBeVisible();
+  // 操作提示在顶部，不盖住面板底部的付款按钮（鼠标停在提示上它不会消失，会一直挡着）。
+  const toast = await page.locator("[data-sonner-toast]").first().boundingBox();
+  expect(toast!.y + toast!.height).toBeLessThan(384);
   return { code, panel };
 }
 

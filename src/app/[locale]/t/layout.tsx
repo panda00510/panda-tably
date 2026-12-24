@@ -28,7 +28,7 @@ export default function GuestTableLayout({ children }: LayoutProps<"/[locale]/t"
         </div>
       </header>
       <main className="flex-1">{children}</main>
-      <Toaster position="top-center" offset={64} />
+      <Toaster position="top-center" offset={64} mobileOffset={{ top: 64 }} />
     </div>
   );
 }
