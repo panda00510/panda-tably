@@ -60,7 +60,7 @@ export function BranchTable({ rows, total }: { rows: BranchMetrics[]; total: Met
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-base font-semibold tracking-tight">{branch.name}</p>
+                    <p className="text-base font-semibold tracking-tight break-words">{branch.name}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       {!branch.isActive && <BranchStatusBadge status="paused" />}
                       {zones.size > 1 && <span>{branch.timeZone}</span>}
