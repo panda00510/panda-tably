@@ -5,6 +5,7 @@ import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
+import { SessionExpired } from "@/components/session-expired";
 import { Button } from "@/components/ui/button";
 import { useBackClose } from "@/components/use-back-close";
 import { Link } from "@/i18n/navigation";
@@ -12,6 +13,7 @@ import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
 import { useChime } from "@/lib/alert-sound";
 import { useDevicePref } from "@/lib/device-pref";
+import { usePoll } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 import { floorAttention, isUrgent, tableAttention } from "../attention";
 import {
@@ -36,15 +38,12 @@ import { FloorMap } from "./floor-map";
 import { FloorSheet, type RenderPanel, type SheetHandlers, type SheetState } from "./floor-sheet";
 import { AttentionIcon, StatusDot, TableCard, useAttentionText } from "./table-card";
 
-/** 轮询间隔。ARCHITECTURE 第 2 节：3–5 秒，够用且零基础设施。 */
-const POLL_MS = 4000;
-
 type Filter = "all" | TableState;
 
 /**
  * 桌态看板（平板横屏为基准）：顶部是需要处理的桌和桌态筛选，下面按区域是桌卡网格或平面图（本机记住选择）。
  * 桌卡只放一个主操作，其余在桌台面板里（点卡片打开）。
- * - 每 4 秒轮询 pollUrl；标签页在后台时暂停，切回来立刻补一次；连不上时保留最后的桌态并提示。
+ * - 每 4 秒轮询 pollUrl（见 usePoll）；连不上时保留最后的桌态并提示，登录失效时提示重新登录。
  * - 点按钮立刻在界面上改（乐观更新），服务端返回的真实桌态再覆盖；请求失败、断网则整体退回，并弹出提示。
  * - 有操作在进行时丢弃轮询结果，避免旧数据把刚改的状态闪回去。
  */
@@ -85,7 +84,6 @@ export function FloorBoard({
   // 平板的返回手势关面板，不离开桌态页。和右上角的关闭一样，不拦。
   useBackClose(sheet !== null && floor.tables.some((x) => x.id === sheet.tableId), () => setSheet(null));
   const [busy, setBusy] = useState<number[]>([]);
-  const [offline, setOffline] = useState(false);
   const [showRest, setShowRest] = useState(false);
   const [view, setView] = useDevicePref("panda-tably:floor-view");
   const plan = view === "plan";
@@ -112,56 +110,24 @@ export function FloorBoard({
   useEffect(() => {
     latest.current = floor;
   }, [floor]);
-  const inflight = useRef(0); // 进行中的操作数
-  const epoch = useRef(0); // 每次操作开始 / 结束都加一：轮询发出时记下它，回来时不一致就丢弃
 
-  // ---------- 轮询 ----------
-  useEffect(() => {
-    let stopped = false;
-    const tick = async () => {
-      if (document.hidden || inflight.current > 0) return;
-      const sent = epoch.current;
-      try {
-        const res = await fetch(pollUrl, { cache: "no-store" });
-        if (!res.ok) throw new Error(String(res.status));
-        const data = (await res.json()) as Floor;
-        if (stopped) return;
-        setOffline(false);
-        if (inflight.current === 0 && epoch.current === sent) setFloor(data);
-      } catch {
-        if (!stopped) setOffline(true);
-      }
-    };
-    const timer = setInterval(tick, POLL_MS);
-    const onVisible = () => !document.hidden && void tick();
-    document.addEventListener("visibilitychange", onVisible);
-    void tick(); // 页面被切回前台（保活的页面重新挂载）时马上对一次
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [pollUrl]);
+  const { problem, gate } = usePoll(pollUrl, setFloor);
 
   // ---------- 操作：乐观更新 + 回滚 ----------
   const run = useCallback(
     async (table: FloorTable, optimistic: (f: Floor) => Floor, call: () => Promise<FloorActionResult>): Promise<FloorActionResult | null> => {
       const before = latest.current;
-      inflight.current++;
-      epoch.current++;
       setBusy((b) => [...b, table.id]);
       setFloor(optimistic(before));
-      // 断网或服务器出错时 action 会直接抛错：接住它，退回操作前的桌态。
-      const result = await call().catch(() => null);
-      inflight.current--;
-      epoch.current++;
+      // 断网或服务器出错时 action 会直接抛错：act 接住它返回 null，下面退回操作前的桌态。
+      const result = await gate.act(call);
       setBusy((b) => b.filter((_, i) => i !== b.indexOf(table.id))); // 同一张桌可能有两个请求在途，只摘掉一个
       // 还有别的操作在进行时先不覆盖，等最后一个回来（或下一次轮询）再对齐，免得把另一张桌的乐观状态闪回去。
-      if (inflight.current === 0) setFloor(result ? result.floor : before);
+      if (gate.inflight === 0) setFloor(result ? result.floor : before);
       if (!result) toast.error(t("failed", { code: table.code }));
       return result;
     },
-    [t],
+    [gate, t],
   );
 
   const explain = (table: FloorTable, r: Extract<FloorActionResult, { ok: false }>) => {
@@ -311,7 +277,8 @@ export function FloorBoard({
 
   return (
     <div className="space-y-3">
-      {offline && (
+      {problem === "expired" && <SessionExpired />}
+      {problem === "offline" && (
         <p role="status" className="flex items-center gap-2 rounded-2xl border border-status-dining/40 bg-status-dining-soft px-3.5 py-2.5 text-sm text-status-dining-foreground">
           <WifiOff aria-hidden className="size-4 shrink-0" />
           {t("offline")}
@@ -454,7 +421,7 @@ export function FloorBoard({
         renderAdd={renderAdd}
         canCloseUnpaid={canCloseUnpaid}
         onFloor={(f) => {
-          epoch.current++; // 付款前发出的轮询结果作废，免得旧桌态把刚付完的桌闪回「用餐中」
+          gate.invalidate(); // 付款前发出的轮询结果作废，免得旧桌态把刚付完的桌闪回「用餐中」
           setFloor(f);
         }}
         onDismiss={() => setSheet(null)}

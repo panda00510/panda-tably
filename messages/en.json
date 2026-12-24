@@ -358,6 +358,15 @@
     "copyFrom": "Copy settings from",
     "copyNone": "Don't copy"
   },
+  "AffectedBookings": {
+    "title": "{count, plural, one {# confirmed booking is affected} other {# confirmed bookings are affected}}",
+    "body": "These bookings are not cancelled automatically. Contact the guests to move or cancel them.",
+    "party": "{count, plural, one {# guest} other {# guests}}",
+    "view": "View day",
+    "more": "{count} more",
+    "back": "Keep editing",
+    "confirm": "Save anyway"
+  },
   "BranchActive": {
     "title": "Branch status",
     "hint": "Pausing hides the branch from guests. Staff accounts and data stay.",
@@ -365,6 +374,7 @@
     "pausedBody": "This branch is paused. Guests can't find it or book it.",
     "pause": "Pause branch",
     "confirmPause": "Pause now",
+    "pauseAnyway": "Pause anyway",
     "keepOpen": "Keep open",
     "reopen": "Reopen branch",
     "paused": "Branch paused. Guests can no longer book it.",
@@ -475,7 +485,6 @@
     "addOption": "Add option",
     "addGroup": "Add option group",
     "cancel": "Cancel",
-    "saving": "Saving…",
     "create": "Create dish",
     "save": "Save changes",
     "created": "Dish created",
@@ -759,7 +768,7 @@
     "bookedUnknown": "{code} was just booked for that time. Try a shorter stay or another table.",
     "seatShorter": "Seat for {duration} instead",
     "moveTitle": "Move guests from {code}",
-    "moveBody": "Pick an available table. The guests and their stay move with them.",
+    "moveBody": "Pick an available table. The guests and their stay move with them. Ask them to scan the QR code on the new table.",
     "moveNone": "No available tables right now.",
     "tooSmall": "Smaller than the party",
     "closeTitle": "Close table {code}?",
@@ -1178,6 +1187,10 @@
       "askAllergens": "Allergens not listed: ask staff",
       "askSpice": "Spice level not listed: ask staff"
     },
+    "moved": {
+      "title": "You've moved to table {code}",
+      "body": "Scan the QR code on that table to keep ordering."
+    },
     "ended": {
       "title": "Thank you",
       "body": "This visit has ended. If you'd like to order more, just tell a member of staff.",
@@ -1366,6 +1379,10 @@
       "closedTitle": "Closed on this day",
       "closedBody": "No opening hours and no bookings. Check the opening hours or special dates."
     }
+  },
+  "SessionExpired": {
+    "body": "Your sign-in has expired, so updates have stopped. Please sign in again.",
+    "action": "Sign in again"
   },
   "Kitchen": {
     "title": "Kitchen",

@@ -93,3 +93,5 @@ export { WAITLIST_STATUSES, type WaitStatus } from "./schema";
 export { currentBusinessDate } from "./business-day";
 export { getTimeline } from "./timeline";
 export type { Timeline } from "./timeline-layout";
+// 改营业时间 / 停业前查受影响的预订（D40）。
+export { findBookingsToConfirm, type HoursChange } from "./hours-impact";

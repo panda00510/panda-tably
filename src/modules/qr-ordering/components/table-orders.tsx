@@ -2,63 +2,49 @@
 
 import { Ban, Check, ChefHat, Minus, Plus, ReceiptText, RefreshCw, UserRound } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { SessionExpired } from "@/components/session-expired";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localize } from "@/i18n/localized-text";
+import { usePoll } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 import { CANCEL_NOTE_MAX, CANCEL_REASONS, type CancelDishResult, type CancelInput, type CancelReason, type StaffOrderLine, type StaffOrdersView } from "../cancel-types";
 import { newKey } from "./new-key";
 
-const POLL_MS = 4000;
-
 export type TableOrdersActions = {
-  load: (sessionId: number) => Promise<StaffOrdersView>;
   cancel: (sessionId: number, input: CancelInput) => Promise<CancelDishResult>;
 };
 
 /**
  * 桌台面板里的「已点的菜」：每次下单一组，每道菜可以退（D34）。开着的时候每 4 秒对一次，厨房出菜、别人退菜都能看到。
- * footer 由外面给（返回、加菜）。
+ * pollUrl 是这桌已点菜品的轮询地址；footer 由外面给（返回、加菜）。
  */
-export function TableOrders({ sessionId, tableCode, actions, footer }: { sessionId: number; tableCode: string; actions: TableOrdersActions; footer?: ReactNode }) {
+export function TableOrders({
+  sessionId,
+  tableCode,
+  pollUrl,
+  actions,
+  footer,
+}: {
+  sessionId: number;
+  tableCode: string;
+  pollUrl: string;
+  actions: TableOrdersActions;
+  footer?: ReactNode;
+}) {
   const t = useTranslations("TableOrders");
   const format = useFormatter();
   const [view, setView] = useState<StaffOrdersView | null>(null);
-  const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
-  const busy = useRef(false);
-  const epoch = useRef(0); // 提交过之后，之前发出的读取结果作废
-
-  const reload = useCallback(async () => {
-    const sent = epoch.current;
-    const next = await actions.load(sessionId).catch(() => null);
-    if (sent !== epoch.current || busy.current) return;
-    if (next) setView(next);
-    setFailed(next === null);
-  }, [actions, sessionId]);
-
-  useEffect(() => {
-    const tick = () => !document.hidden && void reload();
-    tick();
-    const timer = setInterval(tick, POLL_MS);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [reload]);
+  const { problem, gate, poll } = usePoll(pollUrl, setView);
 
   /** 返回 false = 没送到（网络）：表单留着，用同一个 requestKey 重试只会退一次。 */
   const cancel = async (input: CancelInput) => {
-    busy.current = true;
-    epoch.current++;
-    const r = await actions.cancel(sessionId, input).catch(() => null);
-    busy.current = false;
-    epoch.current++;
+    const r = await gate.act(() => actions.cancel(sessionId, input));
     if (!r) {
       toast.error(t("errors.network"));
       return false;
@@ -77,16 +63,17 @@ export function TableOrders({ sessionId, tableCode, actions, footer }: { session
         <SheetDescription>{t("description")}</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-2">
-        {failed && (
+        {problem === "expired" && <SessionExpired />}
+        {problem === "offline" && (
           <div role="alert" className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
             <p>{t("loadFailed")}</p>
-            <Button type="button" variant="outline" className="h-11" onClick={() => void reload()}>
+            <Button type="button" variant="outline" className="h-11" onClick={() => void poll()}>
               <RefreshCw aria-hidden />
               {t("retry")}
             </Button>
           </div>
         )}
-        {!view && !failed && (
+        {!view && !problem && (
           <div aria-busy className="space-y-3">
             <Skeleton className="h-5 w-1/3" />
             <Skeleton className="h-20 w-full" />

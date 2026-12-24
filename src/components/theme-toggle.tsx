@@ -2,10 +2,10 @@
 
 import { Moon, Sun } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
+import { applySavedTheme, THEME_STORAGE_KEY } from "./theme";
 
-const STORAGE_KEY = "panda-tably-theme";
 const THEME_EVENT = "panda-tably-theme-change";
 
 export type ResolvedTheme = "light" | "dark";
@@ -18,31 +18,20 @@ function readTheme(): ResolvedTheme {
 function subscribe(cb: () => void) {
   if (typeof window === "undefined") return () => {};
   const mq = window.matchMedia("(prefers-color-scheme: dark)");
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === STORAGE_KEY) {
-      const next = e.newValue === "dark" || (e.newValue !== "light" && mq.matches);
-      document.documentElement.classList.toggle("dark", next);
-      cb();
-    }
+  const apply = () => {
+    applySavedTheme(THEME_STORAGE_KEY);
+    cb();
   };
-  const onMedia = (e: MediaQueryListEvent) => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved !== "light" && saved !== "dark") {
-        document.documentElement.classList.toggle("dark", e.matches);
-        cb();
-      }
-    } catch {
-      // 隐私模式下忽略 localStorage 访问失败
-    }
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === THEME_STORAGE_KEY) apply();
   };
   window.addEventListener(THEME_EVENT, cb);
   window.addEventListener("storage", onStorage);
-  mq.addEventListener("change", onMedia);
+  mq.addEventListener("change", apply);
   return () => {
     window.removeEventListener(THEME_EVENT, cb);
     window.removeEventListener("storage", onStorage);
-    mq.removeEventListener("change", onMedia);
+    mq.removeEventListener("change", apply);
   };
 }
 
@@ -53,11 +42,20 @@ export function useResolvedTheme(): ResolvedTheme {
 function setTheme(next: ResolvedTheme) {
   document.documentElement.classList.toggle("dark", next === "dark");
   try {
-    localStorage.setItem(STORAGE_KEY, next);
+    localStorage.setItem(THEME_STORAGE_KEY, next);
   } catch {
     // 隐私模式下忽略存储异常
   }
   window.dispatchEvent(new Event(THEME_EVENT));
+}
+
+/**
+ * 挂在根布局里。换语种时根布局整个重建，<html> 上的 dark 类会丢，而客户端渲染不会再执行内联脚本，这里补挂。
+ * 用 layout effect：在浏览器绘制前加回去，不闪白。
+ */
+export function ThemeKeeper() {
+  useLayoutEffect(() => applySavedTheme(THEME_STORAGE_KEY), []);
+  return null;
 }
 
 /**

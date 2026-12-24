@@ -18,7 +18,6 @@ import {
   closeSessionAction,
   extendSessionAction,
   loadBillAction,
-  loadOrdersAction,
   loadStaffMenuAction,
   moveSessionAction,
   openTableAction,
@@ -72,7 +71,8 @@ async function Branch({ params }: Pick<PageProps<"/[locale]/branch/[branchId]">,
         setupHref={hasRole(staff, "branch_manager") ? `/branch/${id}/settings/tables` : undefined}
         canCloseUnpaid={hasRole(staff, "branch_manager")}
         billActions={{ load: loadBillAction.bind(null, id), pay: payBillAction.bind(null, id), close: closeSessionAction.bind(null, id) }}
-        orderActions={{ load: loadOrdersAction.bind(null, id), cancel: cancelDishAction.bind(null, id) }}
+        ordersUrl={`/api/branch/${id}/orders`}
+        orderActions={{ cancel: cancelDishAction.bind(null, id) }}
         addActions={{ menu: loadStaffMenuAction.bind(null, id), submit: submitStaffOrderAction.bind(null, id) }}
         actions={{
           open: openTableAction.bind(null, id),

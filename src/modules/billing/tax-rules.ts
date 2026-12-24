@@ -58,9 +58,9 @@ export async function listTaxRules(branchId: number, exec: Executor = db): Promi
  * 入参过 zod（名字、0–10000bp、最多 10 条）；非法抛 ZodError。
  * 同一门店同一类型的两次保存先拿咨询锁排队：删旧插新在一个事务里，不会交错出 (branch, type, seq) 冲突或混合两份规则。
  */
-export async function replaceTaxRules(branchId: number, orderType: OrderType, input: unknown): Promise<TaxRule[]> {
+export async function replaceTaxRules(branchId: number, orderType: OrderType, input: unknown, exec: Executor = db): Promise<TaxRule[]> {
   const rules = taxRulesInput.min(1).parse(input);
-  await db.transaction(async (tx) => {
+  await exec.transaction(async (tx) => {
     await lockType(tx, branchId, orderType);
     await tx.delete(taxRules).where(inScope(branchId, orderType));
     await tx.insert(taxRules).values(rules.map((r, i) => ({ branchId, orderType, seq: i + 1, ...r })));
@@ -69,10 +69,10 @@ export async function replaceTaxRules(branchId: number, orderType: OrderType, in
 }
 
 /** 给还没有规则的订单类型写入默认税费；已有规则的（哪怕只有一条）整组不动，可重复执行。返回新写入了哪些类型。 */
-export async function seedDefaultTaxRules(branchId: number): Promise<OrderType[]> {
+export async function seedDefaultTaxRules(branchId: number, exec: Executor = db): Promise<OrderType[]> {
   const created: OrderType[] = [];
   for (const orderType of ORDER_TYPES) {
-    await db.transaction(async (tx) => {
+    await exec.transaction(async (tx) => {
       await lockType(tx, branchId, orderType);
       const [existing] = await tx.select({ id: taxRules.id }).from(taxRules).where(inScope(branchId, orderType)).limit(1);
       if (existing) return;

@@ -9,8 +9,9 @@ import { SaveBar } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { findOverlap, type WeeklyPeriod } from "../hours";
+import { AffectedBookingsNotice, type AffectedBookings } from "./affected-bookings";
 
-export type SaveHoursResult = { ok: true } | { ok: false; error: "invalid" };
+export type SaveHoursResult = { ok: true } | { ok: false; error: "invalid" } | { ok: false; error: "affected"; affected: AffectedBookings };
 
 type Row = WeeklyPeriod & { key: number };
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
@@ -38,7 +39,7 @@ export function HoursEditor({
 }: {
   initial: WeeklyPeriod[];
   timeZone: string;
-  action: (periods: WeeklyPeriod[]) => Promise<SaveHoursResult>;
+  action: (periods: WeeklyPeriod[], confirmed?: number) => Promise<SaveHoursResult>;
 }) {
   const t = useTranslations("HoursEditor");
   const locale = useLocale();
@@ -74,7 +75,11 @@ export function HoursEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dayName/timeLabel 只随语种变化
   }, [rows, t, locale]);
 
-  const dirty = JSON.stringify(plain(rows)) !== saved;
+  const current = JSON.stringify(plain(rows));
+  const dirty = current !== saved;
+  // 受影响预订的名单只对算它时的那份时段有效：一改就收起，确认作废。
+  const [impact, setImpact] = useState<{ key: string; affected: AffectedBookings } | null>(null);
+  if (impact && impact.key !== current) setImpact(null);
   const update = (key: number, patch: Partial<WeeklyPeriod>) =>
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const addPeriod = (weekday: number) =>
@@ -93,15 +98,17 @@ export function HoursEditor({
       return WEEKDAYS.flatMap((d) => (d === weekday ? source : source.map((r) => withKey({ ...r, weekday: d }))));
     });
 
-  const save = () =>
+  const save = (confirmed?: number) =>
     startTransition(async () => {
       const periods = plain(rows);
       try {
-        const result = await action(periods);
+        const result = await action(periods, confirmed);
         if (result.ok) {
           setSaved(JSON.stringify(periods));
+          setImpact(null);
           toast.success(t("saved"));
-        } else toast.error(t("errors.rejected"));
+        } else if (result.error === "affected") setImpact({ key: JSON.stringify(periods), affected: result.affected });
+        else toast.error(t("errors.rejected"));
       } catch {
         toast.error(t("errors.failed"));
       }
@@ -193,6 +200,8 @@ export function HoursEditor({
       </ul>
 
       </FormSection>
+
+      {impact && <AffectedBookingsNotice affected={impact.affected} pending={pending} onBack={() => setImpact(null)} onConfirm={() => save(impact.affected.count)} />}
 
       <SaveBar
         dirty={dirty}

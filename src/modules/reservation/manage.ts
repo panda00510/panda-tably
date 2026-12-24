@@ -356,19 +356,18 @@ export async function moveReservation(
     .filter((t) => t.capacityMax >= r.partySize && !busy.has(t.id))
     .sort((a, b) => Number(b.id === old?.tableId) - Number(a.id === old?.tableId) || a.capacityMax - b.capacityMax || a.id - b.id);
 
-  let taken: number | null = null;
+  let taken: { id: number } | null = null; // 新占用
   for (const table of candidates) {
     try {
       if (old && table.id === old.tableId) {
-        await tx.transaction(async (sp) => {
+        taken = await tx.transaction(async (sp) => {
           await releaseBlock(old.id, sp);
-          await createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: r.id }, sp);
+          return createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: r.id }, sp);
         });
       } else {
-        await createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: r.id }, tx);
+        taken = await createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: r.id }, tx);
         if (old) await releaseBlock(old.id, tx);
       }
-      taken = table.id;
       break;
     } catch (e) {
       if (!(e instanceof TableSlotTakenError || e instanceof TableNotFoundError)) throw e; // 被别人抢先占了（或桌刚被归档）：换下一张
@@ -395,8 +394,8 @@ export async function moveReservation(
         partySize: r.partySize,
         confirmUrl: confirmationUrl(r.publicCode),
       },
-      // 客人来回改（A→B→A→B）时第二次到 B 也要发：带上次数。
-      dedupeKey: `reservation:${r.id}:rescheduled:${startAt.getTime()}${guestChanges === undefined ? "" : `:${guestChanges}`}`,
+      // 每次真的挪动都要发（来回改 A→B→A→B 时第二次到 B 也要）：用这次新建的占用区分。没挪动的在调用方就返回了，走不到这里。
+      dedupeKey: `reservation:${r.id}:rescheduled:${taken.id}`,
     },
     tx,
   );

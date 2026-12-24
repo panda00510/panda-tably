@@ -1,6 +1,6 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { ArrowRightLeft, Check } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,11 +32,15 @@ export const useRememberedVisit = (token: string | undefined) =>
     () => null,
   );
 
-/** 这一餐结束了：感谢 + 实收。没有任何点单按钮。查不到（超过半天、换过桌）时显示 fallback。 */
+/**
+ * 这一餐结束了：感谢 + 实收。换了桌（D41）则只说换到哪桌、请扫那桌的码。
+ * 两种都没有任何点单按钮。查不到（超过半天）时显示 fallback。
+ */
 export function VisitEnded({ token, sessionKey, fallback }: { token: string; sessionKey: string; fallback?: ReactNode }) {
   const t = useTranslations("Guest.ended");
+  const tMoved = useTranslations("Guest.moved");
   // undefined = 加载中；null = 查不到这一餐；paid 为 null = 没收款就关台了
-  const [visit, setVisit] = useState<{ paid: GuestQuote | null } | null | undefined>(undefined);
+  const [visit, setVisit] = useState<{ paid: GuestQuote | null } | { movedTo: string } | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
@@ -45,7 +49,7 @@ export function VisitEnded({ token, sessionKey, fallback }: { token: string; ses
       .then(async (res) => {
         if (res.status === 404) return live && setVisit(null);
         if (!res.ok) throw new Error(String(res.status));
-        const data = (await res.json()) as { paid: GuestQuote | null };
+        const data = (await res.json()) as { paid: GuestQuote | null } | { movedTo: string };
         if (live) setVisit(data);
       })
       .catch(() => {
@@ -58,6 +62,26 @@ export function VisitEnded({ token, sessionKey, fallback }: { token: string; ses
   }, [token, sessionKey, attempt]);
 
   if (visit === null && fallback) return fallback;
+  // 结果回来前不知道是结束了还是换桌了，先放骨架；重试过一次还连不上，就按结束页显示，不永远停在骨架。
+  if (visit === undefined && attempt < 2)
+    return (
+      <div aria-busy className="mx-auto flex max-w-sm flex-col items-center px-6 py-14">
+        <Skeleton className="size-16 rounded-full" />
+        <Skeleton className="mt-6 h-8 w-48" />
+        <Skeleton className="mt-3 h-5 w-full" />
+        <Skeleton className="mt-7 h-32 w-full rounded-2xl" />
+      </div>
+    );
+  if (visit && "movedTo" in visit)
+    return (
+      <div className="mx-auto flex max-w-sm flex-col items-center px-6 py-14 text-center">
+        <div className="flex size-16 items-center justify-center rounded-full bg-brand-soft text-brand">
+          <ArrowRightLeft aria-hidden className="size-8" />
+        </div>
+        <h1 className="mt-6 font-display text-2xl font-semibold tracking-tight text-balance">{tMoved("title", { code: visit.movedTo })}</h1>
+        <p className="mt-2 text-muted-foreground text-pretty">{tMoved("body")}</p>
+      </div>
+    );
   return (
     <div className="mx-auto flex max-w-sm flex-col items-center px-6 py-14 text-center">
       <div className="flex size-16 items-center justify-center rounded-full bg-brand-soft text-brand animate-in zoom-in-75 motion-reduce:animate-none">

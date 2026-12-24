@@ -1,4 +1,5 @@
-import { and, asc, eq, like, lte, sql } from "drizzle-orm";
+import { and, asc, eq, like, lt, lte, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { ANONYMISED_NAME } from "@/lib/anonymised";
 import { db, type Db } from "@/lib/db";
@@ -66,8 +67,13 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 /**
  * 领取一条到期的通知：把 next_attempt_at 推到租约到期时间，立刻提交。
  * `FOR UPDATE SKIP LOCKED` + 「已领取的不再到期」让同一行同一时刻只归一个 worker。
+ *
+ * D42：同一收件人按入队顺序（id）发。前面还有 pending 的（到期未发、发送中、退避中都算）就不领后面的，
+ * 否则客人可能先收到「已取消」再收到「已确认」；前一条 sent 或 dead 后自然放行。别的收件人不受影响。
+ * 查前面那几条不带 dedupeKeyPrefix：顺序是按收件人的，和按业务分流无关。
  */
 function claimNext(dueAt: Date, leaseUntil: Date, dedupeKeyPrefix: string | undefined) {
+  const earlier = alias(notificationOutbox, "earlier");
   return db.transaction(async (tx) => {
     const [row] = await tx
       .select()
@@ -78,11 +84,25 @@ function claimNext(dueAt: Date, leaseUntil: Date, dedupeKeyPrefix: string | unde
           eq(notificationOutbox.status, "pending"),
           lte(notificationOutbox.nextAttemptAt, dueAt),
           dedupeKeyPrefix ? like(notificationOutbox.dedupeKey, `${dedupeKeyPrefix.replace(/[\\%_]/g, "\\$&")}%`) : undefined,
+          notExists(
+            tx
+              .select({ id: earlier.id })
+              .from(earlier)
+              .where(
+                and(
+                  eq(earlier.brandId, CURRENT_BRAND_ID),
+                  eq(earlier.status, "pending"),
+                  eq(earlier.recipient, notificationOutbox.recipient),
+                  lt(earlier.id, notificationOutbox.id),
+                ),
+              ),
+          ),
         ),
       )
       .orderBy(asc(notificationOutbox.nextAttemptAt), asc(notificationOutbox.id))
       .limit(1)
-      .for("update", { skipLocked: true });
+      // of：只锁要领取的这一行。
+      .for("update", { of: notificationOutbox, skipLocked: true });
     if (row) await tx.update(notificationOutbox).set({ nextAttemptAt: leaseUntil }).where(eq(notificationOutbox.id, row.id));
     return row;
   });

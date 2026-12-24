@@ -11,7 +11,7 @@ import { getEndedVisit, guestAddLine, guestPoll, guestRequest, guestSubmit } fro
 import { markLineServed, listKitchenTickets } from "./kitchen";
 import { listGuestRequests, RequestNotFoundError, resolveRequest, setServiceRequest } from "./requests";
 import { orderBatches, serviceRequests, tableSessions } from "./schema";
-import { clearSession, closeSession, getFloor, openTable } from "./service";
+import { clearSession, closeSession, getFloor, moveSession, openTable } from "./service";
 
 // 桌边请求（D31）和这一拨客人的会话凭据（M7.4）。
 
@@ -147,5 +147,23 @@ describe("notes and the session a page belongs to", () => {
     expect(await getEndedVisit(token, "nonsense")).toBeNull();
     expect(await getEndedVisit(token, next.guestKey)).toBeNull();
     expect(await getEndedVisit(token, old, new Date(Date.now() + 13 * 3_600_000))).toBeNull();
+  });
+});
+
+describe("an old page after the party moved tables (D41)", () => {
+  test("says which table while open, shows the visit once closed, and only within the same branch", async () => {
+    const { branchId, session, token } = await setup();
+    const other = await setup();
+    const area = await createArea(branchId, { name: { en: "Patio" } });
+    const next = await createTable(branchId, { areaId: area.id, code: "R2", capacityMax: 4 });
+    await moveSession(branchId, session.id, next.id);
+
+    expect(await getEndedVisit(token, session.guestKey)).toEqual({ movedTo: "R2" });
+    expect(await getEndedVisit(next.qrToken, session.guestKey)).toBeNull(); // 就在这张桌用餐中
+    expect(await getEndedVisit(other.token, session.guestKey)).toBeNull(); // 别店的码配本店的凭据
+
+    await closeSession(branchId, session.id);
+    expect(await getEndedVisit(token, session.guestKey)).toEqual({ sessionId: session.id, branchId });
+    expect(await getEndedVisit(other.token, session.guestKey)).toBeNull();
   });
 });

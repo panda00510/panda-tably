@@ -206,3 +206,17 @@ async function expectBillRow(bill: ReturnType<Page["getByRole"]>, label: string,
   await expect(bill.getByText(label, { exact: true })).toBeVisible();
   await expect(bill.locator("dt", { hasText: label }).locator("xpath=following-sibling::dd[1]")).toHaveText(amount);
 }
+
+// 换语种时根布局整个重建，暗色不能丢。
+test("暗色下切换语言仍是暗色", async ({ page }) => {
+  const html = page.locator("html");
+  await page.goto("/login");
+  await page.getByRole("button", { name: msg("en", "ThemeToggle.switchToDark"), exact: true }).click();
+  await expect(html).toHaveClass(/\bdark\b/);
+  await page.getByRole("combobox", { name: msg("en", "LocaleSwitcher.label"), exact: true }).selectOption("zh");
+  await expect(html).toHaveAttribute("lang", "zh");
+  await expect(html).toHaveClass(/\bdark\b/);
+  await page.getByRole("combobox", { name: msg("zh", "LocaleSwitcher.label"), exact: true }).selectOption("en");
+  await expect(html).toHaveAttribute("lang", "en");
+  await expect(html).toHaveClass(/\bdark\b/);
+});

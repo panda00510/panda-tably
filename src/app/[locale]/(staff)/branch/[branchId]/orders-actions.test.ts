@@ -1,5 +1,7 @@
 import { inArray } from "drizzle-orm";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { GET as getOrders } from "@/app/api/branch/[branchId]/orders/route";
 import { db, pool } from "@/lib/db";
 import { createStaff, type Staff } from "@/modules/auth";
 import { staffUsers } from "@/modules/auth/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
@@ -10,10 +12,10 @@ import { createBranch } from "@/modules/branches";
 import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createCategory, createItem } from "@/modules/hq-menu";
 import { menuCategories, menuItems } from "@/modules/hq-menu/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
-import { addCartLine, listOrders, markLineServed, openTable, submitCart } from "@/modules/qr-ordering";
+import { addCartLine, listOrders, listStaffOrders, markLineServed, openTable, submitCart } from "@/modules/qr-ordering";
 import { orderBatches, tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 
-// 桌台面板的 server action（退菜 D34）：真实的登录会话和权限检查，只把 cookie 和跳转换成假的。
+// 桌台面板的轮询接口和 server action（退菜 D34）：真实的登录会话和权限检查，只把 cookie 和跳转换成假的。
 const session = vi.hoisted(() => ({ token: "" }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => (session.token ? { value: session.token } : undefined) }),
@@ -28,7 +30,7 @@ vi.mock("next/navigation", async (original) => ({
     throw new Error("NEXT_FORBIDDEN");
   },
 }));
-const { cancelDishAction, loadOrdersAction, loadStaffMenuAction, submitStaffOrderAction } = await import("./actions");
+const { cancelDishAction, loadStaffMenuAction, submitStaffOrderAction } = await import("./actions");
 
 const suffix = Math.random().toString(36).slice(2, 8);
 const branchIds: number[] = [];
@@ -82,23 +84,40 @@ afterAll(async () => {
 const cancel = (expectedRemaining: number, branch = branchId) =>
   cancelDishAction(branch, sessionId, { lineId, quantity: 1, expectedRemaining, reason: "wrong_order", requestKey: key() });
 
+async function loadOrders(branch: number) {
+  const res = await getOrders(new Request(`http://test/x?session=${sessionId}`), { params: Promise.resolve({ branchId: String(branch) }) });
+  return { status: res.status, ...(await res.json()) };
+}
+
 describe("table panel actions", () => {
   test("not signed in, or signed in at another branch: nothing is read or changed", async () => {
     session.token = "";
-    await expect(loadOrdersAction(branchId, sessionId)).rejects.toThrow("NEXT_REDIRECT");
+    expect(await loadOrders(branchId)).toEqual({ status: 401, error: "unauthorized" });
     await expect(cancel(3)).rejects.toThrow("NEXT_REDIRECT");
     session.token = tokens.outsider;
-    await expect(loadOrdersAction(branchId, sessionId)).rejects.toThrow("NEXT_FORBIDDEN");
+    expect(await loadOrders(branchId)).toEqual({ status: 403, error: "forbidden" });
     await expect(cancel(3)).rejects.toThrow("NEXT_FORBIDDEN");
     // 用自己的门店号去碰别店的桌：按不存在处理
-    expect(await loadOrdersAction(branchIds[1]!, sessionId)).toMatchObject({ orders: [] });
+    expect(await loadOrders(branchIds[1]!)).toMatchObject({ status: 200, orders: [] });
     expect(await cancel(3, branchIds[1]!)).toMatchObject({ ok: false, error: "not_found", view: { orders: [] } });
     expect((await listOrders(sessionId))[0]!.lines[0]).toMatchObject({ cancelled: 0 });
   });
 
+  test("reading the orders does not wait for whoever holds the session row (ordering, paying)", async () => {
+    const holder = new Client({ connectionString: process.env.DATABASE_URL });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select id from table_sessions where id = $1 for update", [sessionId]);
+      expect(await listStaffOrders(branchId, sessionId)).toHaveLength(1);
+    } finally {
+      await holder.end(); // 断开连接即回滚，锁放掉
+    }
+  });
+
   test("any staff cancels what isn't served yet, and who did it is taken from the login", async () => {
     session.token = tokens.staff;
-    expect(await loadOrdersAction(branchId, sessionId)).toMatchObject({ canCancelServed: false, orders: [{ seq: 1, byStaff: false }] });
+    expect(await loadOrders(branchId)).toMatchObject({ canCancelServed: false, orders: [{ seq: 1, byStaff: false }] });
     expect(await cancel(3)).toMatchObject({ ok: true, view: { orders: [{ lines: [{ remaining: 2 }] }] } });
     expect((await listOrders(sessionId))[0]!.lines[0]!.cancellations[0]!.cancelledBy).toBe(staffIds[0]);
   });
@@ -117,7 +136,7 @@ describe("table panel actions", () => {
     expect(await submitStaffOrderAction(branchId, sessionId, order())).toMatchObject({ ok: true, seq: 2 });
     const batches = await listOrders(sessionId);
     expect(batches.map((b) => b.placedBy)).toEqual([null, staffIds[0]]);
-    expect(await loadOrdersAction(branchId, sessionId)).toMatchObject({ orders: [{ byStaff: false }, { byStaff: true }] });
+    expect(await loadOrders(branchId)).toMatchObject({ orders: [{ byStaff: false }, { byStaff: true }] });
   });
 
   test("served: refused for staff, allowed for the branch manager", async () => {

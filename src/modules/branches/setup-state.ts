@@ -18,8 +18,8 @@ export async function getSetupState(branchId: number): Promise<SetupState> {
   return row ?? NONE;
 }
 
-export async function markSetup(branchId: number, mark: SetupMark): Promise<void> {
-  await db
+export async function markSetup(branchId: number, mark: SetupMark, exec: Pick<typeof db, "insert"> = db): Promise<void> {
+  await exec
     .insert(branchSetup)
     .values({ branchId, brandId: CURRENT_BRAND_ID, [mark]: new Date() })
     .onConflictDoUpdate({ target: branchSetup.branchId, set: { [mark]: sql`coalesce(${branchSetup[mark]}, now())` } });

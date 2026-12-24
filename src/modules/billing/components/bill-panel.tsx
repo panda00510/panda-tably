@@ -59,8 +59,11 @@ export function BillPanel({
       .then((r) => {
         if (!alive) return;
         if (!r) setError("failed");
-        else if (r.ok) setBill(r.bill);
-        else setError(r.error);
+        else if (r.ok) {
+          // 账单换了，之前看过的未出菜名单就作废：下次付款由服务端重新检查。
+          setBill(r.bill);
+          setUnserved(null);
+        } else setError(r.error);
       });
     return () => {
       alive = false;
@@ -123,6 +126,8 @@ export function BillPanel({
     }
     if (r.error === "stale") {
       setBill(r.bill);
+      // 期间又下了单：留着名单的话，下一次点付款会带着 confirmUnserved 直接关台，新加的菜从厨房消失。
+      setUnserved(null);
       return setStale(true);
     }
     setError(r.error);

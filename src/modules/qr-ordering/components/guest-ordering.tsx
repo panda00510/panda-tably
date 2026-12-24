@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { toast } from "sonner";
 import { useBackClose } from "@/components/use-back-close";
 import { localize } from "@/i18n/localized-text";
+import { POLL_MS, POLL_TIMEOUT_MS } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 import type { GuestCategory, GuestDish, GuestRequest, GuestState } from "../guest-types";
 import { CartSheet, type SheetTab } from "./cart-sheet";
@@ -20,10 +21,9 @@ import { ServiceSheet } from "./service-sheet";
 import { useMoney } from "./use-money";
 import { rememberVisit, VisitEnded } from "./visit-ended";
 
-const POLL_MS = 4000;
-
-async function fetchState(token: string, sessionKey: string): Promise<PollResult> {
-  const res = await fetch(`/api/t/${encodeURIComponent(token)}/state?s=${encodeURIComponent(sessionKey)}`, { cache: "no-store" });
+export async function fetchState(token: string, sessionKey: string): Promise<PollResult> {
+  // 超时抛错，GuestStore 按一次失败算；不设上限的话挂起的请求会让轮询一直停着。
+  const res = await fetch(`/api/t/${encodeURIComponent(token)}/state?s=${encodeURIComponent(sessionKey)}`, { cache: "no-store", signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
   if (res.status === 404 || res.status === 410) return { status: "closed" };
   if (res.status === 429) return { status: "limited" };
   if (!res.ok) return { status: "error" };

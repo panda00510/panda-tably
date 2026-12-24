@@ -13,9 +13,9 @@ const prefix = `wk${Math.random().toString(36).slice(2, 8)}:`;
 const PHONE = "+6590000303"; // 只有本文件使用的号码
 let n = 0;
 const params = { guestName: "A", branchName: "B", startAt: "2026-12-18T11:00:00.000Z", timeZone: "Asia/Singapore", partySize: 2, publicCode: "0123456789abcdef01234567" };
-const enqueue = async () => {
+const enqueue = async (recipient = PHONE) => {
   const dedupeKey = `${prefix}${++n}`;
-  await enqueueNotification({ channel: "whatsapp", recipient: PHONE, template: "reservation_confirmed", locale: "en", params, dedupeKey }, db);
+  await enqueueNotification({ channel: "whatsapp", recipient, template: "reservation_confirmed", locale: "en", params, dedupeKey }, db);
   return dedupeKey;
 };
 const mine = () => db.select().from(notificationOutbox).where(like(notificationOutbox.dedupeKey, `${prefix}%`));
@@ -96,7 +96,7 @@ describe("runWorker", () => {
 
   test("a failing adapter backs off through the outbox (one attempt, not a hot loop) and a permanent failure goes dead", async () => {
     const flaky = await enqueue();
-    const rejected = await enqueue();
+    const rejected = await enqueue("+6590000304"); // 另一个收件人：同一个人的后一条要等前一条发完（D42）
     let calls = 0;
     const adapter: WhatsAppAdapter = {
       send: async (m) => {

@@ -127,7 +127,8 @@ describe("processDueNotifications", () => {
   });
 
   test("several workers running at once never deliver the same row twice (claim with FOR UPDATE SKIP LOCKED)", async () => {
-    const keys = await Promise.all(Array.from({ length: 12 }, () => enqueue()));
+    // 各发给不同的人：同一收件人的要排队（见下面的顺序用例），这里要的是多条可同时领取的。
+    const keys = await Promise.all(Array.from({ length: 12 }, (_, i) => enqueue({ recipient: `+65900011${String(i).padStart(2, "0")}` })));
     const sent: string[] = [];
     const slow: WhatsAppAdapter = {
       async send(m) {
@@ -144,6 +145,64 @@ describe("processDueNotifications", () => {
     expect(results.reduce((a, r) => a + r.sent, 0)).toBe(12);
     expect(results.filter((r) => r.sent > 0).length).toBeGreaterThan(1); // 确实是多个 worker 分着做的
     for (const k of keys) expect((await row(k)).attempts).toBe(1);
+  });
+
+  test("one recipient gets messages in queue order: nothing overtakes one that is backing off; others are not held up", async () => {
+    const first = await enqueue({ recipient: "+6590001201" });
+    const second = await enqueue({ recipient: "+6590001201" });
+    const other = await enqueue({ recipient: "+6590001202" });
+    const sent: string[] = [];
+    let failing = true;
+    const adapter: WhatsAppAdapter = {
+      async send(m) {
+        if (failing && m.idempotencyKey === first) throw new Error("provider 503");
+        sent.push(m.idempotencyKey);
+        return { providerMessageId: `q-${m.idempotencyKey}` };
+      },
+    };
+    const now = later();
+    expect(await processDueNotifications({ adapter, now, dedupeKeyPrefix: prefix })).toEqual({ sent: 1, retried: 1, dead: 0 });
+    // 第一条还在退避：第二条早已到期也不发。
+    expect(await processDueNotifications({ adapter, now: new Date(now.getTime() + 1), dedupeKeyPrefix: prefix })).toEqual({ sent: 0, retried: 0, dead: 0 });
+    expect(sent).toEqual([other]);
+    failing = false;
+    await processDueNotifications({ adapter, now: new Date(now.getTime() + backoffMs(1)), dedupeKeyPrefix: prefix });
+    expect(sent).toEqual([other, first, second]);
+  });
+
+  test("once the earlier message is dead, the later one goes out", async () => {
+    const first = await enqueue({ recipient: "+6590001301" });
+    const second = await enqueue({ recipient: "+6590001301" });
+    const adapter: WhatsAppAdapter = {
+      async send(m) {
+        if (m.idempotencyKey === first) throw new PermanentDeliveryError("rejected");
+        return { providerMessageId: `d-${m.idempotencyKey}` };
+      },
+    };
+    expect(await processDueNotifications({ adapter, now: later(), dedupeKeyPrefix: prefix })).toEqual({ sent: 1, retried: 0, dead: 1 });
+    expect(await row(second)).toMatchObject({ status: "sent" });
+  });
+
+  test("concurrent workers keep each recipient's order and never deliver twice", async () => {
+    const queues: Record<string, string[]> = { "+6590001401": [], "+6590001402": [], "+6590001403": [] };
+    for (let i = 0; i < 4; i++) for (const [recipient, keys] of Object.entries(queues)) keys.push(await enqueue({ recipient }));
+    const sent: { to: string; key: string }[] = [];
+    const slow: WhatsAppAdapter = {
+      async send(m) {
+        // 越靠前的发得越慢：后一条一旦被提前领走，就会抢在前面送达。
+        const position = queues[m.to]!.indexOf(m.idempotencyKey);
+        await new Promise((r) => setTimeout(r, 40 - position * 10));
+        sent.push({ to: m.to, key: m.idempotencyKey });
+        return { providerMessageId: `c-${m.idempotencyKey}` };
+      },
+    };
+    const now = later();
+    // 队头都在发送中时，别的 worker 这一轮会空手退出；多跑几轮直到发完。
+    for (let round = 0; round < 12 && sent.length < 12; round++) {
+      await Promise.all(Array.from({ length: 4 }, () => processDueNotifications({ adapter: slow, now, dedupeKeyPrefix: prefix })));
+    }
+    expect(sent).toHaveLength(12);
+    for (const [recipient, keys] of Object.entries(queues)) expect(sent.filter((s) => s.to === recipient).map((s) => s.key)).toEqual(keys);
   });
 
   /** 发送时停住，等测试放行。 */

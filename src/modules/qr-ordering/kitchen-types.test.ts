@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { isRepeatTap, takeNewTickets, type KitchenState, type KitchenTicket } from "./kitchen-types";
+import { describe, expect, test, vi } from "vitest";
+import { isRepeatTap, settleAction, takeNewTickets, type KitchenState, type KitchenTicket } from "./kitchen-types";
 import { parseSoundPref } from "@/lib/alert-sound";
 
 const ticket = (id: number): KitchenTicket => ({ id, seq: id, tableId: 1, tableCode: "A1", createdAt: id, servedAt: null, lines: [] });
@@ -49,5 +49,21 @@ describe("double taps on the kitchen screen", () => {
     expect(isRepeatTap(first, { ...first, at: 250, y: 360 })).toBe(false); // 另一道菜
     expect(isRepeatTap(first, { ...first, at: 600 })).toBe(false);
     expect(isRepeatTap(first, { ...first, at: 250, x: 0, y: 0, detail: 0 })).toBe(false); // 键盘
+  });
+});
+
+describe("after a kitchen action", () => {
+  test("a failed one only puts the list back: the old server time must not reset the clock", () => {
+    const before: KitchenState = { now: 1, open: [], served: [] };
+    const receive = vi.fn();
+    const restore = vi.fn();
+    settleAction(null, before, receive, restore);
+    expect(receive).not.toHaveBeenCalled();
+    expect(restore).toHaveBeenCalledWith(before);
+
+    const state: KitchenState = { now: 2, open: [], served: [] };
+    settleAction({ ok: false, reason: "cancelled", state }, before, receive, restore);
+    expect(receive).toHaveBeenCalledWith(state);
+    expect(restore).toHaveBeenCalledTimes(1);
   });
 });

@@ -51,3 +51,27 @@ test.describe("菜品照片", () => {
     expect((await page.request.get(src)).status()).toBe(404);
   });
 });
+
+// 菜品编辑器：出错要有反应，没保存的内容不能悄悄丢。
+test.describe("菜品编辑器", () => {
+  test.use({ storageState: authFile("admin") });
+
+  test("缺价格点保存有提示并跳到价格框；填了内容点侧栏链接先问", async ({ page }) => {
+    await page.goto("/hq/menu/items/new");
+    const name = page.getByLabel(msg("en", "ItemEditor.nameIn", { language: "English" }), { exact: true });
+    await name.fill("Unsaved dish");
+    await page.getByRole("button", { name: msg("en", "ItemEditor.create"), exact: true }).click();
+    await expect(page.getByText(msg("en", "ItemEditor.errors.fix"), { exact: true })).toBeVisible();
+    await expect(page.getByLabel(msg("en", "ItemEditor.price"), { exact: true })).toBeFocused();
+
+    let asked = "";
+    page.once("dialog", (dialog) => {
+      asked = dialog.message();
+      void dialog.dismiss();
+    });
+    await page.getByRole("link", { name: msg("en", "StaffShell.dashboard"), exact: true }).click();
+    expect(asked).toBe(msg("en", "SaveBar.leave"));
+    await expect(page).toHaveURL(/\/hq\/menu\/items\/new$/);
+    await expect(name).toHaveValue("Unsaved dish");
+  });
+});

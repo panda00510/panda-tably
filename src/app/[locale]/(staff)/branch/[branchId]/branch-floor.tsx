@@ -14,10 +14,11 @@ import { StaffOrderPicker, TableOrders, type StaffOrderActions, type TableOrders
  */
 export function BranchFloor({
   billActions,
+  ordersUrl,
   orderActions,
   addActions,
   ...props
-}: Omit<ComponentProps<typeof FloorBoard>, "renderBill" | "renderOrders" | "renderAdd"> & { billActions: BillActions; orderActions: TableOrdersActions; addActions: StaffOrderActions }) {
+}: Omit<ComponentProps<typeof FloorBoard>, "renderBill" | "renderOrders" | "renderAdd"> & { billActions: BillActions; ordersUrl: string; orderActions: TableOrdersActions; addActions: StaffOrderActions }) {
   const t = useTranslations("FloorBoard");
   return (
     <FloorBoard
@@ -29,6 +30,7 @@ export function BranchFloor({
         <TableOrders
           sessionId={sessionId}
           tableCode={table.code}
+          pollUrl={`${ordersUrl}?session=${sessionId}`}
           actions={orderActions}
           footer={
             <div className="flex gap-2">

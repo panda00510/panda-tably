@@ -4,14 +4,14 @@ import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { zonedParts } from "@/lib/time";
 import { listBlocks, listTables } from "@/modules/branch-tables";
-import { getBranch, getOpenIntervals } from "@/modules/branches";
+import { getBranch, getOpenIntervals, type OpenInterval } from "@/modules/branches";
 import { getAvailableSlots, type BookingRules } from "./availability";
 import { bookingRulesSchema, DEFAULT_BOOKING_RULES, type BookingRulesInput } from "./rules";
 import { reservationRules } from "./schema";
 
 /** 门店订座规则；没保存过就是默认值。 */
-export async function getBookingRules(branchId: number): Promise<Required<BookingRules>> {
-  const [row] = await db
+export async function getBookingRules(branchId: number, exec: Pick<typeof db, "select"> = db): Promise<Required<BookingRules>> {
+  const [row] = await exec
     .select()
     .from(reservationRules)
     .where(and(eq(reservationRules.brandId, CURRENT_BRAND_ID), eq(reservationRules.branchId, branchId)));
@@ -21,14 +21,18 @@ export async function getBookingRules(branchId: number): Promise<Required<Bookin
 }
 
 /** 保存订座规则（整组覆盖）。入参不可信，不合法抛 ZodError；门店不存在抛 Error。只影响之后的新预订，已有预订不动。 */
-export async function updateBookingRules(branchId: number, input: unknown): Promise<Required<BookingRules>> {
+export async function updateBookingRules(
+  branchId: number,
+  input: unknown,
+  exec: Pick<typeof db, "select" | "insert"> = db,
+): Promise<Required<BookingRules>> {
   const rules: BookingRulesInput = bookingRulesSchema.parse(input);
-  if (!(await getBranch(branchId))) throw new Error(`Branch ${branchId} not found`);
-  await db
+  if (!(await getBranch(branchId, exec))) throw new Error(`Branch ${branchId} not found`);
+  await exec
     .insert(reservationRules)
     .values({ ...rules, branchId, brandId: CURRENT_BRAND_ID })
     .onConflictDoUpdate({ target: reservationRules.branchId, set: { ...rules, updatedAt: new Date() } });
-  return getBookingRules(branchId);
+  return getBookingRules(branchId, exec);
 }
 
 
@@ -50,22 +54,41 @@ export async function getBranchAvailability(
   const { branch, intervals, tables } = ctx;
   const rules = opts.staff ? staffRules(ctx.rules) : ctx.rules;
 
-  // 占用只需覆盖 [最早开门, 最晚打烊 + 清台缓冲)：之前开始、延续进窗口的占用天然与窗口相交。
-  const windowStart = new Date(Math.min(...intervals.map((i) => i.start.getTime())));
-  const windowEnd = new Date(Math.max(...intervals.map((i) => i.end.getTime())) + rules.turnoverMinutes * 60_000);
-  const blocks = await listBlocks(branchId, { start: windowStart, end: windowEnd });
+  const blocks = await listBlocks(branchId, blockWindow(intervals, rules));
 
-  return getAvailableSlots({
+  return daySlots(
+    { timeZone: branch.timezone, rules, intervals, tables },
     date,
     partySize,
-    timeZone: branch.timezone,
     now,
-    rules,
-    intervals,
-    tables: tables.map((t) => ({ id: t.id, capacity: t.capacityMax })),
-    blocks: blocks
-      .filter((b) => !(opts.ignoreReservationId !== undefined && b.source === "reservation" && b.refId === opts.ignoreReservationId))
-      .map((b) => ({ tableId: b.tableId, start: b.during.start, end: b.during.end })),
+    blocks.filter((b) => !(opts.ignoreReservationId !== undefined && b.source === "reservation" && b.refId === opts.ignoreReservationId)),
+  );
+}
+
+/** 占用只需覆盖 [最早开门, 最晚打烊 + 清台缓冲)：之前开始、延续进窗口的占用天然与窗口相交。intervals 不能为空。 */
+export const blockWindow = (intervals: readonly OpenInterval[], rules: Required<BookingRules>) => ({
+  start: new Date(Math.min(...intervals.map((i) => i.start.getTime()))),
+  end: new Date(Math.max(...intervals.map((i) => i.end.getTime())) + rules.turnoverMinutes * 60_000),
+});
+
+/**
+ * 数据库行 → 某个营业日的可订起点。getBranchAvailability 和往后找日子（next-dates.ts）共用。
+ * blocks 可以多给别的日子的：和这天的时段不相交的占用不影响结果。
+ */
+export function daySlots(
+  day: { timeZone: string; rules: Required<BookingRules>; intervals: OpenInterval[]; tables: Awaited<ReturnType<typeof listTables>> },
+  date: string,
+  partySize: number,
+  now: Date,
+  blocks: Awaited<ReturnType<typeof listBlocks>>,
+): Date[] {
+  return getAvailableSlots({
+    ...day,
+    date,
+    partySize,
+    now,
+    tables: day.tables.map((t) => ({ id: t.id, capacity: t.capacityMax })),
+    blocks: blocks.map((b) => ({ tableId: b.tableId, start: b.during.start, end: b.during.end })),
   });
 }
 

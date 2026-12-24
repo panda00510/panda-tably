@@ -128,3 +128,12 @@ export function applyAcknowledge(state: KitchenState, lineId: number, at: number
   if (!ticket) return state;
   return place(state, { ...ticket, lines: ticket.lines.map((l) => (l.id === lineId ? { ...l, unseen: null } : l)) }, at);
 }
+
+/**
+ * 操作有了结果之后落到界面上：服务端给了列表就整份收下（连带校时钟、判断提示音）；
+ * 失败时只把列表退回操作前的那份——它的 now 是旧的，拿去校时钟会让单子看起来变新、超时的红色变回正常。
+ */
+export function settleAction(result: KitchenActionResult | null, before: KitchenState, receive: (state: KitchenState) => void, restore: (state: KitchenState) => void) {
+  if (result) receive(result.state);
+  else restore(before);
+}

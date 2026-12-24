@@ -95,10 +95,13 @@ test("空门店按清单做完，食客就能订座", async ({ page, browser }) 
     await guest.getByRole("button", { name: t("Booking.confirm"), exact: true }).click();
     await expect(guest.getByRole("heading", { name: t("Booking.success.title.confirmed") })).toBeVisible();
 
-    // 收尾：停业这家店。
+    // 收尾：停业这家店。刚订的那条还没到，先列名单，确认后才停（D40）。
     await page.goto(`/hq/branches/${branchPath.split("/").pop()}`);
     await page.getByRole("button", { name: t("BranchActive.pause"), exact: true }).click();
     await page.getByRole("button", { name: t("BranchActive.confirmPause"), exact: true }).click();
+    const notice = page.getByRole("alert").filter({ hasText: t("AffectedBookings.body") });
+    await expect(notice.getByText("E2E Setup", { exact: true })).toBeVisible();
+    await notice.getByRole("button", { name: t("BranchActive.pauseAnyway"), exact: true }).click();
     await expect(page.getByRole("button", { name: t("BranchActive.reopen"), exact: true })).toBeVisible();
   } finally {
     await guestContext.close();

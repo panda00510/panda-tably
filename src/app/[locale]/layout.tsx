@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
+import { THEME_INIT_SCRIPT } from "@/components/theme";
+import { ThemeKeeper } from "@/components/theme-toggle";
 import { routing } from "@/i18n/routing";
 import "../globals.css";
 
@@ -25,9 +27,6 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("title"), description: t("description") };
 }
 
-// 在首屏渲染前同步应用已保存（或系统偏好）的暗色主题，避免暗色模式刷新时白屏闪烁。
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("panda-tably-theme");var d=t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);if(d)document.documentElement.classList.add("dark");}catch(e){}})();`;
-
 export default async function RootLayout({ children }: LayoutProps<"/[locale]">) {
   const locale = await getLocale();
 
@@ -37,6 +36,7 @@ export default async function RootLayout({ children }: LayoutProps<"/[locale]">)
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
+        <ThemeKeeper />
         <NextIntlClientProvider>{children}</NextIntlClientProvider>
       </body>
     </html>

@@ -50,10 +50,10 @@ export class SlugTakenError extends Error {
 }
 
 /** 新建门店（总部后台；入参不可信，先校验）。slug 重复抛 SlugTakenError（由数据库唯一索引判定，并发安全）。 */
-export async function createBranch(input: z.input<typeof createBranchSchema>): Promise<Branch> {
+export async function createBranch(input: z.input<typeof createBranchSchema>, exec: Pick<typeof db, "insert"> = db): Promise<Branch> {
   const data = createBranchSchema.parse(input);
   try {
-    const [row] = await db
+    const [row] = await exec
       .insert(branches)
       .values({ ...data, brandId: CURRENT_BRAND_ID })
       .returning();
@@ -122,8 +122,8 @@ export async function getActiveBranchBySlug(slug: string): Promise<Branch | null
   return row ?? null;
 }
 
-export async function getWeeklyHours(branchId: number): Promise<WeeklyPeriod[]> {
-  const rows = await db
+export async function getWeeklyHours(branchId: number, exec: Pick<typeof db, "select"> = db): Promise<WeeklyPeriod[]> {
+  const rows = await exec
     .select({ weekday: branchHours.weekday, opensAt: branchHours.opensAt, closesAt: branchHours.closesAt })
     .from(branchHours)
     .where(and(eq(branchHours.brandId, CURRENT_BRAND_ID), eq(branchHours.branchId, branchId)))
@@ -140,11 +140,15 @@ const lockBranch = (tx: Pick<typeof db, "select">, branchId: number) =>
  * 整周替换营业时段（后台「保存营业时间」）。
  * 入参不可信：先过 weeklyHoursSchema（格式、重叠、跨午夜），不通过直接抛 ZodError，API 层转成 400。
  */
-export async function replaceWeeklyHours(branchId: number, input: unknown): Promise<WeeklyPeriod[]> {
+export async function replaceWeeklyHours(
+  branchId: number,
+  input: unknown,
+  exec: Pick<typeof db, "select" | "transaction"> = db,
+): Promise<WeeklyPeriod[]> {
   const periods = weeklyHoursSchema.parse(input);
-  if (!(await getBranch(branchId))) throw new Error(`Branch ${branchId} not found`);
+  if (!(await getBranch(branchId, exec))) throw new Error(`Branch ${branchId} not found`);
 
-  await db.transaction(async (tx) => {
+  await exec.transaction(async (tx) => {
     await lockBranch(tx, branchId);
     await tx
       .delete(branchHours)
@@ -153,7 +157,7 @@ export async function replaceWeeklyHours(branchId: number, input: unknown): Prom
       await tx.insert(branchHours).values(periods.map((p) => ({ ...p, branchId, brandId: CURRENT_BRAND_ID })));
     }
   });
-  return getWeeklyHours(branchId);
+  return getWeeklyHours(branchId, exec);
 }
 
 const isDate = (d: string) => z.iso.date().safeParse(d).success;
@@ -215,8 +219,13 @@ async function specialDatesOn(branchId: number, dates: string[]): Promise<Specia
  */
 export async function getOpenIntervals(branch: Branch, date: string): Promise<OpenInterval[]> {
   if (!isDate(date)) return [];
-  const [weekly, specials] = await Promise.all([getWeeklyHours(branch.id), specialDatesOn(branch.id, [date])]);
-  return resolveOpenIntervals(weekly, specials[0], date, branch.timezone);
+  return (await getOpenIntervalsByDate(branch, [date]))[0]!;
+}
+
+/** 同 getOpenIntervals，一次取多天（按 dates 的顺序返回；日期须已校验）。一共两条查询，和天数无关。 */
+export async function getOpenIntervalsByDate(branch: Branch, dates: string[]): Promise<OpenInterval[][]> {
+  const [weekly, specials] = await Promise.all([getWeeklyHours(branch.id), specialDatesOn(branch.id, dates)]);
+  return dates.map((date) => resolveOpenIntervals(weekly, specials.find((s) => s.date === date), date, branch.timezone));
 }
 
 /** [from, to]（含两端）里每个营业日的时间段，见 businessDays。一共两条查询，和天数无关。 */

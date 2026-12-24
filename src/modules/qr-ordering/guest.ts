@@ -1,9 +1,9 @@
-import { and, eq, gte, ne } from "drizzle-orm";
+import { and, eq, gte, or } from "drizzle-orm";
 import { z } from "zod";
 import { dbId, textInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { createRateLimiter } from "@/lib/rate-limit";
-import { getTableByToken } from "@/modules/branch-tables";
+import { getTable, getTableByToken } from "@/modules/branch-tables";
 import { getBranchMenu } from "@/modules/hq-menu";
 import {
   addCartLine,
@@ -199,8 +199,9 @@ export const guestPoll = (token: unknown, ip: string | undefined, sessionKey?: s
 const VISIT_SHOWN_MS = 12 * 60 * 60 * 1000;
 
 /**
- * 刚结束的这一餐（给结束页查实收）：要同时拿得出桌上的码和那一拨客人的会话凭据，且关台不超过 12 小时。
- * 对不上一律 null。
+ * 旧页面问「我这一餐怎么了」：要同时拿得出桌上的码和那一拨客人的会话凭据（随机 uuid，本身就是凭证），且是同一家门店。
+ * 已结束（关台不超过 12 小时）→ 会话，给结束页查实收；还开着但换到了别的桌（D41）→ 只给新桌号，绝不给新桌的 token。
+ * 对不上、或还开着且就在这张桌，一律 null。
  */
 export async function getEndedVisit(token: unknown, sessionKey: unknown, now = new Date()) {
   const key = z.uuid().safeParse(sessionKey);
@@ -208,8 +209,20 @@ export async function getEndedVisit(token: unknown, sessionKey: unknown, now = n
   const table = await getTableByToken(token);
   if (!table) return null;
   const [row] = await db
-    .select({ sessionId: tableSessions.id, branchId: tableSessions.branchId })
+    .select({ sessionId: tableSessions.id, tableId: tableSessions.tableId, status: tableSessions.status })
     .from(tableSessions)
-    .where(and(eq(tableSessions.tableId, table.id), eq(tableSessions.guestKey, key.data), ne(tableSessions.status, "open"), gte(tableSessions.closedAt, new Date(now.getTime() - VISIT_SHOWN_MS))));
-  return row ?? null;
+    .where(
+      and(
+        eq(tableSessions.branchId, table.branchId),
+        eq(tableSessions.guestKey, key.data),
+        // guest_key 没有索引：先收窄到还开着的和刚关的（各有索引），不扫这家店的全部历史。
+        or(eq(tableSessions.status, "open"), gte(tableSessions.closedAt, new Date(now.getTime() - VISIT_SHOWN_MS))),
+      ),
+    );
+  if (!row) return null;
+  if (row.status === "open") {
+    const moved = row.tableId === table.id ? null : await getTable(table.branchId, row.tableId);
+    return moved ? { movedTo: moved.code } : null;
+  }
+  return { sessionId: row.sessionId, branchId: table.branchId };
 }

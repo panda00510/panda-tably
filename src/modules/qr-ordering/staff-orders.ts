@@ -1,17 +1,19 @@
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import type { StaffOrder } from "./cancel-types";
 import { listOrders } from "./cart";
-import { lockSession, SessionNotFoundError } from "./service";
+import { tableSessions } from "./schema";
 
 /** 员工桌台面板里的已点菜品（退菜从这里做）。限定本店：别店的、不存在的会话返回空列表。 */
 export async function listStaffOrders(branchId: number, sessionId: number): Promise<StaffOrder[]> {
-  const orders = await db.transaction(async (tx) => {
-    await lockSession(tx, branchId, sessionId);
-    return listOrders(sessionId, tx);
-  }).catch((e) => {
-    if (e instanceof SessionNotFoundError) return [];
-    throw e;
-  });
+  // 只读、面板开着时每 4 秒一次：不锁会话行，免得和下单、结账排队。
+  const [session] = await db
+    .select({ id: tableSessions.id })
+    .from(tableSessions)
+    .where(and(eq(tableSessions.brandId, CURRENT_BRAND_ID), eq(tableSessions.branchId, branchId), eq(tableSessions.id, sessionId)));
+  if (!session) return [];
+  const orders = await listOrders(sessionId);
   return orders.map((o) => ({
     seq: o.seq,
     createdAt: o.createdAt.getTime(),

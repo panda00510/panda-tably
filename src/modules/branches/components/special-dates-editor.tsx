@@ -12,9 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { isoWeekdayOf, timeToMinutes } from "@/lib/time";
 import { findOverlap, type DayPeriod, type SpecialDate, type WeeklyPeriod } from "../hours";
+import { AffectedBookingsNotice, type AffectedBookings } from "./affected-bookings";
 import { TimeInput } from "./hours-editor";
 
-export type SaveSpecialDatesResult = { ok: true } | { ok: false; error: "invalid" };
+export type SaveSpecialDatesResult = { ok: true } | { ok: false; error: "invalid" } | { ok: false; error: "affected"; affected: AffectedBookings };
 
 type PeriodRow = DayPeriod & { key: number };
 type Row = { key: number; date: string; closed: boolean; periods: PeriodRow[]; note: string };
@@ -49,7 +50,7 @@ export function SpecialDatesEditor({
   weekly: WeeklyPeriod[];
   today: string;
   timeZone: string;
-  action: (entries: SpecialDate[]) => Promise<SaveSpecialDatesResult>;
+  action: (entries: SpecialDate[], confirmed?: number) => Promise<SaveSpecialDatesResult>;
 }) {
   const t = useTranslations("SpecialDates");
   const locale = useLocale();
@@ -100,7 +101,11 @@ export function SpecialDatesEditor({
     return { dateProblem, periodProblem, rowProblem, count, blocking: count + emptyDates };
   }, [rows, today, t]);
 
-  const dirty = JSON.stringify(toEntries(rows)) !== saved;
+  const current = JSON.stringify(toEntries(rows));
+  const dirty = current !== saved;
+  // 受影响预订的名单只对算它时的那份日期有效：一改就收起，确认作废。
+  const [impact, setImpact] = useState<{ key: string; affected: AffectedBookings } | null>(null);
+  if (impact && impact.key !== current) setImpact(null);
   const patch = (key: number, p: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
   const patchPeriod = (rowKey: number, key: number, p: Partial<DayPeriod>) =>
     setRows((rs) => rs.map((r) => (r.key === rowKey ? { ...r, periods: r.periods.map((x) => (x.key === key ? { ...x, ...p } : x)) } : r)));
@@ -124,15 +129,17 @@ export function SpecialDatesEditor({
     patch(r.key, { periods: [...r.periods, { key: nextKey++, opensAt: hhmm(close + 60), closesAt: hhmm(close + 240) }] });
   };
 
-  const save = () =>
+  const save = (confirmed?: number) =>
     startTransition(async () => {
       const entries = toEntries(rows);
       try {
-        const result = await action(entries);
+        const result = await action(entries, confirmed);
         if (result.ok) {
           setSaved(JSON.stringify(entries));
+          setImpact(null);
           toast.success(t("saved"));
-        } else toast.error(t("errors.rejected"));
+        } else if (result.error === "affected") setImpact({ key: JSON.stringify(entries), affected: result.affected });
+        else toast.error(t("errors.rejected"));
       } catch {
         toast.error(t("errors.failed"));
       }
@@ -268,6 +275,8 @@ export function SpecialDatesEditor({
         </div>
         </FormSection>
       )}
+
+      {impact && <AffectedBookingsNotice affected={impact.affected} pending={pending} onBack={() => setImpact(null)} onConfirm={() => save(impact.affected.count)} />}
 
       {/* 一个日期都没有、也没删过什么时，只留上面的空状态。 */}
       {(rows.length > 0 || dirty) && (

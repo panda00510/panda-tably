@@ -119,6 +119,7 @@ const ENTRIES: Record<string, Entry> = {
   "POST /api/notifications/whatsapp/status":  { level: "public", args: () => [req("/x", { method: "POST", body: "{}" })] }, // 签名校验
   "GET /api/branch/[branchId]/floor":         { level: "branch", args: (f) => [req("/x"), at({ branchId: String(f.a.id) })] },
   "GET /api/branch/[branchId]/kitchen":       { level: "branch", args: (f) => [req("/x"), at({ branchId: String(f.a.id) })] },
+  "GET /api/branch/[branchId]/orders":        { level: "branch", args: (f) => [req(`/x?session=${f.a.sessionId}`), at({ branchId: String(f.a.id) })], foreign: [(f) => [req(`/x?session=${f.b.sessionId}`), at({ branchId: String(f.a.id) })]] },
   "GET /(staff)/hq/export":                   { level: "hq", args: () => [req("/x?kind=daily"), at({ locale: "en" })] },
   "GET /(staff)/branch/[branchId]/closing/export": { level: "branchManager", args: (f) => [req("/x?date=2026-01-02"), at({ locale: "en", branchId: String(f.a.id) })] },
   "POST /api/media":                          { level: "hq", args: () => [req("/x", png())] },
@@ -148,7 +149,6 @@ const ENTRIES: Record<string, Entry> = {
   [`${BRANCH}/actions#payBillAction`]:          { level: "branch", args: (f) => [f.a.id, f.a.sessionId, "cash", 0, true], foreign: [bSession(["cash", 0, true]), bSession(["cash", 0, false])] },
   [`${BRANCH}/actions#clearSessionAction`]:     { level: "branch", args: (f) => [f.a.id, f.a.sessionId], foreign: [bSession()] },
   [`${BRANCH}/actions#resolveRequestAction`]:   { level: "branch", args: (f) => [f.a.id, f.a.requestId], foreign: [bId((b) => b.requestId)] },
-  [`${BRANCH}/actions#loadOrdersAction`]:       { level: "branch", args: (f) => [f.a.id, f.a.sessionId], foreign: [bSession()] },
   // 已出的菜普通员工退不了（要经理）：和「谁进得去」无关，在 orders-actions.test.ts 测。
   [`${BRANCH}/actions#cancelDishAction`]:       { level: "branch", args: (f) => [f.a.id, f.a.sessionId, cancel(f, f.a)], foreign: [(f) => [f.a.id, f.b.sessionId, cancel(f, f.b)], (f) => [f.a.id, f.a.sessionId, cancel(f, f.b)]] },
   [`${BRANCH}/actions#loadStaffMenuAction`]:    { level: "branch", args: (f) => [f.a.id] },
@@ -184,8 +184,8 @@ const ENTRIES: Record<string, Entry> = {
   "app/[locale]/(staff)/_setup/actions#dismissSetupAction":  { level: "branchManager", args: (f) => [f.a.id] },
   "app/[locale]/(staff)/_setup/actions#markQrPrintedAction": { level: "branchManager", args: (f) => [f.a.id] },
   [`${BRANCH}/settings/booking-rules/actions#saveBookingRulesAction`]: { level: "branchManager", args: (f) => [f.a.id, rules] },
-  [`${BRANCH}/settings/hours/actions#saveHoursAction`]:                { level: "branchManager", args: (f) => [f.a.id, [{ weekday: 1, opensAt: "10:00", closesAt: "22:00" }]] },
-  [`${BRANCH}/settings/special-dates/actions#saveSpecialDatesAction`]: { level: "branchManager", args: (f) => [f.a.id, []] },
+  [`${BRANCH}/settings/hours/actions#saveHoursAction`]:                { level: "branchManager", args: (f) => [f.a.id, [{ weekday: 1, opensAt: "10:00", closesAt: "22:00" }], 0] },
+  [`${BRANCH}/settings/special-dates/actions#saveSpecialDatesAction`]: { level: "branchManager", args: (f) => [f.a.id, [], 0] },
   [`${BRANCH}/settings/tax/actions#saveTaxRulesAction`]:               { level: "branchManager", args: (f) => [f.a.id, {}] },
   [`${BRANCH}/settings/tables/actions#createAreaAction`]:      { level: "branchManager", args: (f) => [f.a.id, { en: "Matrix" }] },
   [`${BRANCH}/settings/tables/actions#renameAreaAction`]:      { level: "branchManager", args: (f) => [f.a.id, f.a.areaId, { en: "Renamed" }], foreign: [bId((b) => b.areaId, [{ en: "Renamed" }])] },
@@ -200,7 +200,7 @@ const ENTRIES: Record<string, Entry> = {
   // ----- 总部 -----
   [`${HQ}/branches/actions#createBranchAction`]:    { level: "hq", args: (f) => [{}, form({ slug: `mx-new-${f.suffix}`, "name.en": "Matrix new" })] },
   [`${HQ}/branches/actions#updateBranchAction`]:    { level: "hq", args: (f) => [f.a.id, {}, form({ "name.en": "Matrix renamed" })] },
-  [`${HQ}/branches/actions#setBranchActiveAction`]: { level: "hq", args: (f) => [f.a.id, true] },
+  [`${HQ}/branches/actions#setBranchActiveAction`]: { level: "hq", args: (f) => [f.a.id, false, 0] },
   [`${HQ}/menu/actions#createCategoryAction`]:      { level: "hq", args: (f) => [{ en: "Matrix extra", zh: `mx-${f.suffix}` }] },
   [`${HQ}/menu/actions#renameCategoryAction`]:      { level: "hq", args: (f) => [f.categoryId, { en: "Matrix renamed" }] },
   [`${HQ}/menu/actions#deleteCategoryAction`]:      { level: "hq", args: (f) => [f.emptyCategoryId] },

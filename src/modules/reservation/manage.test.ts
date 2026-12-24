@@ -232,6 +232,15 @@ describe("changeReservationTime", () => {
     expect(succeeded(await changeReservationTime(branchId, r.reservation.id, at("19:30"), { now: NOW })).changed).toBe(false);
   });
 
+  test("back and forth A→B→A→B messages the guest every time, ending on the time they really have", async () => {
+    const { branchId } = await setup([2]);
+    const r = await book(branchId, "19:00");
+    for (const time of ["20:00", "19:00", "20:00"]) succeeded(await changeReservationTime(branchId, r.reservation.id, at(time), { now: NOW }));
+    succeeded(await changeReservationTime(branchId, r.reservation.id, at("20:00"), { now: NOW })); // 重复提交不多发
+    const mail = (await outboxOf(r.reservation.id)).filter((m) => m.template === "reservation_rescheduled").sort((a, b) => a.id - b.id);
+    expect(mail.map((m) => m.params.startAt)).toEqual(["20:00", "19:00", "20:00"].map((time) => at(time).toISOString()));
+  });
+
   test("moves to another table when the original is busy at the new time", async () => {
     const { branchId, tables } = await setup([2, 2]);
     const r = await book(branchId, "19:00"); // T1

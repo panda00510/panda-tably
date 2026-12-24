@@ -158,12 +158,6 @@ async function ordersView(branchId: number, sessionId: number, canCancelServed: 
   return { orders: isDbId(sessionId) ? await listStaffOrders(branchId, sessionId) : [], canCancelServed };
 }
 
-/** 桌台面板里的已点菜品。别店的、不存在的会话看到的是空列表。 */
-export async function loadOrdersAction(branchId: number, sessionId: number): Promise<StaffOrdersView> {
-  const staff = await requireBranchAccess(branchId);
-  return ordersView(branchId, sessionId, hasRole(staff, "branch_manager"));
-}
-
 /** 退菜（D34）。没出的菜本店员工都能退；出了的要经理及以上，按登录员工判断，不信任界面。 */
 export async function cancelDishAction(branchId: number, sessionId: number, input: CancelInput): Promise<CancelDishResult> {
   const staff = await requireBranchAccess(branchId);

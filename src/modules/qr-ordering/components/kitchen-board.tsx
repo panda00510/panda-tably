@@ -5,12 +5,14 @@ import { useLocale, useTranslations } from "next-intl";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
+import { SessionExpired } from "@/components/session-expired";
 import { Button } from "@/components/ui/button";
 import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
 import { useChime } from "@/lib/alert-sound";
 import { useDevicePref } from "@/lib/device-pref";
 import { formatDuration } from "@/lib/duration";
+import { usePoll } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 import {
   ageLevel,
@@ -20,6 +22,7 @@ import {
   applyServed,
   applyUndo,
   LATE_AFTER_MINUTES,
+  settleAction,
   takeNewCancellations,
   takeNewTickets,
   toServe,
@@ -34,8 +37,6 @@ import {
 } from "../kitchen-types";
 import { useWakeLock } from "./kitchen-wake-lock";
 
-/** 轮询间隔，和桌态看板一致（ARCHITECTURE 第 2 节：3–5 秒）。 */
-const POLL_MS = 4000;
 /** 「已下单多久」的刷新间隔；显示精度是分钟，10 秒足够。 */
 const CLOCK_MS = 10_000;
 
@@ -52,7 +53,7 @@ const AGE_STYLE: Record<AgeLevel, { card: string; header: string; bar: string; p
  *   最近 30 分钟刚出齐的票在底部可展开，每张有「撤销」。
  * - 全屏模式（本机记住）：盖住侧栏和页头、字放大到两米外能看清、屏幕保持常亮；按「退出全屏」或 Esc 退出。
  * - 没出的菜被退了（D34）：那张票上出现红色的「已取消」条，响一声，厨房点「知道了」之前票不会消失。
- * - 每 4 秒轮询 pollUrl；标签页在后台时暂停，切回来立刻补一次；连不上时保留最后的列表并提示。
+ * - 每 4 秒轮询 pollUrl（见 usePoll）；连不上时保留最后的列表并提示，登录失效时提示重新登录。
  * - 点按钮立刻在界面上改（乐观更新），服务端返回的真实列表再覆盖；请求失败、断网则退回并提示。
  * - 有操作在进行时丢弃轮询结果，避免旧数据把刚改的状态闪回去。
  * - 「已下单多久」用服务器时钟校准（state.now），平板自己的时间不准也不影响颜色档。
@@ -60,7 +61,6 @@ const AGE_STYLE: Record<AgeLevel, { card: string; header: string; bar: string; p
 export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenState; pollUrl: string; actions: KitchenActions }) {
   const t = useTranslations("Kitchen");
   const [state, setState] = useState(initial);
-  const [offline, setOffline] = useState(false);
   // 在途的操作："t<票 id>" 或 "l<行 id>"：只禁用正在提交的那一个按钮，其他菜照常可以点。
   const [busy, setBusy] = useState<string[]>([]);
   const [recentOpen, setRecentOpen] = useState(false);
@@ -92,8 +92,6 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
   }, [initial]);
   const latest = useRef(state);
   const offset = useRef(0); // 服务器时钟 − 本机时钟
-  const inflight = useRef(0);
-  const epoch = useRef(0); // 每次操作开始 / 结束都加一：轮询发出时记下它，回来时不一致就丢弃
 
   const receive = useCallback((next: KitchenState) => {
     const newTickets = takeNewTickets(seen.current, next).length > 0;
@@ -111,55 +109,30 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
     return () => clearInterval(timer);
   }, [initial.now]);
 
-  // ---------- 轮询 ----------
-  useEffect(() => {
-    let stopped = false;
-    const tick = async () => {
-      if (document.hidden || inflight.current > 0) return;
-      const sent = epoch.current;
-      try {
-        const res = await fetch(pollUrl, { cache: "no-store" });
-        if (!res.ok) throw new Error(String(res.status));
-        const data = (await res.json()) as KitchenState;
-        if (stopped) return;
-        setOffline(false);
-        if (inflight.current === 0 && epoch.current === sent) receive(data);
-      } catch {
-        if (!stopped) setOffline(true);
-      }
-    };
-    const timer = setInterval(tick, POLL_MS);
-    const onVisible = () => !document.hidden && void tick();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [pollUrl, receive]);
+  const { problem, gate } = usePoll(pollUrl, receive);
 
   // ---------- 操作：乐观更新 + 回滚 ----------
   const run = useCallback(
     async (ticket: KitchenTicket, id: string, optimistic: (s: KitchenState) => KitchenState, call: () => Promise<KitchenActionResult>) => {
       const before = latest.current;
-      inflight.current++;
-      epoch.current++;
       setBusy((b) => [...b, id]);
       const guess = optimistic(before);
       latest.current = guess;
       setState(guess);
-      // 断网或服务器出错时 action 会直接抛错：接住它，退回操作前的列表。
-      const result = await call().catch(() => null);
-      inflight.current--;
-      epoch.current++;
+      // 断网或服务器出错时 action 会直接抛错：act 接住它返回 null，下面退回操作前的列表。
+      const result = await gate.act(call);
       setBusy((b) => b.filter((_, i) => i !== b.indexOf(id)));
       // 还有别的操作在进行时先不覆盖，等最后一个回来（或下一次轮询）再对齐。
-      if (inflight.current === 0) receive(result ? result.state : before);
+      if (gate.inflight === 0)
+        settleAction(result, before, receive, (s) => {
+          latest.current = s;
+          setState(s);
+        });
       if (!result) toast.error(t("failed", { code: ticket.tableCode }));
       else if (!result.ok)
         toast.error(t(result.reason === "session_closed" ? "errors.closed" : result.reason === "cancelled" ? "errors.cancelled" : "errors.gone", { code: ticket.tableCode }));
     },
-    [receive, t],
+    [gate, receive, t],
   );
 
   const serve = (ticket: KitchenTicket) => run(ticket, `t${ticket.id}`, (s) => applyServed(s, ticket.id, Date.now() + offset.current), () => actions.markServed(ticket.id));
@@ -190,7 +163,8 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
 
   return (
     <div className={cn("space-y-4", full && "fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background p-4")}>
-      {offline && (
+      {problem === "expired" && <SessionExpired className={cn(full && "sticky top-0 z-10")} />}
+      {problem === "offline" && (
         <p role="status" className="flex items-center gap-2 rounded-lg border bg-muted px-3 py-2 text-sm text-muted-foreground">
           <WifiOff aria-hidden className="size-4 shrink-0" />
           {t("offline")}

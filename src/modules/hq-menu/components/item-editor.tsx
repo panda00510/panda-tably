@@ -2,9 +2,11 @@
 
 import { Check, Plus, Trash2, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useId, useMemo, useState, useTransition } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { FormField, FormSection } from "@/components/form-section";
+import { SaveBar } from "@/components/save-bar";
+import { focusFirstInvalid } from "@/components/unsaved";
 import { ImageField } from "@/modules/media/components";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -86,10 +88,10 @@ const currencySymbol = (ui: string) =>
  */
 export function ItemEditor(props: Props) {
   const [version, setVersion] = useState(0);
-  return <ItemEditorForm key={version} {...props} onSaved={() => setVersion((v) => v + 1)} />;
+  return <ItemEditorForm key={version} {...props} remount={() => setVersion((v) => v + 1)} />;
 }
 
-function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: Props & { onSaved: () => void }) {
+function ItemEditorForm({ mode, initial, categories, locales, save, remount }: Props & { remount: () => void }) {
   const t = useTranslations("ItemEditor");
   const ui = useLocale();
   const router = useRouter();
@@ -113,6 +115,25 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
   const [photoPending, setPhotoPending] = useState(false);
   const [errors, setErrors] = useState<Set<string>>(new Set());
   const [pending, startTransition] = useTransition();
+  const form = useRef<HTMLFormElement>(null);
+
+  // 比较用的内容快照，只认「存下去会不会不一样」：React 用的 key 不算；某语种打了字又删光（""）等于没填；
+  // 过敏原和标签取消再勾回来只是顺序变了。
+  const content = JSON.stringify(
+    [categoryId, price, imageUrl, spiceLevel, [...tags].sort(), [...allergens].sort(), name, description, groups],
+    (k, v: unknown) => (k === "key" || v === "" ? undefined : v),
+  );
+  const [initialContent] = useState(content);
+  const changed = photoPending || content !== initialContent;
+
+  // 浏览器端和服务端的错误都走这里：等标红渲染出来，跳到第一处。
+  useEffect(() => {
+    if (errors.size > 0) focusFirstInvalid(form.current);
+  }, [errors]);
+  const fail = (paths: string[]) => {
+    setErrors(new Set(paths));
+    toast.error(t("errors.fix"));
+  };
 
   const texts = useMemo(() => itemTexts({ name, description, optionGroups: groups }), [name, description, groups]);
   const err = (path: string) => errors.has(path);
@@ -158,7 +179,7 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
         return { id: o.id, name: o.name, priceDeltaCents: cents ?? 0 };
       }),
     }));
-    if (clientErrors.length > 0) return setErrors(new Set(clientErrors));
+    if (clientErrors.length > 0) return fail(clientErrors);
 
     startTransition(async () => {
       const result = await save({
@@ -175,17 +196,16 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
       if (!result) return void toast.error(t("errors.generic")); // 断网等：保留填写内容，提示重试
       if (result.ok) {
         toast.success(mode === "create" ? t("created") : t("saved"));
-        onSaved();
+        remount(); // 重新挂载后「有改动」清零，跳走时不会弹提醒
         router.push("/hq/menu");
         return;
       }
-      setErrors(new Set(result.errors));
-      toast.error(t("errors.fix"));
+      fail(result.errors);
     });
   };
 
   return (
-    <form onSubmit={submit} className="space-y-8" noValidate>
+    <form ref={form} onSubmit={submit} data-settings-form className="space-y-8" noValidate>
       {/* 语种页签：只切换文字字段的语种，价格、图片、选项结构各语种共用。 */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div role="tablist" aria-label={t("languageTabs")} className="inline-flex rounded-lg bg-muted p-1">
@@ -291,7 +311,7 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
             placeholder="0.00"
           />
         </FormField>
-        <div id={`${uid}-photo`} className="space-y-1.5">
+        <div id={`${uid}-photo`} data-invalid={err("imageUrl") || undefined} tabIndex={-1} className="space-y-1.5 outline-none">
           <p className="text-sm font-medium">{t("photo")}</p>
           <ImageField
             value={imageUrl || null}
@@ -334,7 +354,7 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
             ))}
           </div>
         </div>
-        <div role="group" aria-labelledby={`${uid}-allergens`} className="space-y-2">
+        <div role="group" aria-labelledby={`${uid}-allergens`} data-invalid={err("allergens") || undefined} tabIndex={-1} className="space-y-2 outline-none">
           <p id={`${uid}-allergens`} className="text-sm font-medium">
             {t("allergens")}
           </p>
@@ -472,7 +492,11 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
                   </div>
                 );
               })}
-              {err(`optionGroups.${gi}.options`) && <p className="text-sm text-destructive">{t("errors.noOptions")}</p>}
+              {err(`optionGroups.${gi}.options`) && (
+                <p data-invalid="true" tabIndex={-1} className="text-sm text-destructive outline-none">
+                  {t("errors.noOptions")}
+                </p>
+              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -500,14 +524,19 @@ function ItemEditorForm({ mode, initial, categories, locales, save, onSaved }: P
         </Button>
       </FormSection>
 
-      <div className="flex flex-wrap justify-end gap-2 border-t pt-5">
-        <Button variant="outline" nativeButton={false} render={<Link href="/hq/menu" />} className="h-10">
-          {t("cancel")}
-        </Button>
-        <Button type="submit" disabled={pending} className="h-10 min-w-28">
-          {pending ? t("saving") : mode === "create" ? t("create") : t("save")}
-        </Button>
-      </div>
+      {/* 新建时没改也能点（点了才提示缺什么）；编辑时有改动才能保存、撤销。 */}
+      <SaveBar
+        dirty={mode === "create" || changed}
+        changed={changed}
+        pending={pending}
+        label={mode === "create" ? t("create") : t("save")}
+        onDiscard={mode === "edit" ? remount : undefined}
+        cancel={
+          <Button variant="ghost" nativeButton={false} render={<Link href="/hq/menu" />} className="h-10">
+            {t("cancel")}
+          </Button>
+        }
+      />
     </form>
   );
 }

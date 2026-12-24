@@ -4,7 +4,7 @@ import { cache } from "react";
 import { getBranch } from "@/modules/branches";
 import { canAccessBranch, hasRole } from "./policy";
 import type { StaffRole } from "./schema";
-import { SESSION_COOKIE, validateSession, type Staff } from "./service";
+import { SESSION_COOKIE, sessionCookieOptions, validateSession, type Staff } from "./service";
 
 /**
  * 数据访问层的鉴权入口：每个读写业务数据的页面、server action、route handler 都必须先调用这里。
@@ -13,9 +13,19 @@ import { SESSION_COOKIE, validateSession, type Staff } from "./service";
  * 读 cookie 属于运行时数据：在开启 cacheComponents 的页面里，调用它的组件要放在 <Suspense> 里。
  */
 export const getCurrentStaff = cache(async (): Promise<Staff | null> => {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  return (await validateSession(token))?.staff ?? null;
+  const session = await validateSession(token);
+  // 续了数据库里的会话就同时续浏览器 cookie：proxy 不处理 /api，只靠轮询的页面否则会在第 7 天掉线。
+  if (session?.renewedUntil) {
+    try {
+      jar.set(SESSION_COOKIE, token, sessionCookieOptions(session.renewedUntil));
+    } catch {
+      // 服务端组件渲染时不许写 cookie（会抛错）。那种页面请求先过了 proxy，cookie 已经在那里写过。
+    }
+  }
+  return session?.staff ?? null;
 });
 
 export async function requireStaff(): Promise<Staff> {

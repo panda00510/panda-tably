@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { qrTokenOf, query } from "./db";
 import { authFile } from "./env";
-import { guestPhone, tableCard } from "./helpers";
+import { guestPhone, openTable, resetTable, tableCard } from "./helpers";
 import { localeTag, msg } from "./i18n";
 
 // M8.2（D34–D36）：员工在平板上代客点菜 → 客人和厨房看到 → 退没出的菜（厨房点「知道了」）→ 经理退已出的菜
@@ -134,6 +134,68 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
   } finally {
     await phone.context.close();
     await kitchen.close();
+  }
+});
+
+// 换桌后旧页面说清换到哪桌（D41）；看过未出菜名单后客人又下单，名单作废、重新确认。
+test("换桌后客人页显示新桌号；未出菜确认后又下单会重新列出", async ({ page: staff, browser }) => {
+  const free = staff.getByRole("article", { name: new RegExp(`, ${t("TableStatus.free")}$`) }).first();
+  const nextFree = async () => {
+    await staff.goto(`/branch/${branchId()}`);
+    return (await free.getAttribute("aria-label"))!.split(",")[0]!;
+  };
+  const from = await nextFree();
+  await openTable(staff, branchId(), from);
+  const to = await nextFree(); // 下一张空桌，换过去
+
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  const order = async (seq: number) => {
+    await guest.getByRole("button", { name: t("Guest.add", { name: "Barley Water" }), exact: true }).click();
+    await guest.getByRole("button", { name: t("Guest.viewCart") }).click();
+    await guest.getByRole("dialog").getByRole("button", { name: t("Guest.send") }).click();
+    await expect(guest.getByRole("status").filter({ hasText: t("Guest.sent.title", { seq }) })).toBeVisible();
+    await guest.getByRole("dialog").getByRole("button", { name: t("Guest.close"), exact: true }).click();
+  };
+  try {
+    await guest.goto(`/t/${await qrTokenOf(branchId(), from)}`);
+    await order(1);
+
+    await staff.getByRole("button", { name: t("FloorBoard.details", { code: from }), exact: true }).click();
+    const panel = staff.getByRole("dialog");
+    await panel.getByRole("button", { name: t("FloorBoard.move"), exact: true }).click();
+    await panel.getByRole("button", { name: new RegExp(`^${to}(?!\\d)`) }).click();
+    await expect(staff.getByText(t("FloorBoard.moved", { from, to }))).toBeVisible();
+
+    const moved = guest.getByRole("heading", { name: t("Guest.moved.title", { code: to }) });
+    await expect(moved).toBeVisible(); // 开着的页面：轮询发现
+    await guest.reload();
+    await expect(moved).toBeVisible(); // 整页刷新旧链接
+
+    await guest.goto(`/t/${await qrTokenOf(branchId(), to)}`);
+    await staff.goto(`/branch/${branchId()}`);
+    await tableCard(staff, to, "dining").getByRole("button", { name: t("FloorBoard.bill"), exact: true }).click();
+    const bill = staff.getByRole("dialog");
+    const total = bill.getByTestId("bill-total");
+    await bill.getByRole("radio", { name: t("Billing.methods.cash") }).click();
+    const first = (await total.textContent())!;
+    await bill.getByRole("button", { name: t("Billing.markPaid", { amount: first }), exact: true }).click();
+    const payAnyway = bill.getByRole("button", { name: t("Billing.payAnyway", { amount: first }), exact: true });
+    await expect(payAnyway).toBeVisible();
+
+    await order(2); // 员工看着名单时客人又下了一单
+    await payAnyway.click();
+    await expect(total).not.toHaveText(first);
+    const second = (await total.textContent())!;
+    await expect(bill.getByText(t("Billing.unservedHint"), { exact: true })).toBeHidden();
+    await bill.getByRole("button", { name: t("Billing.markPaid", { amount: second }), exact: true }).click(); // 不能直接收款
+    await expect(bill.getByText(t("Billing.unservedHint"), { exact: true })).toBeVisible();
+    await bill.getByRole("button", { name: t("Billing.payAnyway", { amount: second }), exact: true }).click();
+    await expect(tableCard(staff, to, "cleaning")).toBeVisible();
+  } finally {
+    await phone.context.close();
+    await resetTable(staff, branchId(), from);
+    await resetTable(staff, branchId(), to);
   }
 });
 

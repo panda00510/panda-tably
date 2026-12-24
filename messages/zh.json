@@ -358,6 +358,15 @@
     "copyFrom": "从哪家复制",
     "copyNone": "不复制"
   },
+  "AffectedBookings": {
+    "title": "{count} 个已确认的预订会受影响",
+    "body": "这些预订不会自动取消，请联系客人改期或取消。",
+    "party": "{count} 人",
+    "view": "查看当天",
+    "more": "还有 {count} 个",
+    "back": "返回修改",
+    "confirm": "仍然保存"
+  },
   "BranchActive": {
     "title": "门店状态",
     "hint": "停业后食客端看不到这家门店，员工账号和数据都保留。",
@@ -365,6 +374,7 @@
     "pausedBody": "这家门店已停业，食客找不到也订不了。",
     "pause": "停业",
     "confirmPause": "确认停业",
+    "pauseAnyway": "仍然停业",
     "keepOpen": "继续营业",
     "reopen": "恢复营业",
     "paused": "门店已停业，食客无法再订座。",
@@ -475,7 +485,6 @@
     "addOption": "加选项",
     "addGroup": "加选项组",
     "cancel": "取消",
-    "saving": "保存中…",
     "create": "创建菜品",
     "save": "保存修改",
     "created": "菜品已创建",
@@ -759,7 +768,7 @@
     "bookedUnknown": "{code} 刚刚被订走了这个时段。请缩短用餐时长或换一张桌。",
     "seatShorter": "改为安排 {duration}",
     "moveTitle": "把 {code} 的客人换桌",
-    "moveBody": "选一张空桌，客人和用餐记录会一起挪过去。",
+    "moveBody": "选一张空桌，客人和用餐记录会一起挪过去。请客人改扫新桌上的二维码。",
     "moveNone": "现在没有空桌。",
     "tooSmall": "坐不下这桌人",
     "closeTitle": "关闭 {code}？",
@@ -1178,6 +1187,10 @@
       "askAllergens": "过敏原未注明，请问服务员",
       "askSpice": "辣度未注明，请问服务员"
     },
+    "moved": {
+      "title": "已换到 {code} 桌",
+      "body": "请扫那张桌上的二维码继续点单。"
+    },
     "ended": {
       "title": "谢谢光临",
       "body": "这一桌已经结束用餐。还想点菜的话，请告诉服务员。",
@@ -1366,6 +1379,10 @@
       "closedTitle": "这一天不营业",
       "closedBody": "没有营业时间，也没有预订。请检查营业时间或特殊日期。"
     }
+  },
+  "SessionExpired": {
+    "body": "登录已过期，收不到更新。请重新登录。",
+    "action": "重新登录"
   },
   "Kitchen": {
     "title": "出单",
