@@ -155,7 +155,7 @@ describe("rate limiting", () => {
   test("per token: one table's phones share a quota; other tables are unaffected", () => {
     const a = `${suffix}A`.padEnd(22, "a");
     const b = `${suffix}B`.padEnd(22, "b");
-    for (let i = 0; i < 90; i++) expect(guestLimit("write", a, undefined).ok).toBe(true);
+    for (let i = 0; i < 200; i++) expect(guestLimit("write", a, undefined).ok).toBe(true);
     const blocked = guestLimit("write", a, undefined);
     expect(blocked).toMatchObject({ ok: false });
     if (!blocked.ok) expect(blocked.retryAfterSeconds).toBeGreaterThan(0);
@@ -166,9 +166,18 @@ describe("rate limiting", () => {
   test("per IP: rotating tokens from one address is still capped, and a different address isn't", () => {
     const address = ip();
     let allowed = 0;
-    for (let i = 0; i < 400; i++) if (guestLimit("write", `${suffix}-${i}`.padEnd(22, "t"), address).ok) allowed++;
-    expect(allowed).toBe(300);
+    for (let i = 0; i < 1600; i++) if (guestLimit("write", `${suffix}-${i}`.padEnd(22, "t"), address).ok) allowed++;
+    expect(allowed).toBe(1500);
     expect(guestLimit("write", `${suffix}-other`.padEnd(22, "t"), ip()).ok).toBe(true);
+  });
+
+  test("a full restaurant on one WiFi isn't blocked: 25 tables × 8 phones polling every 4 s and adding dishes", () => {
+    const address = ip();
+    for (let table = 0; table < 25; table++) {
+      const token = `${suffix}full${table}`.padEnd(22, "f");
+      for (let i = 0; i < 8 * 15; i++) expect(guestLimit("read", token, address).ok).toBe(true);
+      for (let i = 0; i < 8 * 5; i++) expect(guestLimit("write", token, address).ok).toBe(true);
+    }
   });
 
   test("token format check", () => {

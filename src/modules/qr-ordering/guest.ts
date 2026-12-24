@@ -41,11 +41,11 @@ import { tableSessions } from "./schema";
 const TOKEN = /^[A-Za-z0-9_-]{8,64}$/;
 
 // 限流（进程内存，尽力而为，见 lib/rate-limit.ts）。
-// 按 IP 的上限定得宽：餐厅里所有食客共用一个 WiFi 出口 IP，轮询每台手机每分钟约 15 次，限严了会误伤整个餐厅。
-// 真正起作用的是按 token：一桌的手机共用一个配额，拿到一个 token 的人刷不到别桌。
+// 按 IP 的上限定得宽：餐厅里所有食客共用一个 WiFi 出口 IP，每台手机每分钟轮询约 15 次，限严了会误伤整个餐厅。
+// 读按 400 台手机、一桌 24 台算；写按客满时一起加菜算。真正起作用的是按 token：拿到一个 token 的人刷不到别桌。
 const limits = {
-  read: { ip: createRateLimiter({ limit: 1500, windowMs: 60_000 }), token: createRateLimiter({ limit: 180, windowMs: 60_000 }) },
-  write: { ip: createRateLimiter({ limit: 300, windowMs: 60_000 }), token: createRateLimiter({ limit: 90, windowMs: 60_000 }) },
+  read: { ip: createRateLimiter({ limit: 6000, windowMs: 60_000 }), token: createRateLimiter({ limit: 360, windowMs: 60_000 }) },
+  write: { ip: createRateLimiter({ limit: 1500, windowMs: 60_000 }), token: createRateLimiter({ limit: 200, windowMs: 60_000 }) },
   // 叫服务员单独限得紧：取消再叫会让员工那边重新响一声。
   service: { ip: createRateLimiter({ limit: 60, windowMs: 60_000 }), token: createRateLimiter({ limit: 10, windowMs: 60_000 }) },
 };
