@@ -1982,6 +1982,6 @@
       "writtenOff": "Written off incl. charges (SGD)",
       "notRecorded": "Not recorded"
     },
-    "dayRule": "A business day runs until {hours} hours after closing (never past the next opening). Changing opening hours later can move past after-midnight payments to another day."
+    "dayRule": "A business day runs until midnight, or until {hours} hours after closing if that is later (never past the next opening). Changing opening hours later can move past after-midnight payments to another day."
   }
 }
