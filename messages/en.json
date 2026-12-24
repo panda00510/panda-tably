@@ -813,7 +813,7 @@
       "bookingLate": "Due {duration} ago",
       "forgotten": "Open {duration}?",
       "overtime": "Over {duration}",
-      "cleaning": "Waiting {duration}",
+      "cleaning": "Idle {duration}",
       "help": "Help · {duration}",
       "bill": "Bill · {duration}",
       "water": "Water · {duration}",

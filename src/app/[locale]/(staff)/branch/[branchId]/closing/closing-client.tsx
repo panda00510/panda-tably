@@ -96,7 +96,7 @@ export function BillList({ bills, timeZone, correct }: { bills: Bill[]; timeZone
           <li key={b.id} className="break-inside-avoid py-3 text-sm first:pt-0 last:pb-0 print:py-1.5">
             {/* 窄屏放不下时，金额和按钮整组换到下一行，不把左边的字挤成一列。 */}
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <p className="min-w-44 flex-1 tabular-nums">
+              <p className="min-w-28 flex-1 tabular-nums">
                 <span className="text-muted-foreground">{time(b.paidAt)}</span> <span className="font-semibold">{t("table", { code: b.tableCode })}</span>
                 <span className="block text-muted-foreground">
                   {tm(b.method)}

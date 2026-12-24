@@ -339,8 +339,8 @@ export function FloorBoard({
                   <span className="font-semibold tabular-nums">{table.code}</span>
                   <span className={cn("flex min-w-0 items-center gap-1 tabular-nums", isUrgent(attention) ? "font-semibold text-destructive" : "text-muted-foreground")}>
                     {!isUrgent(attention) && <AttentionIcon attention={attention} className="size-3.5" />}
-                    {/* 放不下时只截短文字，后面的「已处理」要整个露出来 */}
-                    <span className="truncate">{attentionText(attention)}</span>
+                    {/* 放不下时文字折成两行，后面的「已处理」要整个露出来 */}
+                    <span className="line-clamp-2 text-left leading-tight whitespace-normal">{attentionText(attention)}</span>
                   </span>
                 </button>
                 {attention.requestId !== undefined && (
