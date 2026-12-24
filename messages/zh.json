@@ -1420,6 +1420,7 @@
     "subtotal": "小计",
     "total": "合计",
     "payWith": "付款方式",
+    "pickMethod": "请先选择付款方式",
     "methods": {
       "cash": "现金",
       "card": "刷卡",

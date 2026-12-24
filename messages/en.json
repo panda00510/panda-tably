@@ -1042,7 +1042,7 @@
     "pickUpTo": "Up to {max}",
     "pickRange": "Choose {min} to {max}",
     "required": "Required",
-    "chooseGroup": "Choose {group} to continue",
+    "chooseGroup": "Required: {group}",
     "quantity": "Quantity",
     "addToCart": "Add to cart",
     "cartTitle": "Your cart",
@@ -1420,6 +1420,7 @@
     "subtotal": "Subtotal",
     "total": "Total",
     "payWith": "Payment method",
+    "pickMethod": "Choose a payment method",
     "methods": {
       "cash": "Cash",
       "card": "Card",

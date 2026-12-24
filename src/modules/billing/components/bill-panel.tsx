@@ -277,7 +277,7 @@ export function BillPanel({
           bill &&
           !paid && (
             <Button type="button" className="h-11" disabled={!method || paying} onClick={() => void pay()}>
-              {unserved !== null ? t("payAnyway", { amount: money(bill.totalCents) }) : t("markPaid", { amount: money(bill.totalCents) })}
+              {!method ? t("pickMethod") : unserved !== null ? t("payAnyway", { amount: money(bill.totalCents) }) : t("markPaid", { amount: money(bill.totalCents) })}
             </Button>
           )
         )}
