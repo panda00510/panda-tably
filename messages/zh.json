@@ -817,7 +817,7 @@
       "help": "叫服务员 · {duration}",
       "bill": "要买单 · {duration}",
       "water": "要加水 · {duration}",
-      "billUnserved": "要买单 · {count} 道没上"
+      "billUnserved": "要买单 · {count} 道没出"
     },
     "attentionHint": {
       "booking": "下一拨订座的客人快到或已到点，这张桌还没腾出来。请催一下，或到订座管理给他们换桌。",
@@ -825,7 +825,7 @@
       "overtime": "超过了预计用餐时间。可以延长，或提醒客人。",
       "cleaning": "客人已经离开，收拾好后点「已清台」。",
       "help": "客人按了「需要帮忙」。",
-      "bill": "客人要买单。如果还有菜没上，先和客人、厨房确认一下。",
+      "bill": "客人要买单。如果还有菜没出，先和客人、厨房确认一下。",
       "water": "客人要加水。"
     },
     "viewLabel": "显示方式",
@@ -1809,7 +1809,7 @@
     "round": "第 {n} 次下单",
     "byStaff": "员工代点",
     "note": "备注：{note}",
-    "served": "已上菜",
+    "served": "已出菜",
     "cooking": "厨房制作中",
     "empty": "这桌还没下过单。",
     "cancel": "退菜",
@@ -1824,7 +1824,7 @@
     "confirm": "确认退 {quantity} 份",
     "cancelledCount": "已取消 {count} 份",
     "cancelledToast": "已退 {quantity} 份",
-    "needsManager": "已经上菜，退菜请找经理。",
+    "needsManager": "已经出菜，退菜请找经理。",
     "loadFailed": "没能读出下单记录。",
     "retry": "重试",
     "errors": {
