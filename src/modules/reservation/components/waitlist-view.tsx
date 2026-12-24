@@ -181,7 +181,7 @@ function Waiting({
         </span>
         <div className="min-w-0 flex-1 space-y-1">
           <p className="flex flex-wrap items-baseline gap-x-2.5">
-            <span className="truncate text-base font-semibold">{e.name}</span>
+            <span className="min-w-0 text-base font-semibold break-words">{e.name}</span>
             <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium tabular-nums">{t("party", { count: e.partySize })}</span>
             <span className={cn("text-sm font-medium tabular-nums", overQuote ? "text-destructive" : "text-muted-foreground")}>
               {t("waited", { duration: formatDuration(duration, waited) })}
