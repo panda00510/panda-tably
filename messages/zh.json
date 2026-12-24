@@ -1430,8 +1430,8 @@
     "retry": "重试",
     "stale": "你查看账单期间，这桌又下了新单，合计已更新为 {amount}。请核对账单后再次标记已付。",
     "paidInfo": "已用{method}付款，时间 {time}。",
-    "paidToast": "{code} 已付款（{amount}），可以清台了。",
-    "notPaidToast": "{code} 没有记为已付款，请重新打开账单核对。",
+    "paidToast": "{code} 桌已付款（{amount}），可以清台了。",
+    "notPaidToast": "{code} 桌没有记为已付款，请重新打开账单核对。",
     "failed": "连不上服务器，请检查网络后重试。",
     "errors": {
       "failed": "账单加载失败，请检查网络后重试。",
