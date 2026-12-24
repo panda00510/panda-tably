@@ -1316,7 +1316,7 @@
     "openWaitlist": "Open waitlist",
     "search": {
       "label": "Search bookings",
-      "placeholder": "Name or last digits of phone",
+      "placeholder": "Name or phone digits",
       "none": "No booking matches “{query}”.",
       "toggle": "Search"
     },
