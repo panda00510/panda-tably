@@ -291,7 +291,8 @@ function OrderedList({ token, view, store }: { token: string; view: GuestView; s
 
   return (
     <>
-      <div className="min-h-28 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+      {/* 这一列里没有可聚焦的东西，不给它焦点的话键盘滚不动 */}
+      <div tabIndex={0} role="region" aria-label={t("orderedTitle")} className="min-h-28 flex-1 space-y-4 overflow-y-auto px-4 py-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset">
         {[...view.orders].reverse().map((o) => {
           // 整行退掉的菜不参与「上了几道」。
           const live = o.lines.filter((l) => l.quantity > 0);
