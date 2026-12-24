@@ -1885,7 +1885,7 @@
     },
     "empty": {
       "title": "{day} 没有记录",
-      "body": "这个营业日没有已付账单、退菜，也没有欠款关台。"
+      "body": "这个营业日没有已付账单、退菜，也没有不收款关台的桌。"
     },
     "takings": {
       "title": "营业额",
@@ -1938,7 +1938,7 @@
       "hint": "金额按菜价算，不含服务费和税。退掉的菜不在任何账单里。"
     },
     "writeOffs": {
-      "title": "欠款关台",
+      "title": "不收款关台",
       "none": "没有欠着钱就关掉的桌。",
       "total": "{count} 桌，核销 {amount}",
       "unrecorded": "其中 {count} 桌当时没记含费用的合计：菜品金额 {amount}。",
@@ -1977,7 +1977,7 @@
       "no": "否",
       "corrections": "付款方式更正",
       "cancelled": "退菜",
-      "writeOffs": "欠款关台",
+      "writeOffs": "不收款关台",
       "dishesValue": "菜品金额不含费用（SGD）",
       "writtenOff": "核销金额含费用（SGD）",
       "notRecorded": "未记录"
