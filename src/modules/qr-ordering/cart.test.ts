@@ -263,6 +263,27 @@ describe("submitCart", () => {
     await setBranchItem(branchId, tea, { soldOut: false });
   });
 
+  test("a price that differs from what the guest saw stops the submit; confirming the new price orders at that price (D39)", async () => {
+    const { branchId, session } = await setup();
+    await addCartLine(session.id, { itemId: tea, clientKey: key() });
+    const cart = await addCartLine(session.id, { ...riceHot, itemId: rice, clientKey: key() });
+    const seen = (c: typeof cart) => c.lines.map((l): [number, number] => [l.id, l.unitPriceCents!]);
+    const k = key();
+    for (const priceCents of [250, 150]) {
+      // 涨价、降价都先提醒
+      await setBranchItem(branchId, tea, { priceOverrideCents: priceCents });
+      const refused = await submitCart(session.id, { expectedVersion: cart.version, idempotencyKey: k, seenPrices: seen(cart) });
+      expect(refused).toMatchObject({ ok: false, reason: "price_changed", cart: { version: cart.version, subtotalCents: priceCents + 730 } });
+      expect(await listOrders(session.id)).toHaveLength(0);
+    }
+    const now = await getCart(session.id);
+    expect(await submitCart(session.id, { expectedVersion: now.version, idempotencyKey: k, seenPrices: seen(now) })).toMatchObject({ ok: true, replayed: false });
+    // 下单之后又改价：同一次提交的重试仍然当成功，不会变成「价格变了」
+    await setBranchItem(branchId, tea, { priceOverrideCents: 300 });
+    expect(await submitCart(session.id, { expectedVersion: now.version, idempotencyKey: k, seenPrices: seen(now) })).toMatchObject({ ok: true, replayed: true });
+    expect((await listOrders(session.id)).map((o) => o.subtotalCents)).toEqual([880]);
+  });
+
   test("an archived dish in the cart is flagged unavailable", async () => {
     const { session } = await setup();
     const extra = (await createItem({ categoryId, name: { en: "Seasonal" }, priceCents: 300 })).id;

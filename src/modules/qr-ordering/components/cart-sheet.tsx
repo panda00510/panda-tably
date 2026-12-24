@@ -108,6 +108,7 @@ function CartPane({ token, view, store }: { token: string; view: GuestView; stor
       <div className="min-h-28 flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {phase.phase === "stale" && view.lines.length > 0 && <Banner tone="info" title={t("stale.title")}>{t("stale.body")}</Banner>}
         {(phase.phase === "empty" || (phase.phase === "stale" && view.lines.length === 0)) && <Banner tone="info" title={t("emptied.title")}>{t("emptied.body")}</Banner>}
+        {phase.phase === "price_changed" && <Banner tone="warn" title={t("cartRepriced.title")}>{t("cartRepriced.body")}</Banner>}
         {phase.phase === "lines_unavailable" && <Banner tone="warn" title={t("linesUnavailable.title")}>{t("linesUnavailable.body")}</Banner>}
         {phase.phase === "error" && (
           <Banner tone="warn" title={t(phase.kind === "network" ? "submitError.networkTitle" : "submitError.otherTitle")}>
@@ -155,7 +156,7 @@ function CartPane({ token, view, store }: { token: string; view: GuestView; stor
           onClick={() => void store.submit()}
           className="h-12 w-full rounded-xl px-4 text-base shadow-sm"
         >
-          {sending ? t("sending") : t("send")}
+          {sending ? t("sending") : phase.phase === "price_changed" ? t("sendNewPrice") : t("send")}
         </Button>
       </SheetFooter>
     </>
@@ -195,7 +196,9 @@ function LineRow({ line, store }: { line: DisplayLine; store: GuestStore }) {
           </>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground">{line.pending ? t("adding") : line.unitPriceCents !== null && `${money(line.unitPriceCents)} × ${line.quantity}`}</p>
+            <p className="text-sm text-muted-foreground">{line.pending ? t("adding") : line.unitPriceCents !== null && `${money(line.unitPriceCents)} × ${line.quantity}`}
+              {line.wasCents !== null && <span className="block font-medium text-foreground">{t("wasPrice", { price: money(line.wasCents) })}</span>}
+            </p>
             <div role="group" aria-label={name} className="flex items-center rounded-xl border bg-background shadow-xs">
               <button
                 type="button"

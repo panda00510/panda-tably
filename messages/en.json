@@ -1076,6 +1076,12 @@
       "title": "The cart is empty",
       "body": "Someone at your table may have just sent it. Check “Ordered” to see."
     },
+    "cartRepriced": {
+      "title": "Some prices just changed",
+      "body": "Your order hasn't been sent. Check the new prices below, then send it."
+    },
+    "wasPrice": "Was {price}",
+    "sendNewPrice": "Send at new price",
     "linesUnavailable": {
       "title": "Some dishes can't be ordered",
       "body": "They're marked below. Remove them, then send again."

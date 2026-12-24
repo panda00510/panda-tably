@@ -38,13 +38,15 @@ export type DisplayLine = CartLineView & {
   pending: boolean;
   /** 提交被拒时，服务端指出的有问题的行。 */
   flagged: boolean;
+  /** 提交时发现价格变了：食客原来看到的单价。 */
+  wasCents: number | null;
 };
 
 export type NoticeKind = "sold_out" | "unavailable" | "bad_options" | "cart_full" | "rate_limited" | "invalid" | "network";
 export type Notice = { id: number; kind: NoticeKind; seconds?: number };
 
 export type SubmitPhase =
-  | { phase: "idle" | "sending" | "stale" | "empty" }
+  | { phase: "idle" | "sending" | "stale" | "empty" | "price_changed" }
   | { phase: "sent"; seq: number }
   | { phase: "lines_unavailable" }
   | { phase: "error"; kind: "network" | "rate_limited" | "invalid"; seconds?: number };
@@ -101,6 +103,12 @@ const clamp = (n: number) => Math.min(MAX_QTY, Math.max(0, n));
 /** 没有选项也没有备注：卡片上的 +/- 可以直接改的行。 */
 const isPlain = (l: { options: unknown[]; note: string | null }) => l.options.length === 0 && !l.note;
 
+/** 选的是不是同样的选项（只看名字，加价可能刚改过）。 */
+const sameOptions = (a: OrderedOption[], b: OrderedOption[]) => {
+  const names = (list: OrderedOption[]) => JSON.stringify(list.map((o) => [Object.entries(o.group).sort(), Object.entries(o.option).sort()]));
+  return names(a) === names(b);
+};
+
 export function describeSelection(dish: Pick<GuestDish, "optionGroups">, selection: Record<string, string[]>): OrderedOption[] {
   return dish.optionGroups.flatMap((g) =>
     (selection[g.id] ?? []).flatMap((id) => {
@@ -131,6 +139,12 @@ export class GuestStore {
   /** 叫服务员的乐观状态：种类 → 要不要叫。 */
   private asking = new Map<ServiceKind, boolean>();
   private flagged = new Set<number>();
+  /**
+   * 每行第一次看到的单价（D39）。轮询会悄悄换成新价，所以这里不跟着变，只有提醒过食客之后才更新；
+   * 提交时一起发出去，由服务端比对。
+   */
+  private seenPrice = new Map<number, number>();
+  private was = new Map<number, number>();
   private inflight = 0;
   private epoch = 0;
   private seq = 0;
@@ -149,6 +163,7 @@ export class GuestStore {
 
   constructor(private deps: Deps) {
     this.server = deps.initial;
+    this.rememberPrices();
     this.snapshot = this.build();
   }
 
@@ -251,9 +266,11 @@ export class GuestStore {
     const version = this.server.cart.version;
     // 同一份购物车（同一个版本）的重试用同一个幂等键；购物车变了才换新键。
     if (this.attempt?.version !== version) this.attempt = { version, key: this.deps.newKey() };
-    const input = { expectedVersion: version, idempotencyKey: this.attempt.key };
+    const seenPrices = this.server.cart.lines.flatMap((l): [number, number][] => (this.seenPrice.has(l.id) ? [[l.id, this.seenPrice.get(l.id)!]] : []));
+    const input = { expectedVersion: version, idempotencyKey: this.attempt.key, seenPrices };
     this.submitPhase = { phase: "sending" };
     this.flagged = new Set();
+    this.was = new Map();
     this.emit();
     await this.enqueue(async () => {
       let r: GuestSubmitResult;
@@ -270,6 +287,15 @@ export class GuestStore {
       } else if (r.reason === "stale" || r.reason === "empty") {
         this.server = { ...this.server, cart: r.cart };
         this.submitPhase = { phase: r.reason };
+      } else if (r.reason === "price_changed") {
+        this.server = { ...this.server, cart: r.cart };
+        for (const l of r.cart.lines) {
+          const seen = this.seenPrice.get(l.id);
+          if (l.unitPriceCents === null || seen === undefined || seen === l.unitPriceCents) continue;
+          this.was.set(l.id, seen);
+          this.seenPrice.set(l.id, l.unitPriceCents);
+        }
+        this.submitPhase = { phase: "price_changed" };
       } else if (r.reason === "lines_unavailable") {
         this.server = { ...this.server, cart: r.cart };
         this.flagged = new Set(r.lineIds);
@@ -286,6 +312,7 @@ export class GuestStore {
     if (this.submitPhase.phase === "idle" || this.submitPhase.phase === "sending") return;
     this.submitPhase = { phase: "idle" };
     this.flagged = new Set();
+    this.was = new Map();
     this.emit();
   }
 
@@ -327,7 +354,12 @@ export class GuestStore {
     };
   }
 
+  private rememberPrices() {
+    for (const l of this.server.cart.lines) if (l.unitPriceCents !== null && !this.seenPrice.has(l.id)) this.seenPrice.set(l.id, l.unitPriceCents);
+  }
+
   private emit() {
+    this.rememberPrices();
     this.snapshot = this.build();
     for (const cb of this.listeners) cb();
   }
@@ -372,6 +404,9 @@ export class GuestStore {
     }
     if (r.ok) {
       this.server = { ...this.server, cart: r.cart };
+      // 食客点「加入」时看到的是手机上的价，可能已经过时：以那个价为准，提交时才比得出来。
+      const added = r.cart.lines.findLast((l) => l.itemId === p.itemId && l.note === p.note && !this.seenPrice.has(l.id) && sameOptions(l.options, p.options));
+      if (added) this.seenPrice.set(added.id, p.unitPriceCents);
       // 等待期间卡片上又点了 +/-：新行已经在了，把差额当成对它的数量修改接着发。
       if (p.simple && p.quantity !== p.sentQuantity) {
         const line = r.cart.lines.findLast((l) => l.itemId === p.itemId && isPlain(l));
@@ -463,7 +498,7 @@ export class GuestStore {
       const o = this.overlay.get(l.id);
       const d = this.deltas.get(l.id);
       const quantity = clamp((o ? o.qty : l.quantity) + (d ? d.unsent + d.sent : 0));
-      if (quantity > 0) lines.push({ ...l, quantity, pending: false, flagged: this.flagged.has(l.id) });
+      if (quantity > 0) lines.push({ ...l, quantity, pending: false, flagged: this.flagged.has(l.id), wasCents: this.was.get(l.id) ?? null });
     }
     for (const p of this.adds) {
       if (p.quantity > 0)
@@ -478,6 +513,7 @@ export class GuestStore {
           problem: null,
           pending: true,
           flagged: false,
+          wasCents: null,
         });
     }
     const orderable = lines.filter((l) => !l.problem);

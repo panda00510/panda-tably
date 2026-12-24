@@ -282,17 +282,24 @@ export type SubmitResult =
   | { ok: false; reason: "stale"; cart: Cart }
   | { ok: false; reason: "empty"; cart: Cart }
   /** 有行点不了（售罄等）：列出这些行，让食客删掉或等一等，不替他自动删。 */
-  | { ok: false; reason: "unavailable"; lineIds: number[]; cart: Cart };
+  | { ok: false; reason: "unavailable"; lineIds: number[]; cart: Cart }
+  /** 有行的单价和食客看到的不一样（D39）：没下单，看过新价再确认。 */
+  | { ok: false; reason: "price_changed"; cart: Cart };
+
+/** 食客看到的单价：[购物车行 id, 分]。 */
+export const seenPricesInput = z.array(z.tuple([dbId, z.int().min(0)])).max(MAX_CART_LINES);
 
 /**
  * 提交购物车 → 一个下单批次。整个过程锁住会话行：
  * - 两部手机同时提交：先到的生成批次并清空购物车、版本 +1；后到的版本对不上，拿到 stale。恰好一个批次。
  * - 同一次提交重试（同一幂等键）：返回已生成的那一批（replayed），不会再下一次。
  * - 提交时用当时的菜单重新校验每一行并定价，结果存成多语言快照。
+ * - 带了 seenPrices 时，单价和食客看到的对不上就不下单（D39）。只用来比较，收多少钱仍然只看菜单。
  */
-export async function submitCart(sessionId: number, input: { expectedVersion: number; idempotencyKey: string }): Promise<SubmitResult> {
+export async function submitCart(sessionId: number, input: { expectedVersion: number; idempotencyKey: string; seenPrices?: [lineId: number, unitPriceCents: number][] }): Promise<SubmitResult> {
   const key = idempotencyKey.parse(input.idempotencyKey);
   const expectedVersion = z.int().min(0).parse(input.expectedVersion);
+  const seen = new Map(seenPricesInput.parse(input.seenPrices ?? []));
   const result = await db.transaction(async (tx) => {
     const session = await lockOpenSession(tx, sessionId);
     const [prior] = await tx
@@ -308,6 +315,7 @@ export async function submitCart(sessionId: number, input: { expectedVersion: nu
     const priced = rows.map((r) => ({ row: r, ...priceLine(menu, r.itemId, r.options) }));
     const bad = priced.filter((p) => p.problem).map((p) => p.row.id);
     if (bad.length > 0) return { ok: false as const, reason: "unavailable" as const, lineIds: bad };
+    if (priced.some((p) => (seen.get(p.row.id) ?? p.unitPriceCents) !== p.unitPriceCents)) return { ok: false as const, reason: "price_changed" as const };
 
     const batch = await insertBatch(
       tx,

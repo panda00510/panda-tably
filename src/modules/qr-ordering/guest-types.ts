@@ -66,7 +66,7 @@ export type GuestSetQuantityResult = { ok: true; cart: GuestCart } | GuestFailur
 
 export type GuestSubmitResult =
   | { ok: true; seq: number; replayed: boolean; cart: GuestCart; orders: GuestOrder[] }
-  | { ok: false; reason: "stale" | "empty"; cart: GuestCart }
+  | { ok: false; reason: "stale" | "empty" | "price_changed"; cart: GuestCart }
   | { ok: false; reason: "lines_unavailable"; lineIds: number[]; cart: GuestCart }
   | GuestFailure;
 
@@ -74,7 +74,8 @@ export type GuestSubmitResult =
 export type GuestQuote = { subtotalCents: number; charges: { name: string; rateBp: number; amountCents: number }[]; totalCents: number };
 
 export type AddLineInput = { itemId: number; options: Record<string, string[]>; quantity: number; note?: string; clientKey: string };
-export type SubmitInput = { expectedVersion: number; idempotencyKey: string };
+/** seenPrices：食客看到的单价，和现价对不上就先提醒、不下单（D39）。 */
+export type SubmitInput = { expectedVersion: number; idempotencyKey: string; seenPrices?: [lineId: number, unitPriceCents: number][] };
 
 /** 选项选择的基本校验，和服务端 priceSelection 同一套规则（客户端用来禁用「加入」按钮和算实时价格）。 */
 export function checkSelection(groups: GuestOptionGroup[], selected: Record<string, string[]>):

@@ -1076,6 +1076,12 @@
       "title": "购物车已经空了",
       "body": "可能是同桌刚刚发送了。到「已点」里看看。"
     },
+    "cartRepriced": {
+      "title": "有菜品的价格刚刚变了",
+      "body": "订单还没有发送。请看下面的新价格，确认后再发送。"
+    },
+    "wasPrice": "原价 {price}",
+    "sendNewPrice": "按新价格发送",
     "linesUnavailable": {
       "title": "有些菜现在不能点",
       "body": "已在下面标出，请删除后再发送。"

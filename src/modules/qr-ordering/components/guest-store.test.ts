@@ -97,6 +97,8 @@ class FakeServer {
       await this.enter(`submit:v${input.expectedVersion}`);
       if (this.keys.has(input.idempotencyKey)) return { ok: true, seq: this.batches, replayed: true, cart: this.cart(), orders: [] };
       if (input.expectedVersion !== this.version) return { ok: false, reason: "stale", cart: this.cart() };
+      const seen = new Map(input.seenPrices);
+      if (this.lines.some((l) => (seen.get(l.id) ?? l.unitPriceCents) !== l.unitPriceCents)) return { ok: false, reason: "price_changed", cart: this.cart() };
       this.keys.add(input.idempotencyKey);
       this.batches++;
       this.lines = [];
@@ -303,6 +305,41 @@ describe("GuestStore", () => {
     await store.submit(); // 用户再点一次：同一个版本 → 同一个键
     expect(store.getSnapshot().submit).toMatchObject({ phase: "sent", seq: 1 });
     expect(server.batches).toBe(1);
+  });
+
+  test("submit: a price that a poll quietly changed is pointed out first; sending again accepts it (D39)", async () => {
+    const server = new FakeServer();
+    const { store } = make(server);
+    store.bumpSimple(tea, 1);
+    await settle();
+    server.lines[0]!.unitPriceCents = 260;
+    await store.poll();
+    expect(store.getSnapshot().subtotalCents).toBe(260); // 屏幕上已经悄悄变成新价
+    await store.submit();
+    expect(store.getSnapshot().submit.phase).toBe("price_changed");
+    expect(store.getSnapshot().lines[0]).toMatchObject({ unitPriceCents: 260, wasCents: 200 });
+    expect(server.batches).toBe(0);
+    await store.submit();
+    expect(store.getSnapshot().submit).toMatchObject({ phase: "sent", seq: 1 });
+  });
+
+  test("submit: a dish added at an out-of-date price is pointed out too", async () => {
+    const server = new FakeServer();
+    const { store } = make(server);
+    tea.priceCents = 230; // 服务端已经改价，手机上还是 2.00
+    try {
+      store.bumpSimple({ ...tea, priceCents: 200 }, 1);
+      await settle();
+      await store.submit();
+      expect(store.getSnapshot().lines[0]).toMatchObject({ unitPriceCents: 230, wasCents: 200 });
+      store.changeLine(store.getSnapshot().lines[0]!.id, 1); // 看过新价又加了一份：提醒收起，也不再重复提醒
+      await settle();
+      expect(store.getSnapshot().lines[0]!.wasCents).toBeNull();
+      await store.submit();
+      expect(store.getSnapshot().submit.phase).toBe("sent");
+    } finally {
+      tea.priceCents = 200;
+    }
   });
 
   test("a closed table (from a poll or an action) switches the page to the closed state", async () => {

@@ -16,6 +16,7 @@ import {
   SessionClosedError,
   changeCartLineQuantity,
   setCartLineQuantity,
+  seenPricesInput,
   submitCart,
   type Cart,
 } from "./cart";
@@ -175,7 +176,7 @@ export const guestChangeQuantity = (
 
 export const guestSubmit = (token: unknown, ip: string | undefined, raw: unknown, sessionKey?: string): Promise<GuestSubmitResult> =>
   withGuestSession<GuestSubmitResult>(token, ip, "write", async ({ sessionId }) => {
-    const input = z.object({ expectedVersion: z.int().min(0), idempotencyKey: textInput().min(8).max(64) }).parse(raw);
+    const input = z.object({ expectedVersion: z.int().min(0), idempotencyKey: textInput().min(8).max(64), seenPrices: seenPricesInput.optional() }).parse(raw);
     const r = await submitCart(sessionId, input);
     const cart = toGuestCart(r.cart);
     if (r.ok) return { ok: true, seq: r.seq, replayed: r.replayed, cart, orders: toGuestOrders(await listOrders(sessionId)) };

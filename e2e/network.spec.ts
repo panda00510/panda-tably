@@ -93,6 +93,40 @@ test("服务器办了、回信丢了：自动重试不会多加一份、多下�
   }
 });
 
+test("看着购物车时菜价改了：先提醒、不下单；确认新价后才下单（D39）", async ({ page: staff, browser }) => {
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  const setPrice = (cents: number | null) =>
+    query(
+      `insert into branch_menu_items (branch_id, item_id, price_override_cents) select $1, id, $2 from menu_items where name->>'en' = 'Barley Water'
+       on conflict (branch_id, item_id) do update set price_override_cents = $2`,
+      [raceBranchId(), cents],
+    );
+  try {
+    await openTable(staff, raceBranchId(), "R1");
+    await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
+    await addBarley(guest).click();
+    await viewCart(guest).click();
+    const sheet = guest.getByRole("dialog");
+    await expect(sheet.getByRole("button", { name: t("Guest.send") })).toBeEnabled();
+
+    await setPrice(480);
+    await expect(sheet.getByText("$4.80 × 1", { exact: true })).toBeVisible(); // 自动刷新已经悄悄换成新价
+    await sheet.getByRole("button", { name: t("Guest.send") }).click();
+    await expect(sheet.getByRole("alert")).toContainText(t("Guest.cartRepriced.title"));
+    await expect(sheet.getByText(t("Guest.wasPrice", { price: "$2.50" }), { exact: true })).toBeVisible();
+    expect(await inDatabase()).toEqual({ cart: 1, batches: 0, ordered: 0 });
+
+    await sheet.getByRole("button", { name: t("Guest.sendNewPrice"), exact: true }).click();
+    await expect(guest.getByRole("status").filter({ hasText: t("Guest.sent.title", { seq: 1 }) })).toBeVisible();
+    expect(await inDatabase()).toEqual({ cart: 0, batches: 1, ordered: 1 });
+  } finally {
+    await setPrice(null);
+    await phone.context.close();
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
 test("客人先扫码、员工后开台：菜单自己出现，不用重新扫码", async ({ page: staff, browser }) => {
   const phone = await guestPhone(browser);
   const guest = phone.page;

@@ -844,18 +844,19 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - **串行**：改购物车和提交都先 `SELECT … FOR UPDATE` 锁住会话行。验收测试：6 部手机同时提交，恰好 1 个批次，其余拿到 `stale`。去掉这把锁，该测试失败（已做变异验证）。
 - **提交幂等**：`(session_id, idempotency_key)` 唯一。同一次提交重试返回同一批（`replayed: true`）。
 - **价格只在服务端算**：单价 = 本店有效价（含分店改价）+ 所选选项加价，选项按 `priceSelection` 校验。
+- **改价先提醒（D39）**：客人页记住每行**第一次看到的单价**（轮询换成新价时不跟着变），提交时作为 `seenPrices` 一起发出。任何一行和现价对不上（涨价、降价都算）就返回 `price_changed`、不下单；页面列出「原价」，按钮变成「按新价格发送」，再点一次就按新价下单。`seenPrices` 只用来比较，不参与算钱；不带时不检查。幂等键先查，所以已经下成的单重试时不会变成「价格变了」。员工代点不做这个提醒。
 - **估清**：加菜时售罄直接拒绝；加进购物车后才售罄的行，`getCart` 标 `problem: "soldOut"`、不计入小计。提交时如果有这种行，整单拒绝并列出 `lineIds`，**不替食客自动删**，让他自己删掉或换菜。下架、归档的菜同理（`unavailable`），菜名仍显示。
 - **快照**：订单行存下单那一刻的多语言菜名、选项名、单价、数量和行合计，之后总部改名改价不影响已下的单和账单。数据库 check 保证行合计 = 单价 × 数量。
 - **批次编号**：同一会话内 `seq` 从 1 递增，给厨房和食客「第几次下单」用。
 
 ### 接口（`@/modules/qr-ordering`）
 
-`getOrderingSessionByToken(token)`（扫码：二维码 → 开着的会话，桌没开台返回 null）、`getOpenSession(tableId)`、`getCart(sessionId)`、`addCartLine(sessionId, {itemId, options, quantity, note, clientKey})`、`changeCartLineQuantity(sessionId, lineId, delta, changeKey)`、`setCartLineQuantity(sessionId, lineId, qty)`、`submitCart(sessionId, {expectedVersion, idempotencyKey})`、`listOrders(sessionId)`。
+`getOrderingSessionByToken(token)`（扫码：二维码 → 开着的会话，桌没开台返回 null）、`getOpenSession(tableId)`、`getCart(sessionId)`、`addCartLine(sessionId, {itemId, options, quantity, note, clientKey})`、`changeCartLineQuantity(sessionId, lineId, delta, changeKey)`、`setCartLineQuantity(sessionId, lineId, qty)`、`submitCart(sessionId, {expectedVersion, idempotencyKey, seenPrices?})`、`listOrders(sessionId)`。
 
 ### 限制和尚未覆盖
 
 - 每行数量 1–20，购物车最多 50 行（防恶意刷）。
-- 提交时校验菜单用的是事务外的读，校验和写批次之间有毫秒级窗口，这期间刚被估清的菜会下进去。厨房出单时人工处理。
+- 提交时读菜单不锁菜单行，校验和写批次之间有毫秒级窗口，这期间刚被估清或改价的菜会按读到的样子下进去。厨房出单时人工处理。
 - 不合并相同的行：两个人各点一份同样的菜就是两行（谁点了什么更清楚）。
 - 扫码者的身份不做校验：拿到桌上二维码就能点这一桌的单。M4.4 已对 token 和 IP 限流（见第 25 节）。
 - 下单批次的状态只有 `submitted` / `served`，出单流程见第 27 节（M4.5 已落地，加了 `served_at` 列）。
@@ -1757,3 +1758,4 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 | D36 | $0 账单 | 应收为 $0（没点菜，或全部退了）时不列付款方式，只给「不用收款，关台」；不产生已付账单，不计入营业额 | M8.2（按建议先做，可改） |
 | D37 | 付款方式更正 | 只能改方式（现金 / 刷卡 / 其他），不能改金额；经理及以上，限付款当个营业日内；留下原方式、谁改的、何时。退款不做 | M8.3（按建议先做，可改） |
 | D38 | 营业日几点结束 | 最后一次打烊后 3 小时内收的款仍算当晚，但不晚于下一次开门 | M8.3（按建议先做，可改：一个常量） |
+| D39 | 客人看购物车时菜价变了 | 提交时先提醒并列出新旧价格，客人确认后才下单；涨价、降价都提醒 | 已完成（§24，2026-12-24 老板同意） |
