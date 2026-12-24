@@ -369,8 +369,8 @@
   },
   "BranchActive": {
     "title": "Branch status",
-    "hint": "Pausing hides the branch from guests. Staff accounts and data stay.",
-    "activeBody": "This branch is open for online bookings and table ordering.",
+    "hint": "Pausing hides the branch from guests and stops online booking. Tables that are open can still order by QR code. Staff accounts and data stay.",
+    "activeBody": "This branch is open for online bookings.",
     "pausedBody": "This branch is paused. Guests can't find it or book it.",
     "pause": "Pause branch",
     "confirmPause": "Pause now",
@@ -705,7 +705,7 @@
     "print": "Print",
     "printAll": "Print QR codes",
     "regenerate": "Make a new QR code",
-    "regenerateWarning": "The printed QR code for this table stops working right away. Only do this if it leaked or the wrong sticker went on the table.",
+    "regenerateWarning": "The printed QR code for this table stops working right away, and guests ordering at it now are disconnected until they scan the new one. Only do this if it leaked or the wrong sticker went on the table.",
     "regenerateConfirm": "Make new code",
     "regenerated": "New QR code for table {code}. Reprint it.",
     "errors": {
@@ -788,7 +788,8 @@
       "seatTaken": "{code} is still held by an earlier booking. Change this booking's table on the Reservations page.",
       "seatNoTable": "This booking has no table held any more. Change its table on the Reservations page.",
       "extendBooked": "{code} has a booking at {time}, so it can't be extended.",
-      "extendBookedUnknown": "{code} has a booking right after, so it can't be extended."
+      "extendBookedUnknown": "{code} has a booking right after, so it can't be extended.",
+      "extendTooLong": "Table {code} has reached the 24-hour limit and can't be extended. Close it, then open it again."
     },
     "seat": "Seat",
     "seated": "Seated at {code}.",
@@ -1210,6 +1211,7 @@
     "emptyTitle": "No bookings on this day",
     "emptyBody": "Online bookings appear here as soon as guests make them. Try another day.",
     "emptyPast": "Nothing was booked on this day.",
+    "offline": "Can't reach the server. Showing the last known bookings and waitlist, retrying…",
     "status": {
       "confirmed": "Confirmed",
       "late": "Late",

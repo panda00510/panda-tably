@@ -119,6 +119,7 @@ const ENTRIES: Record<string, Entry> = {
   "POST /api/notifications/whatsapp/status":  { level: "public", args: () => [req("/x", { method: "POST", body: "{}" })] }, // 签名校验
   "GET /api/branch/[branchId]/floor":         { level: "branch", args: (f) => [req("/x"), at({ branchId: String(f.a.id) })] },
   "GET /api/branch/[branchId]/kitchen":       { level: "branch", args: (f) => [req("/x"), at({ branchId: String(f.a.id) })] },
+  "GET /api/branch/[branchId]/reservations":  { level: "branch", args: (f) => [req(`/x?date=${f.date}`), at({ branchId: String(f.a.id) })] },
   "GET /api/branch/[branchId]/orders":        { level: "branch", args: (f) => [req(`/x?session=${f.a.sessionId}`), at({ branchId: String(f.a.id) })], foreign: [(f) => [req(`/x?session=${f.b.sessionId}`), at({ branchId: String(f.a.id) })]] },
   "GET /(staff)/hq/export":                   { level: "hq", args: () => [req("/x?kind=daily"), at({ locale: "en" })] },
   "GET /(staff)/branch/[branchId]/closing/export": { level: "branchManager", args: (f) => [req("/x?date=2026-01-02"), at({ locale: "en", branchId: String(f.a.id) })] },

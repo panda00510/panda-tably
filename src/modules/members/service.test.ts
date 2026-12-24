@@ -28,10 +28,10 @@ afterAll(async () => {
 describe("upsertMember", () => {
   test("creates a member, then keeps the latest name / locale and moves last_seen_at forward only", async () => {
     const phone = newPhone();
-    const first = await upsertMember({ phone, name: "Alex Tan", locale: "en" });
+    const first = await upsertMember({ phone, name: "Alex Tan", locale: "en", overwriteName: true });
     expect(first).toMatchObject({ phone, name: "Alex Tan", locale: "en", brandId: CURRENT_BRAND_ID });
 
-    const second = await upsertMember({ phone, name: "陈小明", locale: "zh" });
+    const second = await upsertMember({ phone, name: "陈小明", locale: "zh", overwriteName: true });
     expect(second.id).toBe(first.id); // 同一个号，同一个会员
     expect(second).toMatchObject({ name: "陈小明", locale: "zh" });
     expect(second.firstSeenAt.getTime()).toBe(first.firstSeenAt.getTime());
@@ -40,9 +40,19 @@ describe("upsertMember", () => {
     expect(await getMember(first.id)).toMatchObject({ phone });
   });
 
+  test("without overwriteName an existing name stays, while the locale and last_seen_at still move", async () => {
+    const phone = newPhone();
+    const first = await upsertMember({ phone, name: "Alex Tan", locale: "en", overwriteName: false });
+    expect(first.name).toBe("Alex Tan"); // 新会员照样用填的姓名
+    await db.update(members).set({ lastSeenAt: new Date("2020-01-01T00:00:00Z") }).where(eq(members.id, first.id));
+    const second = await upsertMember({ phone, name: "Somebody Else", locale: "zh", overwriteName: false });
+    expect(second).toMatchObject({ id: first.id, name: "Alex Tan", locale: "zh" });
+    expect(second.lastSeenAt.getTime()).toBeGreaterThan(new Date("2025-01-01T00:00:00Z").getTime());
+  });
+
   test("20 simultaneous upserts of the same phone leave exactly one member row", async () => {
     const phone = newPhone();
-    const rows = await Promise.all(Array.from({ length: 20 }, (_, i) => upsertMember({ phone, name: `Guest ${i}`, locale: "en" })));
+    const rows = await Promise.all(Array.from({ length: 20 }, (_, i) => upsertMember({ phone, name: `Guest ${i}`, locale: "en", overwriteName: false })));
     expect(new Set(rows.map((r) => r.id)).size).toBe(1);
     const stored = await db.select().from(members).where(eq(members.phone, phone));
     expect(stored).toHaveLength(1);
@@ -52,7 +62,7 @@ describe("upsertMember", () => {
     const phone = newPhone();
     await expect(
       db.transaction(async (tx) => {
-        await upsertMember({ phone, name: "Ghost", locale: "en" }, tx);
+        await upsertMember({ phone, name: "Ghost", locale: "en", overwriteName: true }, tx);
         throw new Error("boom");
       }),
     ).rejects.toThrow("boom");
@@ -60,15 +70,15 @@ describe("upsertMember", () => {
   });
 
   test("the database refuses a phone that is not E.164 and a second row for the same brand + phone", async () => {
-    await expect(upsertMember({ phone: "91234567", name: "Bad", locale: "en" })).rejects.toSatisfy((e) => !isUniqueViolation(e));
+    await expect(upsertMember({ phone: "91234567", name: "Bad", locale: "en", overwriteName: true })).rejects.toSatisfy((e) => !isUniqueViolation(e));
     const phone = newPhone();
-    await upsertMember({ phone, name: "A", locale: "en" });
+    await upsertMember({ phone, name: "A", locale: "en", overwriteName: true });
     await expect(db.insert(members).values({ brandId: CURRENT_BRAND_ID, phone, name: "dup", locale: "en" })).rejects.toSatisfy(isUniqueViolation);
   });
 
   test("the same phone in another brand is a different member", async () => {
     const phone = newPhone();
-    const mine = await upsertMember({ phone, name: "Mine", locale: "en" });
+    const mine = await upsertMember({ phone, name: "Mine", locale: "en", overwriteName: true });
     const [other] = await db.insert(members).values({ brandId: OTHER_BRAND, phone, name: "Other brand", locale: "en" }).returning();
     expect(other!.id).not.toBe(mine.id);
     expect((await getMemberByPhone(phone))?.name).toBe("Mine");
@@ -82,13 +92,13 @@ describe("listMembers", () => {
   const tag = `Zq${suffix}`;
   const seed = async (n: number) => {
     const made = [];
-    for (let i = 0; i < n; i++) made.push(await upsertMember({ phone: newPhone(), name: `${tag} Member ${String(i).padStart(2, "0")}`, locale: "en" }));
+    for (let i = 0; i < n; i++) made.push(await upsertMember({ phone: newPhone(), name: `${tag} Member ${String(i).padStart(2, "0")}`, locale: "en", overwriteName: true }));
     return made;
   };
 
   test("searches by name (case-insensitive) and by any run of phone digits; blank means everything", async () => {
     const [a] = await seed(1);
-    const b = await upsertMember({ phone: newPhone(), name: `Wei Ling ${suffix}`, locale: "zh" });
+    const b = await upsertMember({ phone: newPhone(), name: `Wei Ling ${suffix}`, locale: "zh", overwriteName: true });
     expect((await listMembers({ query: tag.toLowerCase() })).rows.map((r) => r.id)).toEqual([a!.id]);
     expect((await listMembers({ query: `  wei ling ${suffix}  ` })).rows.map((r) => r.id)).toEqual([b.id]);
     expect((await listMembers({ query: b.phone.slice(-7) })).rows.map((r) => r.id)).toContain(b.id); // 尾号片段
@@ -124,7 +134,7 @@ describe("listMembers", () => {
   test("a booking that touches an old member moves them to the top", async () => {
     const [old, newer] = await seed(2);
     await db.update(members).set({ lastSeenAt: new Date("2020-01-01T00:00:00Z") }).where(eq(members.id, old!.id));
-    await upsertMember({ phone: old!.phone, name: old!.name, locale: "en" });
+    await upsertMember({ phone: old!.phone, name: old!.name, locale: "en", overwriteName: true });
     const rows = (await listMembers({ query: tag })).rows.map((r) => r.id);
     expect(rows.indexOf(old!.id)).toBeLessThan(rows.indexOf(newer!.id));
   });

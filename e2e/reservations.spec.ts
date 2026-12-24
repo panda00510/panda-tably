@@ -75,6 +75,47 @@ for (const locale of ["en", "zh"] as const) {
   });
 }
 
+test.describe("轮询", () => {
+  test.use({ storageState: authFile("manager-en"), viewport: { width: 1180, height: 820 } });
+  const t = (key: string, vars?: Record<string, string | number>) => msg("en", key, vars);
+
+  // 接口的回应在真实数据上改：加一条半小时后的预订，或者当作断线 / 登录过期。标签页切回来会立刻补一次，不用等 20 秒。
+  test("断线和登录过期有提示、保留最后的数据；平板时钟快 3 小时也不误报迟到", async ({ page }) => {
+    const name = `E2E poll ${Date.now() % 100000}`;
+    let mode: "ok" | "offline" | "expired" = "ok";
+    await page.route("**/api/branch/*/reservations*", async (route) => {
+      if (mode === "offline") return route.abort();
+      if (mode === "expired") return route.fulfill({ status: 401, json: { error: "unauthorized" } });
+      const response = await route.fetch();
+      const data = await response.json();
+      const booking = { id: 999_999_999, guestName: name, phone: "+6591234567", partySize: 2, startAt: data.now + 30.5 * 60_000, endAt: data.now + 120 * 60_000, status: "confirmed", locale: "en", note: null, table: null };
+      return route.fulfill({ response, json: { ...data, rows: [...data.rows, booking] } });
+    });
+    const wake = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+    await page.clock.install({ time: Date.now() + 3 * 3_600_000 });
+    await page.goto(`/branch/${branchId()}/reservations`);
+    expect(await page.evaluate(() => Date.now())).toBeGreaterThan(Date.now() + 2 * 3_600_000);
+    const row = page.getByRole("listitem").filter({ hasText: name });
+    await expect(row).toContainText(t("Reservations.dueIn", { duration: t("Duration.minutes", { m: 30 }) }));
+
+    mode = "offline";
+    await wake();
+    await expect(page.getByText(t("Reservations.offline"))).toBeVisible();
+    await expect(row).toBeVisible();
+
+    mode = "ok";
+    await wake();
+    await expect(page.getByText(t("Reservations.offline"))).toHaveCount(0);
+
+    mode = "expired";
+    await wake();
+    await expect(page.getByText(t("SessionExpired.body"))).toBeVisible();
+    await expect(page.getByRole("button", { name: t("SessionExpired.action") })).toHaveAttribute("href", /login\?next=/);
+    await expect(row).toBeVisible();
+  });
+});
+
 test.describe("权限", () => {
   test.use({ storageState: authFile("manager-en") });
 

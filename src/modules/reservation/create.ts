@@ -8,7 +8,7 @@ import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { getEnv } from "@/lib/env";
 import { createRateLimiter } from "@/lib/rate-limit";
-import { zonedParts, zonedToUtc } from "@/lib/time";
+import { addDays, zonedParts, zonedToUtc } from "@/lib/time";
 import { getBranch } from "@/modules/branches";
 import { createBlock, listBlocks, TableNotFoundError, TableSlotTakenError, type Executor } from "@/modules/branch-tables";
 import { upsertMember } from "@/modules/members";
@@ -86,7 +86,6 @@ class AlreadyExists extends Error {
 }
 
 const localDate = (instant: Date, tz: string) => zonedParts(instant, tz).date;
-const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 async function findByKey(key: string, exec: Executor = db) {
   const [row] = await exec
@@ -187,7 +186,7 @@ export async function createReservation(
       if (!staff && ((perDay?.n ?? 0) >= LIMITS.perPhonePerDay || (upcoming?.n ?? 0) >= LIMITS.perPhoneUpcoming)) return { ok: false, reason: "phone_limit" };
 
       // 会员：同一个事务里按手机号 upsert（拿不到桌回滚时会员也不会留下）。同一手机号的请求已被上面的咨询锁排队，这里不会互相等。
-      await upsertMember({ phone: input.phone, name: input.guestName, locale: input.locale }, tx);
+      await upsertMember({ phone: input.phone, name: input.guestName, locale: input.locale, overwriteName: staff }, tx);
 
       const [row] = await tx
         .insert(reservations)

@@ -70,7 +70,7 @@ export function QrBlock({
       <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"
-          className="h-9"
+          className="h-11"
           disabled={!ready}
           onClick={() => ready && save(svgDataUrl(ready.svg), `${filename}.svg`)}
         >
@@ -79,7 +79,7 @@ export function QrBlock({
         </Button>
         <Button
           variant="outline"
-          className="h-9"
+          className="h-11"
           disabled={!ready}
           onClick={() =>
             renderQrPng(url).then(
@@ -91,7 +91,7 @@ export function QrBlock({
           <Download aria-hidden />
           PNG
         </Button>
-        <Button variant="outline" className="h-9" nativeButton={false} render={<Link href={printHref} />}>
+        <Button variant="outline" className="h-11" nativeButton={false} render={<Link href={printHref} />}>
           <Printer aria-hidden />
           {t("print")}
         </Button>
@@ -101,12 +101,12 @@ export function QrBlock({
         <div role="alert" className="space-y-2 rounded-lg bg-destructive/5 p-3">
           <p className="text-sm">{t("regenerateWarning")}</p>
           <div className="flex gap-2">
-            <Button variant="ghost" className="h-8" onClick={() => setConfirming(false)}>
+            <Button variant="ghost" className="h-11" onClick={() => setConfirming(false)}>
               {t("cancel")}
             </Button>
             <Button
               variant="destructive"
-              className="h-8"
+              className="h-11"
               disabled={regenerating}
               onClick={() => {
                 setConfirming(false);
@@ -118,7 +118,7 @@ export function QrBlock({
           </div>
         </div>
       ) : (
-        <Button variant="ghost" className="h-8 text-muted-foreground" onClick={() => setConfirming(true)} disabled={regenerating}>
+        <Button variant="ghost" className="h-11 text-muted-foreground" onClick={() => setConfirming(true)} disabled={regenerating}>
           <RefreshCw aria-hidden />
           {t("regenerate")}
         </Button>

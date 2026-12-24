@@ -14,6 +14,7 @@ import {
   listAreas,
   listBlocks,
   listTables,
+  MAX_BLOCK_MS,
   MIN_MOVE_MS,
   releaseBlock,
   setTableActive,
@@ -48,6 +49,12 @@ export class TableBookedError extends Error {
     readonly startsAt: Date | null,
   ) {
     super(`Table ${tableId} is booked for that time`);
+  }
+}
+/** 延长后这次占用会超过上限（24 小时）：只能关台后重新开台。 */
+export class StayTooLongError extends Error {
+  constructor(readonly tableId: number) {
+    super(`Table ${tableId} can't be extended past the maximum stay`);
   }
 }
 export class SessionNotFoundError extends Error {
@@ -201,6 +208,7 @@ export async function moveSession(branchId: number, sessionId: number, toTableId
  * 延长用餐（D9）：把用餐中会话的占用结束时间推后 30 分钟。新的结束 = max(原结束, 现在) + 30 分钟，
  * 所以客人已经超时很久时，点一次也是「从现在起再给 30 分钟」，不会还停在过去。
  * 后面有预订（或别的占用）挡着 → 抛 TableBookedError(startsAt)，占用不变；不自动延长，每次都由员工点。
+ * 延长后从开台算起超过 MAX_BLOCK_MS → 抛 StayTooLongError，占用不变。
  * 会话不在用餐中抛 SessionStateError；会话没有可延长的占用（已释放 / 查不到）抛 BlockNotUsableError。同会话的操作先锁会话行，串行。
  */
 export async function extendSession(branchId: number, sessionId: number, now = new Date(), minutes = EXTEND_MINUTES): Promise<{ session: TableSession; endsAt: Date }> {
@@ -216,6 +224,7 @@ export async function extendSession(branchId: number, sessionId: number, now = n
       if (!block?.active) throw new BlockNotUsableError(s.blockId ?? 0);
       from = block.during.end;
       to = new Date(Math.max(block.during.end.getTime(), now.getTime()) + minutes * 60_000);
+      if (to.getTime() - block.during.start.getTime() > MAX_BLOCK_MS) throw new StayTooLongError(tableId);
       if (!(await extendBlockEnd(branchId, block.id, to, tx))) throw new BlockNotUsableError(block.id);
       return { session: s, endsAt: to };
     });

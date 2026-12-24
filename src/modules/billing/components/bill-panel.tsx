@@ -246,24 +246,22 @@ export function BillPanel({
             ) : (
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium">{t("payWith")}</legend>
-                <div role="radiogroup" aria-label={t("payWith")} className="grid grid-cols-3 gap-2">
+                {/* 原生单选框（方向键可切换）：透明铺满整格，点哪里都是点它 */}
+                <div className="grid grid-cols-3 gap-2">
                   {PAYMENT_METHODS.map((m) => {
                     const Icon = methodIcon[m];
                     return (
-                      <button
+                      <label
                         key={m}
-                        type="button"
-                        role="radio"
-                        aria-checked={method === m}
-                        onClick={() => setMethod(m)}
                         className={cn(
-                          "flex h-14 flex-col items-center justify-center gap-1 rounded-lg border text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                          "relative flex h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border text-sm font-medium transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
                           method === m ? "border-primary bg-brand-soft text-foreground ring-1 ring-primary" : "bg-card text-muted-foreground hover:text-foreground",
                         )}
                       >
+                        <input type="radio" name={`pay-method-${sessionId}`} className="absolute inset-0 size-full cursor-pointer appearance-none opacity-0" checked={method === m} onChange={() => setMethod(m)} />
                         <Icon aria-hidden className="size-4" />
                         {t(`methods.${m}`)}
-                      </button>
+                      </label>
                     );
                   })}
                 </div>

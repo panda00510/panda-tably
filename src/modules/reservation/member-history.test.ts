@@ -15,9 +15,9 @@ import { calculateBill, DEFAULT_TAX_RULES, markBillPaid, seedDefaultTaxRules } f
 import { bills } from "@/modules/billing/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { addCartLine, closeSession, submitCart } from "@/modules/qr-ordering";
 import { orderBatches, tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
-import { createReservation, type CreateReservationResult } from "./create";
+import { createReservation, createReservationByStaff, type CreateReservationResult } from "./create";
 import { getMemberHistory, getReservationStatsByPhones } from "./member-history";
-import { cancelReservation, completeReservationForSession, markNoShow, seatReservation, type ManageResult } from "./manage";
+import { cancelReservation, completeReservationForSession, markNoShow, seatReservation, updateReservationDetails, type ManageResult } from "./manage";
 import { DEFAULT_BOOKING_RULES } from "./rules";
 import { reservations } from "./schema";
 import { updateBookingRules } from "./service";
@@ -90,7 +90,7 @@ const ok = (r: ManageResult) => {
 const memberRows = (phone: string) => db.select().from(members).where(eq(members.phone, phone));
 
 describe("createReservation upserts the member in the same transaction", () => {
-  test("the first booking creates the member; a later one reuses it and keeps the newest name and locale", async () => {
+  test("the first booking creates the member; a later online one reuses it, keeping the name and taking the newest locale", async () => {
     const branchId = await setup();
     const phone = nextPhone();
     await book(branchId, "18:00", { phone, guestName: "Alex Tan", locale: "en" });
@@ -100,7 +100,7 @@ describe("createReservation upserts the member in the same transaction", () => {
     await book(branchId, "20:00", { phone, guestName: "陈小明", locale: "zh" });
     const rows = await memberRows(phone);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: first.id, name: "陈小明", locale: "zh" });
+    expect(rows[0]).toMatchObject({ id: first.id, name: "Alex Tan", locale: "zh" });
     expect(rows[0]!.firstSeenAt.getTime()).toBe(first.firstSeenAt.getTime());
     expect(rows[0]!.lastSeenAt.getTime()).toBeGreaterThan(first.lastSeenAt.getTime());
   });
@@ -137,13 +137,33 @@ describe("createReservation upserts the member in the same transaction", () => {
     expect(await attempt(branchId, "03:00", { phone: bad })).toMatchObject({ ok: false, reason: "slot_unavailable" });
     expect(await memberRows(bad)).toEqual([]);
 
-    // 被每日上限拒绝的第三次不会改写姓名
+    // 被每日上限拒绝的第三次什么也不改
     const b2 = await setup();
     const phone = nextPhone();
     await book(b2, "18:00", { phone, guestName: "First" });
     await book(b2, "19:30", { phone, guestName: "Second" });
-    expect(await attempt(b2, "21:00", { phone, guestName: "Third" })).toMatchObject({ ok: false, reason: "phone_limit" });
-    expect((await getMemberByPhone(phone))?.name).toBe("Second");
+    const before = (await getMemberByPhone(phone))!;
+    expect(await attempt(b2, "21:00", { phone, guestName: "Third", locale: "zh" })).toMatchObject({ ok: false, reason: "phone_limit" });
+    expect(await getMemberByPhone(phone)).toEqual(before);
+  });
+
+  test("an online booking never renames an existing member; a staff booking or edit does", async () => {
+    const branchId = await setup();
+    const phone = nextPhone();
+    await book(branchId, "18:00", { phone, guestName: "Owner" });
+
+    // 别人拿这个号码在网上订座：预订记他填的名字，会员名不动，语种照常更新
+    const other = await book(branchId, "19:30", { phone, guestName: "Impostor", locale: "zh" });
+    expect(other.guestName).toBe("Impostor");
+    expect(await getMemberByPhone(phone)).toMatchObject({ name: "Owner", locale: "zh" });
+
+    const staffInput = { branchId, startAt: at("21:00"), partySize: 2, guestName: "Staff Typed", phone, locale: "en", idempotencyKey: nextKey() };
+    const byStaff = await createReservationByStaff(staffInput, { now: NOW });
+    if (!byStaff.ok) throw new Error(byStaff.reason);
+    expect((await getMemberByPhone(phone))?.name).toBe("Staff Typed");
+
+    ok(await updateReservationDetails(branchId, byStaff.reservation.id, { guestName: "Staff Fixed", phone, partySize: 2, note: null }));
+    expect((await getMemberByPhone(phone))?.name).toBe("Staff Fixed");
   });
 
   test("an idempotent replay does not create or change anything", async () => {
@@ -239,7 +259,9 @@ describe("migration backfill", () => {
     const p2 = nextPhone();
     await book(branchId, "18:00", { phone: p1, guestName: "Old Name", locale: "en" });
     await new Promise((r) => setTimeout(r, 15)); // created_at 要有先后
-    await book(branchId, "20:00", { phone: p1, guestName: "陈小明", locale: "zh" });
+    // 员工订的：实时 upsert 才会换成新姓名（回填脚本取最近一次预订的）
+    const second = await createReservationByStaff({ branchId, startAt: at("20:00"), partySize: 2, guestName: "陈小明", phone: p1, locale: "zh", idempotencyKey: nextKey() }, { now: NOW });
+    expect(second.ok).toBe(true);
     await book(branchId, "18:30", { phone: p2, guestName: "Solo", locale: "en" });
 
     const live = new Map((await db.select().from(members).where(inArray(members.phone, [p1, p2]))).map((m) => [m.phone, m]));

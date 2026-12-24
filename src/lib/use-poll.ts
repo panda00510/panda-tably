@@ -68,10 +68,10 @@ export class PollGate {
 }
 
 /**
- * 员工页面的轮询：挂上就对一次，之后每 4 秒一次；标签页在后台时暂停，切回来立刻补一次。
+ * 员工页面的轮询：挂上就对一次，之后每 intervalMs（默认 4 秒）一次；标签页在后台时暂停，切回来立刻补一次。
  * apply 要稳定（useCallback 或 setState），否则每次渲染都重新开始轮询。
  */
-export function usePoll<T>(url: string, apply: (data: T) => void) {
+export function usePoll<T>(url: string, apply: (data: T) => void, intervalMs = POLL_MS) {
   const [problem, setProblem] = useState<PollProblem | null>(null);
   const [gate] = useState(() => new PollGate(setProblem));
   const poll = useCallback(() => gate.poll(url, apply), [gate, url, apply]);
@@ -79,14 +79,14 @@ export function usePoll<T>(url: string, apply: (data: T) => void) {
   useEffect(() => {
     const tick = () => void (document.hidden || poll());
     tick(); // 页面被切回前台（保活的页面重新挂载）时马上对一次
-    const timer = setInterval(tick, POLL_MS);
+    const timer = setInterval(tick, intervalMs);
     document.addEventListener("visibilitychange", tick);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
       gate.stop();
     };
-  }, [gate, poll]);
+  }, [gate, poll, intervalMs]);
 
   return { problem, gate, poll };
 }

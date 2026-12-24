@@ -14,6 +14,7 @@ export {
   setTableActiveGuarded,
   SessionNotFoundError,
   SessionStateError,
+  StayTooLongError,
   TableBookedError,
   TableInUseError,
   type TableSession,

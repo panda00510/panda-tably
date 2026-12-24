@@ -1,4 +1,4 @@
-// 通知 worker：常驻进程，不断把 notification_outbox 里到期的通知投递出去；每小时顺带清掉过了营业日的候位个人数据。启动：pnpm worker
+// 通知 worker：常驻进程，不断把 notification_outbox 里到期的通知投递出去；每小时顺带清掉过了营业日的候位个人数据和过期的登录会话。启动：pnpm worker
 // 配了 WHATSAPP_ACCESS_TOKEN + WHATSAPP_PHONE_NUMBER_ID 且配了该类通知的模板名才真发（模板消息，不发纯文本），否则只打日志。收到 SIGTERM / SIGINT 后处理完当前一批再退出。
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +15,7 @@ try {
 
 // 先校验环境变量再加载数据库模块（静态 import 会在校验之前就创建连接池，报错就成了一大段堆栈）。
 const { pool } = await import("@/lib/db");
+const { purgeExpiredSessions } = await import("@/modules/auth");
 const { runWorker, selectAdapter } = await import("@/modules/notifications");
 const { purgeWaitlists } = await import("@/modules/reservation");
 const { adapter, kind, unsendable } = selectAdapter(env);
@@ -31,8 +32,11 @@ console.info(`[worker] 启动：适配器=${kind}，间隔 ${env.WORKER_POLL_INT
 if (kind === "log") console.info("[worker] 没有配置 WhatsApp 发送凭据：通知只会记录日志，不会真正发出");
 else if (unsendable.length > 0) console.info(`[worker] 以下通知类型没配 WhatsApp 模板名，只记日志、不会发出：${unsendable.join("、")}（见 .env.example 的 WHATSAPP_TEMPLATE_*）`);
 else console.info("[worker] 所有通知类型都已配置 WhatsApp 模板");
-// D33：候位名单的姓名、手机号只留到营业日结束。每小时查一次（各店打烊时间不同），出错下一轮再试。
-const purge = () => purgeWaitlists().catch((e) => console.error(`[worker] 清理过期候位失败：${e instanceof Error ? e.message : String(e)}`));
+// D33：候位名单的姓名、手机号只留到营业日结束。每小时查一次（各店打烊时间不同），过期的登录会话一起删。
+// 出错下一轮再试；两项各自兜住，一项失败不影响另一项。
+const attempt = (what: string, run: () => Promise<unknown>) =>
+  run().catch((e) => console.error(`[worker] 清理${what}失败：${e instanceof Error ? e.message : String(e)}`));
+const purge = () => Promise.all([attempt("过期候位", purgeWaitlists), attempt("过期会话", purgeExpiredSessions)]);
 let purging = purge();
 const purgeTimer = setInterval(() => (purging = purge()), 3_600_000);
 

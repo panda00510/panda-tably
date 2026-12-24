@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
 import { isAnonymisedPhone } from "@/lib/anonymised";
+import { zonedParts } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { isOpen, type ReservationActions, type ReservationDetails, type ReservationNotifies, type ReservationView, type TableOption } from "../manage-types";
 import { BookingActions } from "./reservation-list";
@@ -34,9 +35,6 @@ export type SheetHandlers = {
   cancel: (r: ReservationView) => void;
   noShow: (r: ReservationView) => void;
 };
-
-/** 日历日 "YYYY-MM-DD" 在门店时区里的显示：用 UTC 格式化，浏览器所在时区不会让日期错一天。 */
-const dayOf = (ms: number, timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
 
 export function ReservationSheets({
   sheet,
@@ -192,7 +190,7 @@ function TimePanel({
 }) {
   const t = useTranslations("Reservations");
   const format = useFormatter();
-  const [date, setDate] = useState(() => dayOf(r.startAt, timeZone));
+  const [date, setDate] = useState(() => zonedParts(new Date(r.startAt), timeZone).date);
   const [slots, setSlots] = useState<Slots | null>(null);
   const [attempt, setAttempt] = useState(0);
   // 选中的时间只对当次冲突提示有效：冲突后重新出现的面板里，上次选的（已被订走的）时间不再算选中。
@@ -218,7 +216,7 @@ function TimePanel({
   const times = ready?.times ?? null;
   const choices = [...new Set([...(conflict?.alternatives ?? []), ...(times ?? [])])].sort((a, b) => a - b);
   // 时间格由服务端按自然日给；冲突后的「附近时间」来自营业日，可能跨到别的自然日，只留当天的。
-  const sameDay = (ms: number) => dayOf(ms, timeZone) === date;
+  const sameDay = (ms: number) => zonedParts(new Date(ms), timeZone).date === date;
   const visible = times === null ? [] : choices.filter(sameDay);
 
   return (

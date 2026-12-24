@@ -30,6 +30,18 @@ import { completeReservationForSession, getStaffFloor, seatReservation } from "@
 // 入参来自浏览器，不可信：数值由 service 里的 zod 校验，openedBy 一律取登录的员工，不信任传来的值。
 // 桌态一律用 reservation 模块的 getStaffFloor 读：比 qr-ordering 的 getFloor 多带「下一个订座」的客人姓名和人数。
 
+/**
+ * 把入座的预订标为已完成。在付款 / 关台 / 清台的事务之外：走到这里时前一步已经生效，
+ * 这步失败不能把结果报成失败，只记日志（只记门店、会话 id 和错误信息，不含客人资料）。清台时会再补一次。
+ */
+async function completeReservation(branchId: number, sessionId: number) {
+  try {
+    await completeReservationForSession(branchId, sessionId);
+  } catch (e) {
+    console.error(`[floor] 预订没能标为已完成（branch ${branchId}, session ${sessionId}）：`, e instanceof Error ? e.message : e);
+  }
+}
+
 export async function openTableAction(branchId: number, tableId: number, input: { partySize: number | null; durationMinutes: number }) {
   const staff = await requireBranchAccess(branchId);
   return runFloorAction(branchId, () => openTable(branchId, { ...input, tableId, openedBy: staff.id }), getStaffFloor);
@@ -62,7 +74,7 @@ export async function moveSessionAction(branchId: number, sessionId: number, toT
 /**
  * 不结账直接关台。下过单却没付款的桌被拦下（返回 unpaid，界面引导去结账）；
  * 只有经理及以上能带 force 强制关台（吃霸王餐被发现、老板免单等）。没点过菜的桌谁都能关。
- * 关台和「预订标为已完成」只有这一条路径：和结账（payBillAction）都先关台、再调 completeReservationForSession。
+ * 关台（这里和结账 payBillAction）之后把入座的预订标为已完成；那一步失败的话，清台（clearSessionAction）时补上。
  */
 export async function closeSessionAction(branchId: number, sessionId: number, force = false, confirmUnserved = false) {
   const staff = await requireBranchAccess(branchId);
@@ -87,7 +99,7 @@ export async function closeSessionAction(branchId: number, sessionId: number, fo
         unpaid = true;
         return;
       }
-      await completeReservationForSession(branchId, sessionId);
+      await completeReservation(branchId, sessionId);
     },
     getStaffFloor,
   );
@@ -114,7 +126,7 @@ export async function loadBillAction(branchId: number, sessionId: number): Promi
 
 /**
  * 标记已付：账单冻结 + 关台（同一个事务，billing 里），随后把入座的预订标为已完成。
- * 预订这一步在事务外且幂等：就算它失败，员工再点一次「标记已付」（已付账单幂等返回）会补上。
+ * 预订这一步在事务外且幂等：它失败不影响付款结果（桌已关，没法再点「标记已付」），员工清台时补上。
  */
 export async function payBillAction(
   branchId: number,
@@ -133,7 +145,7 @@ export async function payBillAction(
   let outcome: { bill: ReturnType<typeof toBillView>; stale: boolean } | { error: ReturnType<typeof billError> | "nothingDue" };
   try {
     const r = await markBillPaid(branchId, sessionId, { method, expectedTotalCents, paidBy: staff.id });
-    if (r.ok) await completeReservationForSession(branchId, sessionId);
+    if (r.ok) await completeReservation(branchId, sessionId);
     outcome = !r.ok && r.reason === "nothing_due" ? { error: "nothingDue" } : { bill: toBillView(r.bill), stale: !r.ok };
   } catch (e) {
     outcome = { error: billError(e) };
@@ -145,7 +157,15 @@ export async function payBillAction(
 
 export async function clearSessionAction(branchId: number, sessionId: number) {
   await requireBranchAccess(branchId);
-  return runFloorAction(branchId, () => clearSession(branchId, dbId.parse(sessionId)), getStaffFloor);
+  return runFloorAction(
+    branchId,
+    async () => {
+      await clearSession(branchId, dbId.parse(sessionId));
+      // 只改还停在 seated 的预订：付款 / 关台那次没标上的，在这里补。
+      await completeReservation(branchId, sessionId);
+    },
+    getStaffFloor,
+  );
 }
 
 /** 客人的请求标为已处理（D31）。门店范围由 service 按 branchId 限定，别店的请求一律 notFound。 */

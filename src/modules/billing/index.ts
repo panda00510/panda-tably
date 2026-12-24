@@ -18,7 +18,6 @@ export { DEFAULT_TAX_RULES, getTaxRules, listTaxRules, MissingTaxRulesError, rep
 export { cancelDish, closeWithoutPayment, correctionInput, correctPaymentMethod, generateBill, getBill, hasUnpaidOrders, markBillPaid, payInput, type Bill, type CorrectionResult, type PayResult } from "./service";
 // 日结（M8.3）。
 export { listMethodChanges, listOpenTabs, listPaidBills, listUnpaidClosures, settledSessionIds, summarizeBills, type OpenTab, type PaidBill, type TakingsSummary } from "./closing";
-export type { PaymentProvider } from "./payment";
 export { seedTaxRules } from "./seed";
 export { billError, toBillView } from "./api";
 export type { BillActions, BillError, BillLoadResult, BillPayResult, BillView, SaveTaxRulesResult, TaxRuleDraft } from "./bill-types";

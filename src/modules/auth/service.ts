@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, count, eq, gt, inArray, lt } from "drizzle-orm";
+import { and, count, eq, gt, inArray, lt, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { routing } from "@/i18n/routing";
 import { dbId, textInput } from "@/lib/input";
@@ -18,10 +18,14 @@ export const sessionCookieOptions = (expires: Date) =>
 
 const SESSION_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
-// 防暴力破解：15 分钟内同一邮箱失败 5 次、或同一 IP 失败 20 次，暂停登录。
+// 防暴力破解，达到任一上限就暂停登录，窗口 15 分钟。
 const FAILURE_WINDOW_MS = 15 * 60 * 1000;
-const MAX_FAILURES_PER_EMAIL = 5;
+// 主限制按「邮箱 + 来源 IP」：知道经理邮箱的人在别处试错，锁不住经理本人。
+const MAX_FAILURES_PER_EMAIL_AND_IP = 5;
+// 挡一个来源换着邮箱试；取不到 IP 时不算这条，否则所有没有 IP 的人共用一份额度。
 const MAX_FAILURES_PER_IP = 20;
+// 兜底：挡换着 IP 试同一个账号。这一条能把账号整个锁住，所以放得宽。
+const MAX_FAILURES_PER_EMAIL = 30;
 
 export type Staff = Actor & { name: string; email: string; locale: string };
 
@@ -110,19 +114,26 @@ export type LoginResult =
 
 /**
  * 邮箱 + 密码登录。失败时不区分「没这个邮箱」和「密码错」，也不区分「账号已停用」，统一 invalid_credentials。
- * ip 来自请求头，仅用于限流。
+ * ip 来自请求头（可能取不到），仅用于限流。
  */
-export async function login(emailInput: string, password: string, ip: string): Promise<LoginResult> {
+export async function login(emailInput: string, password: string, ip: string | undefined): Promise<LoginResult> {
   const email = normalizeEmail(emailInput);
   const since = new Date(Date.now() - FAILURE_WINDOW_MS);
 
+  const source = ip ?? "unknown"; // ip 列不可空
+  const sameEmail = eq(loginFailures.email, email);
+  const samePair = and(sameEmail, eq(loginFailures.ip, source));
+  const recent = async (where: SQL | undefined) =>
+    (await db.select({ n: count() }).from(loginFailures).where(and(where, gt(loginFailures.at, since))))[0]!.n;
+
   // 先记一条再数（数到的包含自己）：「先数后记」时，同时发出的一批请求读到的都是旧值，会一起通过。密码对了再删掉。
-  const [attempt] = await db.insert(loginFailures).values({ email, ip }).returning({ id: loginFailures.id });
-  const [[byEmail], [byIp]] = await Promise.all([
-    db.select({ n: count() }).from(loginFailures).where(and(eq(loginFailures.email, email), gt(loginFailures.at, since))),
-    db.select({ n: count() }).from(loginFailures).where(and(eq(loginFailures.ip, ip), gt(loginFailures.at, since))),
+  const [attempt] = await db.insert(loginFailures).values({ email, ip: source }).returning({ id: loginFailures.id });
+  const [byPair, byIp, byEmail] = await Promise.all([
+    recent(samePair),
+    ip ? recent(eq(loginFailures.ip, ip)) : 0,
+    recent(sameEmail),
   ]);
-  if ((byEmail?.n ?? 0) > MAX_FAILURES_PER_EMAIL || (byIp?.n ?? 0) > MAX_FAILURES_PER_IP) {
+  if (byPair > MAX_FAILURES_PER_EMAIL_AND_IP || byIp > MAX_FAILURES_PER_IP || byEmail > MAX_FAILURES_PER_EMAIL) {
     await db.delete(loginFailures).where(eq(loginFailures.id, attempt!.id)); // 被挡下的不累计，否则锁定会一直续下去
     return { ok: false, reason: "rate_limited" };
   }
@@ -139,7 +150,8 @@ export async function login(emailInput: string, password: string, ip: string): P
     return { ok: false, reason: "invalid_credentials" };
   }
 
-  await db.delete(loginFailures).where(eq(loginFailures.email, email));
+  // 只清本来源的：全清的话，本人每登录一次，别处攻击者的计数就归零。
+  await db.delete(loginFailures).where(samePair);
   await db.update(staffUsers).set({ lastLoginAt: new Date() }).where(eq(staffUsers.id, row.id));
   const { token, expiresAt } = await createSession(row.id);
   return { ok: true, staff: toStaff(row), token, expiresAt };
@@ -183,7 +195,7 @@ export async function logout(token: string) {
   await db.delete(staffSessions).where(eq(staffSessions.tokenHash, hashToken(token)));
 }
 
-/** 清理过期会话（可由定时任务调用）。 */
+/** 清理过期会话。worker 每小时调一次（没人再用的会话，校验时碰不到，只能靠它删）。 */
 export async function purgeExpiredSessions() {
   await db.delete(staffSessions).where(lt(staffSessions.expiresAt, new Date()));
 }

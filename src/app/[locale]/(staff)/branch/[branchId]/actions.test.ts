@@ -12,7 +12,7 @@ import { menuCategories, menuItems } from "@/modules/hq-menu/schema"; // eslint-
 import { notificationOutbox } from "@/modules/notifications/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { addCartLine, listKitchenTickets, listUnservedBatches, markBatchServed, markLineServed, openTable, submitCart } from "@/modules/qr-ordering";
 import { orderBatches, tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
-import { createReservation, DEFAULT_BOOKING_RULES, seatReservation, updateBookingRules } from "@/modules/reservation";
+import { completeReservationForSession, createReservation, DEFAULT_BOOKING_RULES, seatReservation, updateBookingRules } from "@/modules/reservation";
 import { reservations } from "@/modules/reservation/schema"; // eslint-disable-line no-restricted-imports -- 测试直接查预订状态、清理数据
 
 // 看板的结账 / 关台 server action：登录态用假的，其余全走真实 service 和数据库。
@@ -21,7 +21,16 @@ vi.mock("@/modules/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/modules/auth")>()),
   requireBranchAccess: vi.fn(async () => ({ id: undefined, name: "T", role: staffNow.role, branchId: staffNow.branchId })),
 }));
-const { closeSessionAction, payBillAction, loadBillAction } = await import("./actions");
+// 默认走真实实现；个别用例让「预订标为已完成」这一步失败一次。
+vi.mock("@/modules/reservation", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/modules/reservation")>();
+  return { ...real, completeReservationForSession: vi.fn(real.completeReservationForSession) };
+});
+const { clearSessionAction, closeSessionAction, payBillAction, loadBillAction } = await import("./actions");
+const failCompletionOnce = () => {
+  vi.mocked(completeReservationForSession).mockRejectedValueOnce(new Error("db down"));
+  return vi.spyOn(console, "error").mockImplementation(() => {});
+};
 
 const suffix = Math.random().toString(36).slice(2, 8);
 const branchIds: number[] = [];
@@ -58,7 +67,8 @@ beforeEach(() => {
 
 const NOW = new Date("2026-12-14T12:00:00+08:00");
 const START = new Date("2026-12-18T19:00:00+08:00"); // 周五
-const phone = `+65${86_000_000 + Math.floor(Math.random() * 900_000)}`;
+// 每次订座换一个号码：同一手机号订太多次会被限流。
+const phone = () => `+65${86_000_000 + Math.floor(Math.random() * 900_000)}`;
 
 /** 新门店 + 一张桌；seatBooking 为真时先订座再入座（散客则直接开台）。 */
 async function setup(seatBooking: boolean, withRules = true) {
@@ -72,7 +82,7 @@ async function setup(seatBooking: boolean, withRules = true) {
   let reservationId: number | null = null;
   let sessionId: number;
   if (seatBooking) {
-    const r = await createReservation({ branchId: branch.id, startAt: START, partySize: 2, guestName: "Alex", phone, locale: "en", idempotencyKey: key() }, { now: NOW });
+    const r = await createReservation({ branchId: branch.id, startAt: START, partySize: 2, guestName: "Alex", phone: phone(), locale: "en", idempotencyKey: key() }, { now: NOW });
     if (!r.ok) throw new Error(r.reason);
     reservationId = r.reservation.id;
     const seated = await seatReservation(branch.id, reservationId, { now: START });
@@ -249,5 +259,30 @@ describe("D16: closing a table with unserved kitchen orders asks first", () => {
     await order(a.sessionId, { served: false });
     const b = await setup(false);
     expect(await listUnservedBatches(b.branchId, a.sessionId)).toEqual([]);
+  });
+});
+
+describe("the reservation step failing after the table is already closed", () => {
+  test("payment still reports ok; clearing the table completes the booking left in 'seated'", async () => {
+    const { branchId, sessionId, reservationId } = await setup(true);
+    await order(sessionId);
+    const log = failCompletionOnce();
+    expect(await payBillAction(branchId, sessionId, "cash", 480)).toMatchObject({ ok: true, bill: { status: "paid" } });
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
+    expect(await reservationStatus(reservationId!)).toBe("seated");
+    expect(await clearSessionAction(branchId, sessionId)).toMatchObject({ ok: true });
+    expect(await reservationStatus(reservationId!)).toBe("completed");
+  });
+
+  test("closing without payment and clearing still report ok", async () => {
+    const { branchId, sessionId, reservationId } = await setup(true);
+    let log = failCompletionOnce();
+    expect(await closeSessionAction(branchId, sessionId)).toMatchObject({ ok: true });
+    log.mockRestore();
+    log = failCompletionOnce();
+    expect(await clearSessionAction(branchId, sessionId)).toMatchObject({ ok: true });
+    log.mockRestore();
+    expect(await reservationStatus(reservationId!)).toBe("seated");
   });
 });

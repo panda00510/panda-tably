@@ -133,7 +133,7 @@ export function FloorPlan({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-8 rounded-lg"
+            className="size-11 rounded-lg"
             aria-label={t("zoomOut")}
             disabled={zoomIndex === 0}
             onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}
@@ -145,7 +145,7 @@ export function FloorPlan({
             onClick={() => setZoomIndex(1)}
             aria-label={t("zoomReset")}
             title={t("zoomReset")}
-            className="h-8 min-w-13 rounded-lg px-2 text-xs font-medium text-muted-foreground tabular-nums transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="h-11 min-w-13 rounded-lg px-2 text-xs font-medium text-muted-foreground tabular-nums transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             {Math.round(zoom * 100)}%
           </button>
@@ -153,7 +153,7 @@ export function FloorPlan({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-8 rounded-lg"
+            className="size-11 rounded-lg"
             aria-label={t("zoomIn")}
             disabled={zoomIndex === ZOOM_STEPS.length - 1}
             onClick={() => setZoomIndex((i) => Math.min(ZOOM_STEPS.length - 1, i + 1))}

@@ -61,13 +61,13 @@ export function SaveBar({
       <div className="ml-auto flex items-center gap-2">
         {cancel}
         {changed && onDiscard && (
-          <Button type="button" variant="ghost" className="h-10" disabled={pending} onClick={onDiscard}>
+          <Button type="button" variant="ghost" className="h-11" disabled={pending} onClick={onDiscard}>
             {t("discard")}
           </Button>
         )}
         <Button
           type={onSave ? "button" : "submit"}
-          className="h-10 min-w-28"
+          className="h-11 min-w-28"
           disabled={!dirty || pending}
           onClick={(e) => {
             if (problems > 0) {

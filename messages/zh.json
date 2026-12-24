@@ -369,8 +369,8 @@
   },
   "BranchActive": {
     "title": "门店状态",
-    "hint": "停业后食客端看不到这家门店，员工账号和数据都保留。",
-    "activeBody": "这家门店正在接受线上订座和桌边点单。",
+    "hint": "停业后食客找不到也订不了这家门店。店里开了台的桌仍能扫码点单，员工账号和数据都保留。",
+    "activeBody": "这家门店正在接受线上订座。",
     "pausedBody": "这家门店已停业，食客找不到也订不了。",
     "pause": "停业",
     "confirmPause": "确认停业",
@@ -705,7 +705,7 @@
     "print": "打印",
     "printAll": "打印二维码",
     "regenerate": "换一个新二维码",
-    "regenerateWarning": "这张桌已打印的二维码会立刻失效。只在二维码外泄、或贴错桌时才这样做。",
+    "regenerateWarning": "这张桌已打印的二维码会立刻失效，正在这张桌点单的客人也会断开，需扫新码。只在二维码外泄、或贴错桌时才这样做。",
     "regenerateConfirm": "换新码",
     "regenerated": "{code} 桌已换新二维码，请重新打印。",
     "errors": {
@@ -788,7 +788,8 @@
       "seatTaken": "{code} 还被前一个预订占着。请到订座管理给这条预订换桌。",
       "seatNoTable": "这条预订已经没有占桌了。请到订座管理给它换桌。",
       "extendBooked": "{code} 在 {time} 有订座，不能延长。",
-      "extendBookedUnknown": "{code} 紧接着有订座，不能延长。"
+      "extendBookedUnknown": "{code} 紧接着有订座，不能延长。",
+      "extendTooLong": "{code} 桌已经占用满 24 小时，不能再延长。请先关台，再重新开台。"
     },
     "seat": "入座",
     "seated": "已入座 {code}。",
@@ -1210,6 +1211,7 @@
     "emptyTitle": "这一天没有预订",
     "emptyBody": "食客在线订座后会立刻出现在这里。可以看看别的日期。",
     "emptyPast": "这一天没有订座记录。",
+    "offline": "连不上服务器，显示的是最后一次的订座和候位，正在重试…",
     "status": {
       "confirmed": "已确认",
       "late": "迟到",

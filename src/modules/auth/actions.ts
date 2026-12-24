@@ -25,7 +25,7 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   if (!parsed.success) return { error: "invalid_input", email: String(formData.get("email") ?? "").slice(0, 254) };
 
   const { email, password, next } = parsed.data;
-  const result = await login(email, password, clientIp(await headers()) ?? "unknown");
+  const result = await login(email, password, clientIp(await headers()));
   if (!result.ok) return { error: result.reason, email };
 
   const jar = await cookies();

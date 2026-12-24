@@ -15,12 +15,13 @@ import {
   TableNotFoundError,
   TableSlotTakenError,
 } from "@/modules/branch-tables";
-import { runFloorAction } from "./api";
+import { floorActionError, runFloorAction } from "./api";
 import { tableSessions } from "./schema";
 import {
   clearSession,
   closeSession,
   extendSession,
+  StayTooLongError,
   getFloor,
   listLiveSessions,
   moveSession,
@@ -451,6 +452,17 @@ describe("extendSession (D9: +30 minutes on a dining table)", () => {
     const s2 = await openTable(free.branchId, { tableId: free.t1.id, durationMinutes: 60 }, now);
     await createBlock({ tableId: free.t1.id, start: after(now, 90), end: after(now, 150), source: "reservation" });
     await expect(extendSession(free.branchId, s2.id, after(now, 5))).resolves.toMatchObject({ endsAt: after(now, 90) });
+  });
+
+  test("a stay is capped at 24 hours: up to the limit is fine, past it is its own error and nothing changes", async () => {
+    const { branchId, t1 } = await setup();
+    const now = new Date();
+    const s = await openTable(branchId, { tableId: t1.id, durationMinutes: 60 }, now);
+    await expect(extendSession(branchId, s.id, after(now, 24 * 60 - 30))).resolves.toMatchObject({ endsAt: after(now, 24 * 60) });
+    const err = await extendSession(branchId, s.id, after(now, 24 * 60 - 30)).catch((e) => e);
+    expect(err).toBeInstanceOf(StayTooLongError);
+    expect(floorActionError(err)).toEqual({ ok: false, error: "tooLong" });
+    expect((await activeBlocks(branchId, t1.id))[0]!.during.end.getTime()).toBe(after(now, 24 * 60).getTime());
   });
 
   test("only a dining session can be extended; unknown and other-branch sessions are not found", async () => {

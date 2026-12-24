@@ -34,7 +34,7 @@ export type PanelActions = {
 export type PanelMode = { kind: "new"; areaId: number } | { kind: "edit"; table: PanelTable };
 
 const selectClass =
-  "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive";
+  "h-11 w-full rounded-lg border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive";
 
 const isCount = (s: string) => /^\d{1,3}$/.test(s) && Number(s) >= 1 && Number(s) <= 100;
 
@@ -134,7 +134,7 @@ export function TablePanel({
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">{t("archivedNote", { seats: `${table.capacityMin}–${table.capacityMax}` })}</p>
           <Button
-            className="h-9"
+            className="h-11"
             disabled={pending}
             onClick={() =>
               run(
@@ -158,7 +158,7 @@ export function TablePanel({
               autoFocus={!table}
               autoComplete="off"
               aria-invalid={Boolean(field("code")) || undefined}
-              className="h-10"
+              className="h-11"
             />
           </FormField>
 
@@ -183,7 +183,7 @@ export function TablePanel({
                 value={min}
                 onChange={(e) => setMin(e.target.value)}
                 aria-invalid={Boolean(field("min")) || undefined}
-                className="h-10"
+                className="h-11"
               />
             </FormField>
             <FormField id={`${uid}-max`} label={t("capacityMax")} error={field("max") || capacityServerError || false} unit={t("seatsUnit")}>
@@ -196,7 +196,7 @@ export function TablePanel({
                 value={max}
                 onChange={(e) => setMax(e.target.value)}
                 aria-invalid={Boolean(field("max") || capacityServerError) || undefined}
-                className="h-10"
+                className="h-11"
               />
             </FormField>
           </div>
@@ -220,7 +220,7 @@ export function TablePanel({
               <p className="text-sm">{t("unplacedNote")}</p>
               <Button
                 variant="outline"
-                className="h-9"
+                className="h-11"
                 disabled={pending}
                 onClick={() =>
                   run(
@@ -258,12 +258,12 @@ export function TablePanel({
               <div role="alert" className="space-y-2 rounded-lg bg-destructive/5 p-3">
                 <p className="text-sm">{t("archiveWarning", { code: table.code })}</p>
                 <div className="flex gap-2">
-                  <Button variant="ghost" className="h-8" onClick={() => setConfirmArchive(false)}>
+                  <Button variant="ghost" className="h-11" onClick={() => setConfirmArchive(false)}>
                     {t("cancel")}
                   </Button>
                   <Button
                     variant="destructive"
-                    className="h-8"
+                    className="h-11"
                     disabled={pending}
                     onClick={() => {
                       setConfirmArchive(false);
@@ -281,7 +281,7 @@ export function TablePanel({
                 </div>
               </div>
             ) : (
-              <Button variant="ghost" className="h-8 text-destructive hover:text-destructive" onClick={() => setConfirmArchive(true)}>
+              <Button variant="ghost" className="h-11 text-destructive hover:text-destructive" onClick={() => setConfirmArchive(true)}>
                 {t("archive")}
               </Button>
             )}

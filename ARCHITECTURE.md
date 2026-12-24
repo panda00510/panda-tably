@@ -29,7 +29,7 @@
 括号里的推荐项均已确认采用，除第 9 项另有说明。
 
 1. **ORM**：Drizzle 还是 Prisma？（**Drizzle**：排他约束、`tstzrange`、`SELECT … FOR UPDATE` 写起来是原生 SQL，Prisma 需要大量 raw SQL 绕过。）
-2. **支付**：本期是否接在线支付？（**不接**：扫码点单 → 柜台/服务员结账，服务员在后台标记已付；计费模块预留 `PaymentProvider` 接口，后续接 Stripe / HitPay(PayNow)。）
+2. **支付**：本期是否接在线支付？（**不接**：扫码点单 → 柜台/服务员结账，服务员在后台标记已付；以后接 Stripe / HitPay(PayNow) 见 §28。）
 3. **订座防刷**：是否要求手机 OTP 或押金？（**都不要**：限流 + 每号上限 + no-show 记录，保住「30 秒免注册」。）
 4. **桌台分配**：系统自动分配，还是食客选桌？（**自动分配**：按人数找容量最贴合的桌；店员可在看板改桌。）
 5. **开台方式**：首次扫码自动开台，还是服务员开台后才能点单？（**服务员开台**：防远程下单最可靠；营业时段内可配置为「扫码自动开台」。）
@@ -326,7 +326,7 @@ modules/<name>/
 - 有效期 7 天，滑动续期：剩余不足一半时，访问后台页面或员工接口（包括看板和厨房的轮询）会延长回 7 天，数据库和 cookie 一起续（页面由 `proxy.ts` 写，`/api` 由 `getCurrentStaff` 写，M9.1）。
 - 登出删除会话。停用账号立刻删掉该员工的所有会话。
 - 登录失败不区分「没这个邮箱」「密码错」「账号已停用」。邮箱不存在时也跑一次完整哈希，响应时间一致，防止探测账号。
-- 限流：15 分钟内同一邮箱失败 5 次，或同一 IP 失败 20 次，暂停登录。登录成功会清空该邮箱的失败记录。
+- 限流（D43，15 分钟内任一条达到就暂停登录）：同一邮箱在同一 IP 失败 5 次；同一 IP 跨邮箱失败 20 次（取不到 IP 时不算这条）；同一邮箱跨所有来源失败 30 次（兜底，挡换 IP 猜密码）。登录成功只清这个邮箱在这个 IP 的失败记录。剩余风险：和员工用同一个出口 IP（店内 Wi-Fi）的人，输错 5 次仍能锁住该员工在店里的登录；换 6 个以上 IP 仍能把一个账号锁 15 分钟。
   - 已知限制：IP 取自 `x-forwarded-for` 最后一段（M8.5 起，见 §53），部署在可信反向代理之后才可靠。
 - 登录后界面切到该员工自己的语种（`staff_users.locale`）。
 - 登录后跳回 `?next=` 指定的地址，但只限站内路径，且该员工必须有权限，否则去自己的工作台。这样可以防开放重定向。
@@ -363,7 +363,7 @@ modules/<name>/
 
 **尚未覆盖**
 - 员工管理界面（总部建号、停用、重置密码）已在 M6.2 做完，见 §37。
-- 登录时只顺手清理旧的失败记录。过期会话再被用到时会当场删掉，没人再用的会留在表里（校验时不认，没有安全问题）；`purgeExpiredSessions` 已写好但还没有定时调用。
+- 登录时只顺手清理旧的失败记录。过期会话再被用到时会当场删掉，没人再用的由通知 worker 启动时和每小时调 `purgeExpiredSessions` 删掉（M10.1）。不跑 worker 的部署会一直留着，校验时不认，没有安全问题。
 
 ---
 
@@ -496,7 +496,7 @@ modules/<name>/
 - `createBlock` 不「先查后写」：直接插入，撞约束（`23P01`；同时抢占造成的死锁 `40P01` 也算）转成 `TableSlotTakenError`。两个请求同时抢一个时段，恰好一个成功。
 - 事务组合：预订引擎要把占桌和写预订放进同一个事务时，把外层事务传给 `createBlock(input, tx)`。占用在保存点里执行，撞约束只回滚这一次，外层事务还能继续，马上换下一张桌重试（M3.2 用）。
 - 归档与占用的并发（D10 的会话检查也在这把锁里做，见 §31）：`createBlock` 对桌台行加 `FOR NO KEY UPDATE` 锁并确认在用（原来是共享锁，改动原因见第 26 节；同一张桌上的占用因此排队）；`setTableActive(false)` 先加排他锁再检查有没有没结束的占用。所以「归档进行中又来了一个预订」不会漏过去：预订会等归档提交，然后发现桌台已归档，报 `TableNotFoundError`。
-- 一次占用最长 24 小时（zod 校验），挡住手误和恶意的超长占座。
+- 一次占用最长 24 小时（`MAX_BLOCK_MS`，zod 校验），挡住手误和恶意的超长占座。用餐中的桌延长到超过它时单独报错，见 §31 D9。
 
 **测试里验证过的并发场景**（`service.test.ts`）：10 个请求同时抢同一张桌（时间各不相同但互相重叠），恰好 1 个成功、9 个 `TableSlotTakenError`；两个原始事务抢同一时段，后到的会**等**先到的事务结束——先到的提交则后到的得 `23P01`，先到的回滚则后到的成功；归档事务进行中的预订请求被拒绝。
 
@@ -935,7 +935,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - **qr-ordering 不认识预订**：`openTable(branchId, { tableId, blockId, … }, now, exec?)` 多了一个可选的 `blockId`：给了它，就**采用这条占用**（不再新建 walk-in 占用），并校验它是本店这张桌上仍有效的预订占用（来源 `reservation`、`active`、桌号一致，否则 `BlockNotUsableError`）。校验只用 branch-tables 的新接口 `getBlock`。不给 `blockId` 时走原来的散客路径，行为没动。`exec` 让会话和预订状态能在 reservation 的事务里一起提交 / 回滚。
 - **reservation 调 qr-ordering**：`seatReservation` 在一个事务里「锁预订行 → 校验 → `openTable(…blockId…, tx)` → 预订改 seated、写 `session_id`」。
 - **看板上要显示预订的客人**：`getStaffFloor(branchId)`（reservation 导出）= qr-ordering 的 `getFloor` + 按 `FloorTable.reservationId` 补客人姓名和人数（`FloorTable.reservation`）。看板页、轮询接口、所有看板 server action 都改用它；`runFloorAction` 多了第三个参数 `load`。
-- **关台要把预订标为已完成**：qr-ordering 的 `closeSession` 不能反过来调 reservation，所以由 app 层的 `closeSessionAction` 先关台（M8.1 起走 billing 的 `closeWithoutPayment`，见 §51）再 `completeReservationForSession(branchId, sessionId)`（按 `reservations.session_id` 找，不是 seated 或没有对应预订就什么也不做）。**M4.6 结账完成时也要调同一个函数**，别漏。换桌（`moveSession`）会换占用，所以链接放在会话上而不是占用上。
+- **关台要把预订标为已完成**：qr-ordering 的 `closeSession` 不能反过来调 reservation，所以由 app 层的 `closeSessionAction` 先关台（M8.1 起走 billing 的 `closeWithoutPayment`，见 §51）再 `completeReservationForSession(branchId, sessionId)`（按 `reservations.session_id` 找，不是 seated 或没有对应预订就什么也不做）。**M4.6 结账完成时也要调同一个函数**，别漏。这一步在付款 / 关台的事务之外：失败只记日志，不影响付款或关台的结果，清台（`clearSessionAction`）时会再补一次（M10.2）。换桌（`moveSession`）会换占用，所以链接放在会话上而不是占用上。
 
 ### 状态机
 `confirmed →（入座）seated →（关台）completed`；`confirmed →（取消）cancelled`；`confirmed →（未到店）no_show`。其余转换一律 `bad_state`。重复同一个操作（取消已取消的、入座已入座的、未到店已未到店的）原样成功，`changed = false`，不重复发通知。没有单独的「已到店、等位」状态：到了就入座（`schema` 的状态集没改）。
@@ -970,7 +970,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - 一天 = 门店本地 0 点到次日 0 点（按开始时间）；跨午夜营业的 00:30 订座会出现在**次日**的列表里。
 - 每行：开始 / 结束时间、姓名、人数、桌号（来自预订名下的占用，含已释放的，所以取消 / 未到店 / 用餐结束后仍看得到原来的桌）、电话（`tel:` 链接）、状态徽章；已确认的预订有「入座」「改时间」「改桌」，「更多」里是「标记未到店」「取消预订」（都有确认面板）。
 - 改时间面板：日期选择 + 当天可改到的时间格（服务端按员工口径、忽略自己的占用；时间格按门店**自然日**给，所以周五晚营业到 02:00 时，00:30 出现在周六那天——取当天和前一个营业日两份时间格，只留落在这个自然日里的；列表从 M7.5 起按营业日，见 §46）；冲突时回到面板、重新取一次时间格（刚被订走的那个消失）并摆出附近可订的时间。改桌面板：只列坐得下、该时段空着的桌。
-- 乐观更新：点了先改界面，server action 返回当天最新列表后覆盖；失败（含断网）整体退回并提示。操作进行中不接受自动刷新的结果。每 20 秒 `router.refresh()`（标签页在后台时暂停），线上新订座和别的平板的改动自动出现。有骨架屏、空状态（含「过去的日期」文案）、加载 / 失败重试（面板里）、错误提示。375px 单列，平板横屏同一布局拉宽。
+- 乐观更新：点了先改界面，server action 返回当天最新列表后覆盖；失败（含断网）整体退回并提示。操作进行中不接受自动刷新的结果。每 20 秒轮询 `GET /api/branch/<id>/reservations[?date=]`（M10.4，`usePoll`；标签页在后台时暂停，切回和每次操作后立即补一次），线上新订座和别的平板的改动自动出现。页面首屏和接口共用 `getReservationBoard`；地址里没带日期时轮询也不带，营业日一换就跟过去。连不上时保留最后的数据并提示，登录过期显示重新登录。「现在」按服务端时间算（数据到达时记下和本机的时间差），平板时钟不准也不会误报迟到。有骨架屏、空状态（含「过去的日期」文案）、加载 / 失败重试（面板里）、错误提示。375px 单列，平板横屏同一布局拉宽。
 
 ### 其他改动
 - branch-tables：新增 `getBlock(branchId, id, exec?)`、`getActiveBlockByRef(branchId, source, refId, exec?)`；`FloorTable` 多了 `reservationId` / `reservation`，`BoardBlock` 多了可选 `refId`，`FloorActions` 多了 `seat`，纯函数 `applySeat`。
@@ -1035,7 +1035,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 
 ## 28. 结账（M4.6 已落地）
 
-代码在 `src/modules/billing/`（`service.ts`、`tax-rules.ts`、`payment.ts`、`api.ts`、`components/`），迁移 `0015_bills_tax_rules`。依赖方向：billing → qr-ordering（读订单批次、关台）→ branch-tables；qr-ordering 不认识 billing。
+代码在 `src/modules/billing/`（`service.ts`、`tax-rules.ts`、`api.ts`、`components/`），迁移 `0015_bills_tax_rules`。依赖方向：billing → qr-ordering（读订单批次、关台）→ branch-tables；qr-ordering 不认识 billing。
 
 ### 税费规则 `tax_rules`
 
@@ -1049,9 +1049,9 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - 一个会话一张（`session_id` 唯一）。行和费用都是快照（jsonb），价格来自订单行快照，税费来自当时的门店规则（`calculateBill`）。
 - 付款前每次打开都按当前全部批次重算，新加的菜会进来；付款后冻结。
 - `markBillPaid` 一个事务：锁会话行 → 重算 → 合计和员工看到的 `expectedTotalCents` 对不上就返回 `stale`（账单已刷新、不付款）→ 冻结为已付（记付款方式：现金 / 刷卡 / 其他，没有真实支付）→ 关台（释放占用）。多个员工同时点只改一次，其余拿到同一张已付账单。
-- 关台之后由 app 层调 `completeReservationForSession`（预订标为已完成）。关台只有一条路径（`closeSessionAction` 和 `payBillAction` 共用这一步）。
+- 关台之后由 app 层调 `completeReservationForSession`（预订标为已完成）。关台只有一条路径（`closeSessionAction` 和 `payBillAction` 共用这一步）；这一步失败时由清台补上（§26）。
 - 下过单却没付款时，普通「关台」被拦截，提示先结账；只有分店经理及以上可以「不收款关台」（免单、客人跑单）。没点过菜的桌可以直接关。
-- `PaymentProvider` 只是接口占位：接真实支付通道时在 `markBillPaid` 提交前调用，异步回调大概率需要多一个 pending 状态。
+- 没有接支付通道，`markBillPaid` 只记店员选的付款方式。原来的 `PaymentProvider` 占位接口没有实现也没有调用方，M10.2 已删；真接通道时按它的回调模型设计，异步确认大概率要多一个 pending 状态。
 
 ### 验证
 
@@ -1069,7 +1069,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 
 代码在 `src/modules/members/`，历史统计在 `src/modules/reservation/member-history.ts`，页面 `/hq/members`（仅总部管理员），迁移 `0014_members`。
 
-- **会员表只存身份**：`(brand_id, 手机号 E.164)` 唯一，存最近一次订座的姓名和语种、首次 / 最近出现时间。到店、no-show、取消、已点金额都由预订现算，不存计数，避免和预订漂移。
+- **会员表只存身份**：`(brand_id, 手机号 E.164)` 唯一，存姓名、语种、首次 / 最近出现时间。**线上订座不改已有会员的姓名**（D44，M10.4）：线上只凭一个手机号，填别人的号码不能改掉别人的名字；员工代订、员工改预订资料时才改（`upsertMember` 的 `overwriteName`）。语种和最近出现时间每次订座都更新；预订上始终保留客人自己填的姓名。员工只改一条预订的手机号时，这条预订上的姓名会写到新号码的会员上。到店、no-show、取消、已点金额都由预订现算，不存计数，避免和预订漂移。
 - **依赖方向**：reservation → members。订座时在 `createReservation` 的同一个事务里 `upsertMember`（一条 `INSERT … ON CONFLICT`，同号并发订座只有一行会员；预订回滚会员也不会留下）。members 不导入 reservation，页面在 app 层把两边拼起来。
 - **回填**：迁移里给已有预订的每个手机号建会员（取最近一次预订的姓名、语种），可重复执行。
 - **列表**：按最近出现倒序，每页 20 条；搜索姓名，或输入看起来像手机号时按号码片段匹配（`%`、`_` 当字面字符）。列表里手机号只露前 3 位和后 4 位，完整号码只在详情页出现，也不写日志。
@@ -1156,7 +1156,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - 没做：散客开台的备注；食客点单的菜品备注（D21）。
 
 ### D9 延长用餐 + 超时徽章
-- `qr-ordering` 的 `extendSession(branchId, sessionId, now?, minutes = 30)`：锁会话行，必须 `open`；新的结束 = `max(原结束, 现在) + 30 分钟`（客人超时很久时，点一次也是「从现在起再给 30 分钟」）；用 `branch-tables` 的 `extendBlockEnd`（锁桌台行 → 改占用区间，仍走排他约束）。撞上后面的预订 → `TableBookedError(startsAt)`，占用不变，看板提示「xx 在 hh:mm 有订座，不能延长」。每次由员工点，不自动延长。
+- `qr-ordering` 的 `extendSession(branchId, sessionId, now?, minutes = 30)`：锁会话行，必须 `open`；新的结束 = `max(原结束, 现在) + 30 分钟`（客人超时很久时，点一次也是「从现在起再给 30 分钟」）；用 `branch-tables` 的 `extendBlockEnd`（锁桌台行 → 改占用区间，仍走排他约束）。撞上后面的预订 → `TableBookedError(startsAt)`，占用不变，看板提示「xx 在 hh:mm 有订座，不能延长」。从开台算起会超过 24 小时 → `StayTooLongError`，占用不变，提示先关台再重新开台（M10.2）。每次由员工点，不自动延长。
 - 看板：预计结束已过的用餐桌卡显示红色「超时 N 分钟」徽章；用餐中的桌卡有「延长 30 分钟」按钮（乐观更新，失败回滚）。
 - **修过一个坑**：`getFloor` 只读「与未来重叠」的占用，超时的占用（结束时间已过）读不到，徽章和按钮恰好在最需要时消失。现在 `getFloor` 对没读到占用的开台会话按 `blockId` 补取。测试 `an overtime stay still shows its expected end` 守着。
 - 假设：预订入座的占用含清台缓冲，所以徽章约在客人名义结束后 10 分钟才出现。
@@ -1200,7 +1200,7 @@ M5.3 是一轮全站打磨，没有改版。这一节记下以后新增页面要
 
 ### 约定
 
-- **点击区域**：食客页（`/book/**`、`/t/**`）所有可点元素至少 44px 高、44px 宽（按钮 `h-11` / `size-11`，语言切换传 `touch`）。后台按钮可以 `h-9` / `h-10`（平板上也够用），但桌卡等触屏高频按钮至少 40px。
+- **点击区域**：食客页（`/book/**`、`/t/**`）所有可点元素至少 44px 高、44px 宽（按钮 `h-11` / `size-11`，语言切换传 `touch`）。员工的现场页、总部菜单、桌台设置和共用的 `SaveBar` 也是 44px（M10），由 `e2e/a11y.spec.ts` 把关；其余后台设置页可以 `h-9` / `h-10`。
 - **文案变长要能折行**：按钮默认 `whitespace-nowrap`，所以放在窄处（桌卡、页头右侧、表单底部）的按钮要么放在 `flex-wrap` 容器里（`PageHeader` 的 actions、表单底部按钮行已是），要么写成 `h-auto min-h-N whitespace-normal`（桌卡操作按钮 `actionButton`、404 / 403 页的按钮）。页标题不再 `truncate`，改为换行（`[overflow-wrap:anywhere]`）；只有列表里的单行名称（会员名、菜名、侧栏门店名）保留省略号，并带 `title` 看全文。
 - **品牌名不换行**：食客页头的 `Panda Tably` 带 `whitespace-nowrap`。
 - **日期条**：7 天等分铺开只在 `lg` 以上；平板竖屏和手机一样横向滑动，否则「明天 / Tomorrow」放不下。
@@ -1611,7 +1611,7 @@ M5.3 是一轮全站打磨，没有改版。这一节记下以后新增页面要
 - **动效**时长统一用 `--default-transition-duration`（150ms）；系统开启「减少动态效果」时关闭过渡和动画。
 - 药丸形只用于状态和筛选；衬线只用于客人端店名和页面主标题。
 - 界面中文统一用「营业时间」「门店」「订座设置」。
-- 共享 `Sheet` 的关闭按钮 44px，不要在调用处覆盖。点按目标一律 ≥ 44px，由 `e2e/a11y.spec.ts` 把关；文字对比度由 `tokens.test.ts` 把关。
+- 共享 `Sheet` 的关闭按钮 44px，不要在调用处覆盖。点按目标 ≥ 44px 的范围见「点击区域」一条，由 `e2e/a11y.spec.ts` 把关；文字对比度由 `tokens.test.ts` 把关。
 - 可访问名称必须包含可见文字；相邻的行内元素之间留一个空格，否则读屏拼出来的文字对不上。
 - **实测**（1024×768）：时间轴 6 → 9 行，提示条显示时桌卡 16 张，订座列表 3 条；375×812 首个预订完整可见。
 - **已知未改**：账单为 $0 时仍列出付款方式（要先定规则）。
@@ -1718,7 +1718,7 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 
 2026-12-24 全项目审查里 P1、P2 共 14 项的修复。以后写代码要守的约定：
 
-1. **员工页面的轮询只用 `usePoll`**（`src/lib/use-poll.ts`）：每 4 秒一次、请求 8 秒超时、上一次没回来就跳过、标签页在后台暂停。操作放进 `gate.act(...)`：期间轮询暂停，回来时丢弃操作前发出的结果；操作自己卡住 8 秒也提示断线。返回的 `problem` 分两种：`offline`（连不上、超时、5xx）和 `expired`（401 / 403，显示 `SessionExpired` 和重新登录入口，登录后回到原页面）。客人页另有 `GuestStore`，只共用间隔和超时常量。
+1. **员工页面的轮询只用 `usePoll`**（`src/lib/use-poll.ts`）：默认每 4 秒一次（订座管理页 20 秒）、请求 8 秒超时、上一次没回来就跳过、标签页在后台暂停。操作放进 `gate.act(...)`：期间轮询暂停，回来时丢弃操作前发出的结果；操作自己卡住 8 秒也提示断线。返回的 `problem` 分两种：`offline`（连不上、超时、5xx）和 `expired`（401 / 403，显示 `SessionExpired` 和重新登录入口，登录后回到原页面）。客人页另有 `GuestStore`，只共用间隔和超时常量。
 2. **轮询走 `GET` 接口，不走 server action，读的时候不锁会话行**。「已点的菜」面板改用 `GET /api/branch/<id>/orders?session=<会话>`；别店的会话返回空列表。
 3. **登录续期**：`/api` 不经过 proxy，所以 `getCurrentStaff` 续了数据库会话就同时写 cookie。服务端组件渲染时不能写 cookie，会抛错并被接住，那种请求 proxy 已经写过。
 4. **改营业时间前先看预订**（D40）：`findBookingsToConfirm`（`reservation/hours-impact.ts`）算出「按现在的时间放得下、按新的放不下」的已确认预订，停业则算全部还没开始的。每周营业时间、特殊日期、停业三个 action 有受影响的就不保存、返回名单；界面带着看过的数量再提交一次才保存，期间又变多会再问。以后加新的「会让预订扑空」的设置，也走它。已知限制：检查和保存不在同一个事务里，这一瞬间新订的会漏掉；只比数量，一条取消加一条新增不会再问；改门店时区、改桌台容量还没有这个检查。
@@ -1729,6 +1729,18 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 9. **菜品编辑器**也用 `SaveBar`：出错弹提示并跳到第一处，没保存就离开会先问。没有输入框的错误处加 `data-invalid` 和 `tabIndex={-1}`，`focusFirstInvalid` 才找得到。
 
 已知但没动：客人自己改时间时，「其他有空位的日子」把他这条预订的占用也算进去，可能漏掉一天；编辑菜品时点「归档」，没保存的内容可能丢（没有验证）。
+
+## 58. 审查收尾（M10 已落地，D43、D44）
+
+同一次审查里 P3 的修复。规则写在各自的章节里（登录限流和过期会话 §11、订座管理轮询 §26、会员姓名 §29、延长上限 §31、点击区域 §32、轮询约定 §57），这里只记没有别处可放的：
+
+1. **弹层一律用 Base UI 的 `Dialog` / `Sheet`**：快捷跳转（⌘K）原来是自己写的，Tab 会跑到背后的页面。
+2. **单选用原生 `input type="radio"`**：付款方式改成和日结更正、点单选项一样，方向键能切换。
+3. **停业只停线上订座**：扫码点单和员工操作照常，停业提示的文案按这个写。
+4. **CSS 不再依赖 `shadcn` 包**：只用到三个状态变体（`data-open` / `data-closed` / `data-disabled`），直接写在 `globals.css`。以后用 shadcn CLI 加组件，若用到别的变体要自己补。
+5. **长文件拆分**：`item-editor.tsx` 的选项组在 `option-groups.tsx`；`floor-sheet.tsx` 的开台表单在 `open-form.tsx`，入座 / 换桌 / 关台确认在 `sheet-confirms.tsx`。都是原样搬移。
+
+没动：`drizzle-kit` 带入的旧 esbuild 有中等级别公告，只影响开发机，已是最新版，等上游更新。
 
 ## 老板拍板记录（2026-12-16：「都按照你的建议来」）
 
@@ -1756,7 +1768,7 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 | D18 | 同桌 +/- | 已改为累加（见第 24、25 节） | 已完成 |
 | D19 | 订座成功页刷新即丢 | **加**不可猜的预订编号和可刷新的确认页 `/book/r/<code>`（以后 WhatsApp 消息也放这个链接） | 已完成（M5.0，§23、§31；消息里的链接要等设置 `APP_URL` 且 worker 接线） |
 | D20 | 通知 worker 常驻方式、WhatsApp 回调签名 | M5.5 已选：常驻 `pnpm worker` 进程（自托管容器里一个独立服务）；回调同时支持 Meta `X-Hub-Signature-256` 验签和共享密钥（§33）。适配器当时发纯文本；M6.1（D23）已改发模板，真正送达还要 Meta 模板审核 | M5.5 |
-| D21 | 食客菜品备注、呼叫服务员、在线支付 | 暂不做（服务端已支持 `note`，以后加输入框即可；支付只留 `PaymentProvider` 接口） | 保持；备注和呼叫服务员已由 D31 改为做，在线支付仍不做 |
+| D21 | 食客菜品备注、呼叫服务员、在线支付 | 暂不做（服务端已支持 `note`，以后加输入框即可） | 保持；备注和呼叫服务员已由 D31 改为做，在线支付仍不做 |
 | D22 | 员工账号管理界面（现在只能用 `pnpm staff:create`） | 总部管理员可建 / 停用任何角色、重置密码；分店经理只能管本店的 `branch_staff`。重置密码 = 管理员输入新密码（不发邮件、不显示旧密码），停用即踢掉所有会话。不做员工自助找回密码 | 已完成（M6.2，§37） |
 | D23 | WhatsApp 通知上线方式 | 用 Meta 审核过的模板消息（category = utility），模板名和参数顺序放配置里；没配模板名就仍记日志，不发纯文本。被拒（131047 等）进 `dead` 并写原因 | 已完成（M6.1，§36） |
 | D24 | 个人数据（新加坡 PDPA） | 订座表单加一行告知（用途：确认订座和通知；保留期 24 个月），不设必须勾选的框。会员页可「匿名化」：清掉姓名和手机号，保留统计；保留期到了由经理手动触发（不做自动删除） | 已完成（M6.3，§39；匿名化由总部管理员执行，不是经理） |
@@ -1778,3 +1790,5 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 | D40 | 改营业时间、设休息、停业时已有预订 | 先列出会受影响的预订，确认后才保存；不自动取消，由员工联系客人 | M9.2（按建议先做，可改） |
 | D41 | 换桌后客人手机上的点单页 | 说明已换到哪一桌、请扫新桌的二维码；不把旧页面自动转到新桌 | M9.3（按建议先做，可改） |
 | D42 | 通知的先后 | 同一个收件人按入队顺序发，前一条没有结果就先不发后一条 | M9.4（按建议先做，可改） |
+| D43 | 登录失败几次锁定 | 同一邮箱在同一 IP 5 次、同一 IP 20 次、同一邮箱跨所有来源 30 次，锁 15 分钟；别人在别处输错不再轻易锁住员工 | M10.1（按建议先做，可改） |
+| D44 | 线上订座填了已有会员的手机号，姓名不同 | 不改会员的姓名，预订上照填的显示；员工代订或改资料时才改 | M10.4（按建议先做，可改） |

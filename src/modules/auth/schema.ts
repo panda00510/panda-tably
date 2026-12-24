@@ -43,7 +43,7 @@ export const staffSessions = pgTable(
   (t) => [index("staff_sessions_staff_idx").on(t.staffId)],
 );
 
-/** 登录失败记录，用于防暴力破解（按邮箱、按 IP 分别限流）。 */
+/** 登录失败记录，用于防暴力破解（按「邮箱 + IP」、IP、邮箱三种口径计数，见 service.ts 的 login）。 */
 export const loginFailures = pgTable(
   "login_failures",
   {

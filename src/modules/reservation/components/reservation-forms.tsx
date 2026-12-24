@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { routing } from "@/i18n/routing";
+import { zonedParts } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { ReservationActions, ReservationDetails, ReservationView } from "../manage-types";
 import { normalizePhone } from "../phone";
@@ -178,9 +179,6 @@ type Slots = { key: string; times: number[] | null }; // times = null：加载�
 /** 从时间轴或「有没有位」带进来的内容。table：点的是哪张桌的空档。 */
 export type Prefill = { startAt?: number; partySize?: number; table?: { id: number; code: string; capacityMax: number } };
 
-/** 某个瞬间在门店时区里是哪一天。 */
-const dayOf = (ms: number, timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
-
 /**
  * 员工代客订座（电话订座，D12）：日期 → 人数 → 时间 → 客人信息。时间格是员工口径（不受最短提前量 / 最远天数 / 在线人数限制）。
  * 提交后由服务端和线上订座走同一套选桌和防撞单；时间刚被占 / 不可订时留在面板里重新取时间格，已填内容不丢。
@@ -210,7 +208,7 @@ export function NewPanel({
   const uiLocale = useLocale();
   const format = useFormatter();
   const uid = useId();
-  const [date, setDate] = useState(() => (prefill?.startAt ? dayOf(prefill.startAt, timeZone) : listDate < today ? today : listDate));
+  const [date, setDate] = useState(() => (prefill?.startAt ? zonedParts(new Date(prefill.startAt), timeZone).date : listDate < today ? today : listDate));
   const [values, setValues] = useState({ guestName: "", phone: "", partySize: String(prefill?.partySize ?? 2), note: "" });
   const [locale, setLocale] = useState<string>((routing.locales as readonly string[]).includes(uiLocale) ? uiLocale : routing.defaultLocale);
   const [errors, setErrors] = useState<Errors>({});

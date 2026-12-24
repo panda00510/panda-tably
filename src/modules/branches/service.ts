@@ -161,7 +161,6 @@ export async function replaceWeeklyHours(
 }
 
 const isDate = (d: string) => z.iso.date().safeParse(d).success;
-const shiftDate = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 const toSpecialDate = (r: typeof branchSpecialDates.$inferSelect): SpecialDate => ({
   date: r.date,
@@ -244,7 +243,7 @@ export async function currentBusinessDate(branch: Branch, now = new Date()): Pro
 /** 某个瞬间门店是否在营业：看当天和前一天的营业区间（前一天跨午夜延续过来的也算），特殊日期同样生效。 */
 export async function isBranchOpenAt(branch: Branch, instant: Date): Promise<boolean> {
   const today = zonedParts(instant, branch.timezone).date;
-  const days = [shiftDate(today, -1), today];
+  const days = [addDays(today, -1), today];
   const [weekly, specials] = await Promise.all([getWeeklyHours(branch.id), specialDatesOn(branch.id, days)]);
   const t = instant.getTime();
   return days.some((d) =>

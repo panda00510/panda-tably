@@ -32,7 +32,7 @@ import { reservations } from "./schema";
 import { findBookableSlot, getBranchAvailability } from "./service";
 
 /*
- * 预订管理（分店端，M3.5）。设计见 ARCHITECTURE 第 25 节。
+ * 预订管理（分店端，M3.5）。设计见 ARCHITECTURE 第 26 节。
  * - 预期内的拒绝都以 { ok: false, reason } 返回（server action 据此给员工提示），不抛错；入参不可信的地方由调用方的 zod 先拦。
  * - 每个改动都先 SELECT … FOR UPDATE 锁住预订行：两个员工同时改同一条预订会排队，后到的看到先到的结果（状态不对就 bad_state）。
  * - 占桌（table_blocks）和预订状态、通知在同一个事务里：要么全成功，要么全回滚。
@@ -209,7 +209,7 @@ export async function updateReservationDetails(branchId: number, id: number, raw
         .set({ partySize: input.partySize, guestName: input.guestName, phone: input.phone, note: input.note })
         .where(eq(reservations.id, id))
         .returning();
-      if (r.guestName !== input.guestName || r.phone !== input.phone) await upsertMember({ phone: input.phone, name: input.guestName, locale: r.locale }, tx);
+      if (r.guestName !== input.guestName || r.phone !== input.phone) await upsertMember({ phone: input.phone, name: input.guestName, locale: r.locale, overwriteName: true }, tx); // 员工改的：以员工填的为准
       return done(row!);
     });
   } catch (e) {

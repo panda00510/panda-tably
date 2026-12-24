@@ -8,11 +8,17 @@ export type Member = typeof members.$inferSelect;
 /** 事务或连接池：和别的模块的 Executor 同形状，调用方（reservation）传自己的 tx。 */
 export type Executor = Pick<typeof db, "insert" | "select" | "update">;
 
-export type UpsertMemberInput = { phone: string; name: string; locale: string };
+export type UpsertMemberInput = {
+  phone: string;
+  name: string;
+  locale: string;
+  /** 已有会员要不要改成这个姓名。只有员工的订座和改动给 true：线上订座只凭一个手机号，填别人的号码不能改掉别人的名字。 */
+  overwriteName: boolean;
+};
 
 /**
  * 按手机号 upsert 会员。一条 INSERT … ON CONFLICT：并发的两个订座同一个号，只会有一行会员（唯一索引裁决，不靠先查后写）。
- * 姓名和语种取最近一次订座填的；last_seen_at 只增不减。传 tx 就和调用方的预订同生共死（预订回滚，会员也不会留下）。
+ * 语种取最近一次订座填的，姓名只在 overwriteName 时覆盖（新会员总是用填的姓名）；last_seen_at 只增不减。传 tx 就和调用方的预订同生共死（预订回滚，会员也不会留下）。
  * 调用方负责传 E.164 手机号（数据库有 check 兜底）。
  */
 export async function upsertMember(input: UpsertMemberInput, exec: Executor = db): Promise<Member> {
@@ -21,7 +27,7 @@ export async function upsertMember(input: UpsertMemberInput, exec: Executor = db
     .values({ brandId: CURRENT_BRAND_ID, phone: input.phone, name: input.name, locale: input.locale })
     .onConflictDoUpdate({
       target: [members.brandId, members.phone],
-      set: { name: input.name, locale: input.locale, lastSeenAt: sql`GREATEST(${members.lastSeenAt}, now())`, updatedAt: sql`now()` },
+      set: { name: input.overwriteName ? input.name : undefined, locale: input.locale, lastSeenAt: sql`GREATEST(${members.lastSeenAt}, now())`, updatedAt: sql`now()` },
     })
     .returning();
   return row!;

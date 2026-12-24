@@ -8,7 +8,7 @@ import { localeTag, msg, type Locale } from "./i18n";
 // 全部页面扫一遍（数据是按 pnpm demo 同一套造的忙时门店）：
 //   axe：亮色全规则、暗色再查一遍对比度，弹层开着也查；不许有 serious / critical。
 //   版式：360 / 375 / 768 / 1024 都不横向滚动。
-//   触控：食客页和现场页（桌态、出单、订座）的可点目标实际点按区域 ≥ 44×44。
+//   触控：食客页、现场页（桌态、出单、订座）、总部菜单和桌台设置的可点目标实际点按区域 ≥ 44×44。
 // 另外用纯键盘走一遍 订座 → 开台 → 点单 → 出菜 → 结账。
 // 问题收集到一起最后一次性断言，一次运行就能看到全部。
 
@@ -163,7 +163,7 @@ for (const locale of ["en", "zh"] as const) {
           { path: `/branch/${branch}/reservations`, live: true, then: (p) => p.getByRole("button", { name: t("Reservations.views.timeline"), exact: true }).click() },
           { path: `/branch/${branch}/reservations`, live: true, then: (p) => p.getByRole("button", { name: new RegExp(`^${t("Reservations.views.waitlist")}`) }).click() },
           { path: `/branch/${branch}/menu` },
-          ...settings.map((s) => ({ path: `/branch/${branch}/settings/${s}` })),
+          ...settings.map((s) => ({ path: `/branch/${branch}/settings/${s}`, live: s === "tables" })),
           { path: "/hq" }, // 经理打开总部页：403
         ],
         (v) => !!v.live,
@@ -173,8 +173,8 @@ for (const locale of ["en", "zh"] as const) {
       await sweep(
         admin.page,
         locale,
-        ["/hq", "/hq/branches", "/hq/branches/new", `/hq/branches/${branch}`, "/hq/menu", "/hq/menu/items/new", `/hq/menu/items/${item!.id}`, "/hq/members", `/hq/members/${member!.id}`, "/hq/staff"].map((path) => ({ path })),
-        () => false,
+        ["/hq", "/hq/branches", "/hq/branches/new", `/hq/branches/${branch}`, "/hq/menu", "/hq/menu/items/new", `/hq/menu/items/${item!.id}`, "/hq/members", `/hq/members/${member!.id}`, "/hq/staff"].map((path) => ({ path, live: path.startsWith("/hq/menu") })),
+        (v) => !!v.live,
         findings,
       );
     } finally {
@@ -237,7 +237,7 @@ test("弹层开着：axe 和点按目标", async ({ browser }) => {
 
     await admin.page.goto("/hq/menu");
     await settle(admin.page);
-    await layer(admin.page, "⌘K", () => admin.page.keyboard.press("ControlOrMeta+k"), false);
+    await layer(admin.page, "⌘K", () => admin.page.keyboard.press("ControlOrMeta+k"));
   } finally {
     await Promise.all([phone.context.close(), manager.context.close(), admin.context.close()]);
   }
@@ -292,6 +292,33 @@ async function expectModal(page: Page, trigger: Locator, what: string) {
   await expect(dialog).toBeHidden();
   await expect(trigger, `${what}：关掉后焦点回到原处`).toBeFocused();
 }
+
+test("快捷跳转：Tab 出不去，Esc 关掉后焦点回到按钮；弹层开着时也能叫出来", async ({ browser }) => {
+  const manager = await staffPage(browser, "busy-en", "en");
+  const staff = manager.page;
+  try {
+    await staff.goto(`/branch/${busyBranchId()}`);
+    await settle(staff);
+    const trigger = staff.getByRole("button", { name: new RegExp(`^${msg("en", "StaffShell.quickJump")}`) });
+    await trigger.click();
+    await expectModal(staff, trigger, "快捷跳转");
+
+    // 桌台面板开着时按 ⌘K：能直接打字；Esc 只关掉上面这层。
+    await staff.getByRole("button", { name: msg("en", "FloorBoard.details", { code: "A3" }), exact: true }).click();
+    const sheet = staff.locator('[data-slot="sheet-content"]');
+    await expect(sheet).toBeVisible();
+    await staff.keyboard.press("ControlOrMeta+k");
+    const input = staff.getByPlaceholder(msg("en", "StaffShell.quickJump"));
+    await expect(input).toBeFocused();
+    await staff.keyboard.type("kitchen");
+    await expect(input).toHaveValue("kitchen");
+    await staff.keyboard.press("Escape");
+    await expect(input).toBeHidden();
+    await expect(sheet).toBeVisible();
+  } finally {
+    await manager.context.close();
+  }
+});
 
 test("纯键盘：订座 → 开台 → 点单 → 出菜 → 结账", async ({ browser }) => {
   const t = (key: string, vars?: Record<string, string | number>) => msg("en", key, vars);

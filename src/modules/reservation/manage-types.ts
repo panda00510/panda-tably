@@ -1,8 +1,10 @@
 // 预订管理（分店端）的共享类型和纯函数。不碰数据库，客户端组件可以相对路径直接导入。
 import type { LocalizedText } from "@/i18n/localized-text";
 import type { ReservationStatus } from "./schema";
+import type { Timeline } from "./timeline-layout";
+import type { Waitlist } from "./waitlist-types";
 
-/** 提前多久可以让客人入座（再早请改约或换桌）。默认假设，见 ARCHITECTURE 第 25 节。 */
+/** 提前多久可以让客人入座（再早请改约或换桌）。默认假设，见 ARCHITECTURE 第 26 节。 */
 export const EARLY_SEAT_MINUTES = 60;
 /** 过了预订开始时间多久算「迟到」（界面标红提示，并开放「未到店」）。入座不受它限制，直到预订的用餐时段结束。 */
 export const LATE_AFTER_MINUTES = 15;
@@ -115,3 +117,18 @@ export const applyDetails = (rows: ReservationView[], id: number, d: Reservation
 /** 改约：开始和结束一起挪（保持原来的时长）。换了日期的话这一行会从当天列表里消失，真实列表回来后对齐。 */
 export const applyStart = (rows: ReservationView[], id: number, startAt: number) =>
   patch(rows, id, (r) => ({ ...r, startAt, endAt: startAt + (r.endAt - r.startAt) })).sort((a, b) => a.startAt - b.startAt || a.id - b.id);
+
+/** 订座管理页会刷新的全部数据：页面首屏和轮询接口返回同一份。 */
+export type ReservationBoardData = {
+  /** 当前看的营业日。 */
+  date: string;
+  /** 当前的营业日（跨午夜时凌晨仍是昨天）。 */
+  today: string;
+  /** 门店本地的自然日：新订座的日期从这天起。 */
+  calendarToday: string;
+  /** 服务端的当前时间（毫秒）：界面的时钟跟着它走，不信平板自己的。 */
+  now: number;
+  rows: ReservationView[];
+  timeline: Timeline;
+  waitlist: Waitlist;
+};

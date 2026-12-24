@@ -110,7 +110,7 @@ export function MenuBoard({ categories, locales, actions }: Props) {
     });
 
   const newCategory = (
-    <Button variant="outline" className="h-9" onClick={() => setAdding(true)} disabled={adding}>
+    <Button variant="outline" className="h-11" onClick={() => setAdding(true)} disabled={adding}>
       <FolderPlus aria-hidden />
       {t("newCategory")}
     </Button>
@@ -125,7 +125,7 @@ export function MenuBoard({ categories, locales, actions }: Props) {
           view.length > 0 && (
             <>
               {newCategory}
-              <Button nativeButton={false} render={<Link href="/hq/menu/items/new" />} className="h-9">
+              <Button nativeButton={false} render={<Link href="/hq/menu/items/new" />} className="h-11">
                 <Plus aria-hidden />
                 {t("newDish")}
               </Button>
@@ -159,7 +159,7 @@ export function MenuBoard({ categories, locales, actions }: Props) {
               aria-pressed={filter === f}
               onClick={() => setFilter(f)}
               className={cn(
-                "inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                "inline-flex h-11 items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 filter === f ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -207,7 +207,7 @@ export function MenuBoard({ categories, locales, actions }: Props) {
                       variant="ghost"
                       nativeButton={false}
                       render={<Link href={`/hq/menu/items/new?category=${category.id}`} />}
-                      className="h-8"
+                      className="h-11"
                     >
                       <Plus aria-hidden />
                       {t("addDish")}
@@ -215,22 +215,22 @@ export function MenuBoard({ categories, locales, actions }: Props) {
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         disabled={filtering}
-                        render={<Button variant="ghost" size="icon" className="size-8 text-muted-foreground" />}
+                        render={<Button variant="ghost" size="icon" className="size-11 text-muted-foreground" />}
                         aria-label={t("categoryActions", { category: name })}
                       >
                         <Ellipsis />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="min-w-44">
-                        <DropdownMenuItem className="h-9" onClick={() => setRenaming(category.id)}>
+                        <DropdownMenuItem className="h-11" onClick={() => setRenaming(category.id)}>
                           <Pencil aria-hidden />
                           {t("rename")}
                         </DropdownMenuItem>
-                        <DropdownMenuItem className="h-9" disabled={ci === 0} onClick={() => moveCategory(ci, -1)}>
+                        <DropdownMenuItem className="h-11" disabled={ci === 0} onClick={() => moveCategory(ci, -1)}>
                           <ArrowUp aria-hidden />
                           {t("moveUp")}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          className="h-9"
+                          className="h-11"
                           disabled={ci === view.length - 1}
                           onClick={() => moveCategory(ci, 1)}
                         >
@@ -238,7 +238,7 @@ export function MenuBoard({ categories, locales, actions }: Props) {
                           {t("moveDown")}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem variant="destructive" className="h-9" onClick={() => setDeleting(category.id)}>
+                        <DropdownMenuItem variant="destructive" className="h-11" onClick={() => setDeleting(category.id)}>
                           <Trash2 aria-hidden />
                           {t("delete")}
                         </DropdownMenuItem>
@@ -256,11 +256,11 @@ export function MenuBoard({ categories, locales, actions }: Props) {
                     ? t("deleteBlocked", { count: category.items.length })
                     : t("deleteConfirm", { category: name })}
                 </p>
-                <Button variant="ghost" className="h-8" onClick={() => setDeleting(null)}>
+                <Button variant="ghost" className="h-11" onClick={() => setDeleting(null)}>
                   {category.items.length > 0 ? t("gotIt") : t("cancel")}
                 </Button>
                 {category.items.length === 0 && (
-                  <Button variant="destructive" className="h-8" onClick={() => remove(category.id)}>
+                  <Button variant="destructive" className="h-11" onClick={() => remove(category.id)}>
                     {t("delete")}
                   </Button>
                 )}
@@ -340,18 +340,18 @@ function ItemRow({
       </Link>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<Button variant="ghost" size="icon" className="size-8 text-muted-foreground" />}
+          render={<Button variant="ghost" size="icon" className="size-11 text-muted-foreground" />}
           aria-label={t("dishActions", { dish: name })}
           disabled={!sortable || (first && last)}
         >
           <Ellipsis />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-40">
-          <DropdownMenuItem className="h-9" disabled={first} onClick={() => onMove(-1)}>
+          <DropdownMenuItem className="h-11" disabled={first} onClick={() => onMove(-1)}>
             <ArrowUp aria-hidden />
             {t("moveUp")}
           </DropdownMenuItem>
-          <DropdownMenuItem className="h-9" disabled={last} onClick={() => onMove(1)}>
+          <DropdownMenuItem className="h-11" disabled={last} onClick={() => onMove(1)}>
             <ArrowDown aria-hidden />
             {t("moveDown")}
           </DropdownMenuItem>

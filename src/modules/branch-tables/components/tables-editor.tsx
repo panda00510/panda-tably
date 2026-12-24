@@ -119,7 +119,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
   const newArea = (variant: "default" | "outline") => (
     <Button
       variant={variant}
-      className="h-9"
+      className="h-11"
       disabled={addingArea}
       onClick={() => {
         if (!confirmLeave()) return;
@@ -149,7 +149,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
           <>
             {areas.length > 0 && newArea("outline")}
             {view.some((x) => x.isActive) && (
-              <Button variant="outline" className="h-9" nativeButton={false} render={<Link href={qrSheetHref} />}>
+              <Button variant="outline" className="h-11" nativeButton={false} render={<Link href={qrSheetHref} />}>
                 <Printer aria-hidden />
                 {t("printAll")}
               </Button>
@@ -195,7 +195,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
                   aria-selected={current}
                   onClick={() => select(a)}
                   className={cn(
-                    "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                    "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                     current ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -224,23 +224,23 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
                     <h2 className="truncate text-sm font-semibold">{areaName(area)}</h2>
                     <p className="text-sm text-muted-foreground">{t("summary", { tables: active.length, seats })}</p>
                     <div className="ml-auto flex items-center gap-1">
-                      <Button className="h-9" onClick={() => open({ kind: "new" })}>
+                      <Button className="h-11" onClick={() => open({ kind: "new" })}>
                         <Plus aria-hidden />
                         {t("addTable")}
                       </Button>
                       <DropdownMenu>
                         <DropdownMenuTrigger
-                          render={<Button variant="ghost" size="icon" className="size-9 text-muted-foreground" />}
+                          render={<Button variant="ghost" size="icon" className="size-11 text-muted-foreground" />}
                           aria-label={t("areaActions", { area: areaName(area) })}
                         >
                           <Ellipsis />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="min-w-44">
-                          <DropdownMenuItem className="h-9" onClick={() => setRenaming(true)}>
+                          <DropdownMenuItem className="h-11" onClick={() => setRenaming(true)}>
                             <Pencil aria-hidden />
                             {t("rename")}
                           </DropdownMenuItem>
-                          <DropdownMenuItem variant="destructive" className="h-9" onClick={() => setDeleting(true)}>
+                          <DropdownMenuItem variant="destructive" className="h-11" onClick={() => setDeleting(true)}>
                             <Trash2 aria-hidden />
                             {t("deleteArea")}
                           </DropdownMenuItem>
@@ -258,11 +258,11 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
                       ? t("deleteBlocked", { count: inArea.length })
                       : t("deleteConfirm", { area: areaName(area) })}
                   </p>
-                  <Button variant="ghost" className="h-8" onClick={() => setDeleting(false)}>
+                  <Button variant="ghost" className="h-11" onClick={() => setDeleting(false)}>
                     {inArea.length > 0 ? t("gotIt") : t("cancel")}
                   </Button>
                   {inArea.length === 0 && (
-                    <Button variant="destructive" className="h-8" onClick={removeArea}>
+                    <Button variant="destructive" className="h-11" onClick={removeArea}>
                       {t("deleteArea")}
                     </Button>
                   )}
@@ -285,7 +285,7 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
                   title={t("noTablesTitle", { area: areaName(area) })}
                   description={t("noTablesBody")}
                   action={
-                    <Button className="h-9" onClick={() => open({ kind: "new" })}>
+                    <Button className="h-11" onClick={() => open({ kind: "new" })}>
                       <Plus aria-hidden />
                       {t("addTable")}
                     </Button>
@@ -375,7 +375,7 @@ function TableChips({
               onClick={() => onPick(x.id)}
               aria-pressed={selectedId === x.id}
               className={cn(
-                "inline-flex h-9 items-center gap-2 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                "inline-flex h-11 items-center gap-2 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 selectedId === x.id ? "border-primary bg-brand-soft" : "hover:bg-muted",
               )}
             >

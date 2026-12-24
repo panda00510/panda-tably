@@ -153,7 +153,7 @@ export function ImageField({ value, onChange, onPendingChange, aspect, uploadUrl
                 max={100}
                 value={Math.round(focus[axis] * 100)}
                 onChange={(e) => setFocus({ ...focus, [axis]: Number(e.target.value) / 100 })}
-                className="block h-10 w-full accent-primary"
+                className="block h-11 w-full accent-primary"
               />
             </label>
           )}
@@ -177,13 +177,13 @@ export function ImageField({ value, onChange, onPendingChange, aspect, uploadUrl
           )}
 
           <div className="flex flex-wrap gap-2">
-            <Button type="button" className="h-10" onClick={upload} disabled={uploading || ratio === null}>
+            <Button type="button" className="h-11" onClick={upload} disabled={uploading || ratio === null}>
               {t("use")}
             </Button>
             <Button
               type="button"
               variant="ghost"
-              className="h-10"
+              className="h-11"
               onClick={() => {
                 reset();
                 setError(null);
@@ -204,15 +204,15 @@ export function ImageField({ value, onChange, onPendingChange, aspect, uploadUrl
             )}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="h-10" onClick={() => pickInput.current?.click()}>
+            <Button type="button" variant="outline" className="h-11" onClick={() => pickInput.current?.click()}>
               <ImagePlus aria-hidden />
               {t("replace")}
             </Button>
-            <Button type="button" variant="outline" className="hidden h-10 pointer-coarse:inline-flex" onClick={() => cameraInput.current?.click()}>
+            <Button type="button" variant="outline" className="hidden h-11 pointer-coarse:inline-flex" onClick={() => cameraInput.current?.click()}>
               <Camera aria-hidden />
               {t("camera")}
             </Button>
-            <Button type="button" variant="ghost" className="h-10 text-muted-foreground" onClick={() => onChange(null)}>
+            <Button type="button" variant="ghost" className="h-11 text-muted-foreground" onClick={() => onChange(null)}>
               <Trash2 aria-hidden />
               {t("remove")}
             </Button>
@@ -241,7 +241,7 @@ export function ImageField({ value, onChange, onPendingChange, aspect, uploadUrl
 
       {!picked && (
         <details className="text-sm">
-          <summary className="cursor-pointer py-2 text-muted-foreground hover:text-foreground">{t("useLink")}</summary>
+          <summary className="cursor-pointer py-3 text-muted-foreground hover:text-foreground">{t("useLink")}</summary>
           <div className="space-y-1.5 pt-1">
             <label htmlFor={`${id}-link`} className="sr-only">
               {t("link")}
@@ -254,7 +254,7 @@ export function ImageField({ value, onChange, onPendingChange, aspect, uploadUrl
               placeholder="https://"
               value={link}
               onChange={(e) => onChange(e.target.value.trim() || null)}
-              className="h-10"
+              className="h-11"
             />
           </div>
         </details>

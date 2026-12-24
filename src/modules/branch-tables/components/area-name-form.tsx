@@ -57,17 +57,17 @@ export function AreaNameForm({
               onChange={(e) => setName({ ...name, [l]: e.target.value })}
               aria-invalid={invalid || undefined}
               maxLength={60}
-              className="h-10 bg-background"
+              className="h-11 bg-background"
             />
           </div>
         ))}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {invalid && <p className="mr-auto text-sm text-destructive">{t("errors.areaName")}</p>}
-        <Button type="button" variant="ghost" className="h-9" onClick={onClose}>
+        <Button type="button" variant="ghost" className="h-11" onClick={onClose}>
           {t("cancel")}
         </Button>
-        <Button type="submit" disabled={pending} className="h-9 min-w-20">
+        <Button type="submit" disabled={pending} className="h-11 min-w-20">
           {submitLabel}
         </Button>
       </div>

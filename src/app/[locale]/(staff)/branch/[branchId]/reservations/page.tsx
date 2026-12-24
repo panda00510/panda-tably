@@ -2,11 +2,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dateInput } from "@/lib/input";
-import { zonedParts } from "@/lib/time";
 import { requireBranchAccess } from "@/modules/auth";
 import { getBranch } from "@/modules/branches";
 import { canSendWhatsApp } from "@/modules/notifications";
-import { currentBusinessDate, getTimeline, getWaitlist, listReservationsOnDate } from "@/modules/reservation";
+import { getReservationBoard } from "@/modules/reservation";
 import { ReservationBoard } from "@/modules/reservation/components";
 import {
   addWaitAction,
@@ -42,29 +41,17 @@ async function Reservations({ params, searchParams }: Pick<PageProps<"/[locale]/
   const branch = await getBranch(id);
   if (!branch) notFound();
 
-  const now = new Date();
-  const today = await currentBusinessDate(branch, now);
-  const requested = dateInput.safeParse((await searchParams).date); // 数组、乱写的值都当作没传
-  const date = requested.success ? requested.data : today;
-
-  const [rows, timeline, waitlist] = await Promise.all([
-    listReservationsOnDate(id, date),
-    getTimeline(id, date, now),
-    getWaitlist(id, now),
-  ]);
+  const requested = dateInput.optional().catch(undefined).parse((await searchParams).date); // 数组、乱写的值都当作没传
+  const data = await getReservationBoard(branch, requested);
 
   return (
     <div className="lg:-mx-4 lg:-mt-4">
       <ReservationBoard
-        date={date}
-        today={today}
-        calendarToday={zonedParts(now, branch.timezone).date}
-        now={now.getTime()}
+        initial={data}
+        // 地址里没带日期，轮询也不带：营业日一换就跟过去。
+        pollUrl={`/api/branch/${id}/reservations${requested ? `?date=${requested}` : ""}`}
         timeZone={branch.timezone}
         basePath={`/branch/${id}/reservations`}
-        initial={rows}
-        timeline={timeline!}
-        initialWaitlist={waitlist}
         waitlistActions={{
           add: addWaitAction.bind(null, id),
           seat: seatWaitAction.bind(null, id),

@@ -145,7 +145,9 @@ export function FloorBoard({
                 : t("errors.badState", { code })
         : r.error === "inUse"
         ? t(r.inUse === "cleaning" ? "errors.inUseCleaning" : "errors.inUseDining", { code })
-        : r.error === "badState"
+        : r.error === "tooLong"
+          ? t("errors.extendTooLong", { code })
+          : r.error === "badState"
           ? t("errors.badState", { code })
           : r.error === "notFound"
             ? t("errors.notFound", { code })
@@ -239,7 +241,7 @@ export function FloorBoard({
         description={t("emptyBody")}
         action={
           setupHref && (
-            <Button nativeButton={false} render={<Link href={setupHref} />} className="h-10 px-4">
+            <Button nativeButton={false} render={<Link href={setupHref} />} className="h-11 px-4">
               {t("emptyAction")}
             </Button>
           )

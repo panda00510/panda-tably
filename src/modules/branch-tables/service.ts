@@ -361,7 +361,7 @@ export async function getTableByToken(token: string): Promise<DiningTable | null
 
 // ---------- 桌台占用（防撞单） ----------
 
-const MAX_BLOCK_MS = 24 * 60 * 60 * 1000; // 一次占用最长 24 小时，挡住手误和恶意的超长占座
+export const MAX_BLOCK_MS = 24 * 60 * 60 * 1000; // 一次占用最长 24 小时，挡住手误和恶意的超长占座
 
 export const blockInput = z
   .object({

@@ -1,7 +1,7 @@
 import QRCode from "qrcode";
 
 /**
- * 桌台二维码里的链接路径：`/t/<token>`，拼上站点地址就是食客扫码后打开的页面（M4.4 实现，现在还没有这个页面）。
+ * 桌台二维码里的链接路径：`/t/<token>`，拼上站点地址就是食客扫码后打开的点单页。
  * token 的性质见 generateQrToken；路径不含语种前缀，食客端按 cookie / 浏览器语言选语种。
  */
 export const tableGuestPath = (token: string) => `/t/${token}`;

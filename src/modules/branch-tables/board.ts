@@ -228,7 +228,7 @@ export function applyMove(floor: Floor, fromId: number, toId: number): Floor {
 // ---------- 看板上的操作（界面 ↔ server action 之间传递，只含可序列化数据） ----------
 
 /** unpaid：关台被拒——这桌下过单但没付款（要走结账，或由经理选择「不收款关台」）。 */
-export type FloorActionError = "invalid" | "inUse" | "booked" | "notFound" | "badState" | "reservation" | "unpaid" | "unserved";
+export type FloorActionError = "invalid" | "inUse" | "booked" | "tooLong" | "notFound" | "badState" | "reservation" | "unpaid" | "unserved";
 
 /**
  * 无论成功失败都带回最新的桌态，界面直接用它覆盖乐观更新的结果。
@@ -246,7 +246,7 @@ export type FloorActions = {
   move: (sessionId: number, toTableId: number) => Promise<FloorActionResult>;
   /** force：经理确认「不收款关台」（服务端再校验角色，普通店员传了也无效）。confirmUnserved：确认「还有没出的菜也关台」（D16）。 */
   close: (sessionId: number, force?: boolean, confirmUnserved?: boolean) => Promise<FloorActionResult>;
-  /** 延长用餐 30 分钟（D9）；撞上后面的订座时返回 booked。 */
+  /** 延长用餐 30 分钟（D9）；撞上后面的订座时返回 booked，超过占用上限返回 tooLong。 */
   extend: (sessionId: number) => Promise<FloorActionResult>;
   clear: (sessionId: number) => Promise<FloorActionResult>;
   /** 食客的请求标为已处理（D31）。 */

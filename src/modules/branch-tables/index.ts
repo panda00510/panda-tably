@@ -18,6 +18,7 @@ export {
   listBlocks,
   LayoutFullError,
   listTables,
+  MAX_BLOCK_MS,
   moveTable,
   placeTable,
   regenerateQrToken,

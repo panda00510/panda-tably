@@ -1,16 +1,18 @@
 "use client";
 
-import { CalendarRange, CalendarX2, ChevronLeft, ChevronRight, LayoutList, Plus, Search, Users } from "lucide-react";
+import { CalendarRange, CalendarX2, ChevronLeft, ChevronRight, LayoutList, Plus, Search, Users, WifiOff } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { DateField } from "@/components/date-field";
 import { EmptyState } from "@/components/empty-state";
+import { SessionExpired } from "@/components/session-expired";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useRouter } from "@/i18n/navigation";
 import { useDevicePref } from "@/lib/device-pref";
 import { addDays } from "@/lib/time";
+import { usePoll } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 import {
   applyDetails,
@@ -20,20 +22,21 @@ import {
   type ManageActionResult,
   type ManageReason,
   type ReservationActions,
+  type ReservationBoardData,
   type ReservationDetails,
   type ReservationNotifies,
   type ReservationView,
   type TableOption,
 } from "../manage-types";
-import { partyFor, type Timeline } from "../timeline-layout";
-import { suggestSeats, type WaitEntry, type WaitInput, type Waitlist, type WaitlistActions, type WaitResult, type WaitTable } from "../waitlist-types";
+import { partyFor } from "../timeline-layout";
+import { suggestSeats, type WaitEntry, type WaitInput, type WaitlistActions, type WaitResult, type WaitTable } from "../waitlist-types";
 import { ReservationList } from "./reservation-list";
 import { ReservationSheets, type SheetHandlers, type SheetState } from "./reservation-sheets";
 import { RoomCheck } from "./room-check";
 import { TimelineView } from "./timeline-view";
 import { WaitlistView } from "./waitlist-view";
 
-/** 列表自动刷新间隔：线上又来了新订座、别的平板改了状态，不用手动刷新。 */
+/** 自动刷新间隔：线上又来了新订座、别的平板改了状态，不用手动刷新。 */
 const REFRESH_MS = 20_000;
 
 type Failure = Extract<ManageActionResult, { ok: false }>;
@@ -41,37 +44,26 @@ type Failure = Extract<ManageActionResult, { ok: false }>;
 /**
  * 订座管理（平板横屏为基准，375px 单列）：列表 / 时间轴 / 候位三个视图，选哪个由本机记住，默认列表。
  * - 点按钮立刻在界面上改（乐观更新），服务端回来的真实数据再覆盖；失败（含断网）整体退回并弹提示。
+ * - 每 20 秒轮询 pollUrl（见 usePoll）；连不上时保留最后的数据并提示，登录失效时提示重新登录。
  * - 有操作进行时不吃自动刷新的结果，免得旧数据把刚改的状态闪回去。
+ * - 「现在」以服务端为准：按数据到达时两边的时间差走，平板时钟不准也不会误报迟到。
  * - 日期切换走地址（?date=），服务端按门店时区算「今天」（营业日）。
  */
 export function ReservationBoard({
-  date,
-  today,
-  calendarToday,
-  now: initialNow,
+  initial,
+  pollUrl,
   timeZone,
   basePath,
-  initial,
-  timeline,
-  initialWaitlist,
   actions,
   waitlistActions,
   notifies,
 }: {
-  /** 当前看的营业日。 */
-  date: string;
-  /** 当前的营业日（跨午夜时凌晨仍是昨天）。 */
-  today: string;
-  /** 门店本地的自然日：新订座的日期从这天起。 */
-  calendarToday: string;
-  /** 服务端渲染时的当前时间（毫秒）：首屏和服务端一致，不会水合错位。 */
-  now: number;
+  /** 服务端渲染的数据：换日期时是新的一份。首屏的时钟也取它的 now，和服务端一致，不会水合错位。 */
+  initial: ReservationBoardData;
+  pollUrl: string;
   timeZone: string;
   /** 列表页地址，日期通过 ?date= 追加。 */
   basePath: string;
-  initial: ReservationView[];
-  timeline: Timeline;
-  initialWaitlist: Waitlist;
   actions: ReservationActions;
   waitlistActions: WaitlistActions;
   notifies: ReservationNotifies;
@@ -81,45 +73,65 @@ export function ReservationBoard({
   const format = useFormatter();
   const router = useRouter();
   const [navigating, startNavigation] = useTransition();
-  const [rows, setRows] = useState(initial);
-  const [waitlist, setWaitlist] = useState(initialWaitlist);
+  const [data, setData] = useState(initial);
+  const { date, today, calendarToday, rows, timeline, waitlist } = data;
   const [waitBusy, setWaitBusy] = useState<number[]>([]);
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [busy, setBusy] = useState<number[]>([]);
-  const [now, setNow] = useState(initialNow);
+  const [now, setNow] = useState(initial.now);
   const [query, setQuery] = useState("");
   // 手机屏幕窄：「还有位吗」和搜索默认收起，让第一条预订进首屏。
   const [folded, setFolded] = useState<{ room?: boolean; search?: boolean }>({});
   const [pref, setView] = useDevicePref("panda-tably:reservations-view");
   const view = pref === "timeline" || pref === "waitlist" ? pref : "list";
 
-  const latest = useRef(rows);
+  const latest = useRef(data);
   useEffect(() => {
-    latest.current = rows;
-  }, [rows]);
-  const inflight = useRef(0);
+    latest.current = data;
+  }, [data]);
 
-  // 服务端给了新数据（换日期、自动刷新）就对齐，操作进行中不动。
-  useEffect(() => {
-    if (inflight.current === 0) setRows(initial);
-  }, [initial]);
-  useEffect(() => {
-    if (inflight.current === 0) setWaitlist(initialWaitlist);
-  }, [initialWaitlist]);
+  /** 服务端时间减本机时间。 */
+  const offset = useRef(0);
+  const sync = useCallback((next: ReservationBoardData) => {
+    offset.current = next.now - Date.now();
+    setNow(next.now);
+    setData(next);
+  }, []);
+  const { problem, gate, poll } = usePoll(pollUrl, sync, REFRESH_MS);
 
-  // 「迟到」随时间变化；标签页在后台时不刷新。
+  // 马上重新拉一次（操作之后时间轴、候位跟着变）。在路上的那次是旧的，扔掉；地址取最新的，免得等结果时换了日期又拉回旧的一天。
+  const latestPoll = useRef(poll);
   useEffect(() => {
-    const tick = () => setNow(Date.now());
+    latestPoll.current = poll;
+  }, [poll]);
+  const refresh = useCallback(() => {
+    gate.stop();
+    void latestPoll.current();
+  }, [gate]);
+
+  // 服务端渲染了新数据（换日期）就换上；同一天的、又有操作在进行时不动。
+  const adopted = useRef<ReservationBoardData | null>(null);
+  useEffect(() => {
+    // 保活的页面重新显示时 initial 还是原来那份：不能拿它盖掉后来轮询到的数据。
+    if (adopted.current === initial) return;
+    const first = adopted.current === null;
+    adopted.current = initial;
+    if (first) return void (offset.current = initial.now - Date.now());
+    if (gate.inflight === 0 || initial.date !== latest.current.date) sync(initial);
+    refresh(); // 后退时拿到的可能是缓存里的旧数据；在路上的那次轮询也作废
+  }, [initial, gate, sync, refresh]);
+
+  // 「迟到」随时间变化。
+  useEffect(() => {
+    const tick = () => setNow(Date.now() + offset.current);
     tick();
     const clock = setInterval(tick, 30_000);
-    const refresh = setInterval(() => {
-      if (!document.hidden && inflight.current === 0) router.refresh();
-    }, REFRESH_MS);
-    return () => {
-      clearInterval(clock);
-      clearInterval(refresh);
-    };
-  }, [router]);
+    return () => clearInterval(clock);
+  }, []);
+
+  /** 只改那一天的列表：等结果时换了日期（或跨了营业日），旧的一天不能盖到新的上面。 */
+  const setRows = useCallback((day: string, next: ReservationView[]) => setData((d) => (d.date === day ? { ...d, rows: next } : d)), []);
+  const setWaitlist = (next: ReservationBoardData["waitlist"]) => setData((d) => ({ ...d, waitlist: next }));
 
   const go = (d: string) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
@@ -129,18 +141,17 @@ export function ReservationBoard({
   // ---------- 操作：乐观更新 + 回滚 ----------
   const run = useCallback(
     async (r: ReservationView, optimistic: (rows: ReservationView[]) => ReservationView[], call: () => Promise<ManageActionResult>) => {
-      const before = latest.current;
-      inflight.current++;
+      const { rows: before, date: day } = latest.current;
       setBusy((b) => [...b, r.id]);
-      setRows(optimistic(before));
-      const result = await call().catch(() => null); // 断网或服务器出错时 action 会直接抛错：退回操作前
-      inflight.current--;
+      setRows(day, optimistic(before));
+      const result = await gate.act(call); // 断网或服务器出错时 action 会直接抛错：act 返回 null，下面退回操作前
       setBusy((b) => b.filter((_, i) => i !== b.indexOf(r.id)));
-      if (inflight.current === 0) setRows(result ? result.rows : before);
+      if (gate.inflight === 0) setRows(day, result ? result.rows : before);
       if (!result) toast.error(t("errors.failed"));
+      refresh();
       return result;
     },
-    [t],
+    [gate, refresh, setRows, t],
   );
 
   /** 通知发不出去时，成功提示后面跟一句「打电话告诉客人」。 */
@@ -173,26 +184,22 @@ export function ReservationBoard({
   const seat = (r: ReservationView) =>
     void run(r, (x) => applyStatus(x, r.id, "seated"), () => actions.seat(date, r.id)).then((res) => {
       if (!res) return;
-      if (res.ok) {
-        toast.success(t("toasts.seated", { name: r.guestName }));
-        router.refresh(); // 桌上多了客人：时间轴和候位的空桌跟着变
-      } else explain(res);
+      if (res.ok) toast.success(t("toasts.seated", { name: r.guestName }));
+      else explain(res);
     });
 
   // ---------- 候位 ----------
   const runWait = async (entry: WaitEntry, patch: Partial<WaitEntry>, call: () => Promise<WaitResult>, done: () => void) => {
     const before = waitlist;
-    inflight.current++;
     setWaitBusy((b) => [...b, entry.id]);
     setWaitlist({ ...before, entries: before.entries.map((e) => (e.id === entry.id ? { ...e, ...patch } : e)) });
-    const result = await call().catch(() => null);
-    inflight.current--;
+    const result = await gate.act(call);
     setWaitBusy((b) => b.filter((id) => id !== entry.id));
     setWaitlist(result ? result.waitlist : before);
+    refresh();
     if (!result) return void toast.error(w("errors.failed"));
     if (result.ok) done();
     else toast.error(w(`errors.${result.reason}`), { id: "waitlist-error" });
-    router.refresh();
   };
   const seatWaiting = (entry: WaitEntry, table: WaitTable) =>
     void runWait(
@@ -209,8 +216,9 @@ export function ReservationBoard({
       () => toast.success(w("toasts.left", { name: entry.name })),
     );
   const addWaiting = async (input: WaitInput) => {
-    const result = await waitlistActions.add(input).catch(() => null);
+    const result = await gate.act(() => waitlistActions.add(input));
     if (result) setWaitlist(result.waitlist);
+    refresh();
     if (result?.ok) {
       toast.success(w("toasts.added", { name: input.name }));
       return true;
@@ -222,7 +230,8 @@ export function ReservationBoard({
   const handlers: SheetHandlers = {
     created: (next) => {
       setSheet(null);
-      setRows(next);
+      setRows(date, next);
+      refresh();
     },
     update: (r, details: ReservationDetails) => {
       setSheet(null);
@@ -295,6 +304,14 @@ export function ReservationBoard({
 
   return (
     <div className="space-y-3">
+      {problem === "expired" && <SessionExpired />}
+      {problem === "offline" && (
+        <p role="status" className="flex items-center gap-2 rounded-2xl border border-status-dining/40 bg-status-dining-soft px-3.5 py-2.5 text-sm text-status-dining-foreground">
+          <WifiOff aria-hidden className="size-4 shrink-0" />
+          {t("offline")}
+        </p>
+      )}
+
       {/* 标题、视图切换、主操作一行：现场页面的首屏留给预订本身。手机顶栏已经写了页面名。 */}
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-1 text-xl font-semibold tracking-tight max-sm:sr-only">{t("title")}</h1>
