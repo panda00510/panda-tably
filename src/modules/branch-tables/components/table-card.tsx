@@ -67,7 +67,8 @@ export function useAttentionText() {
       if (minutes === 0) return t("bookingNow");
       return t(minutes < 0 ? "booking" : "bookingLate", { duration: formatDuration(td, Math.abs(minutes)) });
     }
-    return t(kind, { duration: formatDuration(td, minutes) });
+    // 忘关的桌开了好几个小时，分钟数没有用，带上反而在桌卡里被截断。
+    return t(kind, { duration: formatDuration(td, kind === "forgotten" ? minutes - (minutes % 60) : minutes) });
   };
 }
 
