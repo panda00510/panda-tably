@@ -198,7 +198,7 @@ export function BillPanel({
                         <li key={i} className="flex items-start justify-between gap-3 px-3 py-2.5 text-sm">
                           <div className="min-w-0">
                             <p className="font-medium">
-                              <span className="tabular-nums">{l.quantity} ×</span> {localize(l.name, locale)}
+                              <span className="tabular-nums">{l.quantity}×</span> {localize(l.name, locale)}
                             </p>
                             {l.options.length > 0 && (
                               <p className="text-xs text-muted-foreground">{l.options.map((o) => localize(o.option, locale)).join(", ")}</p>
