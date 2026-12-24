@@ -211,7 +211,7 @@ function Waiting({
           </Button>
         )}
         {e.phone && (
-          <a href={`tel:${e.phone}`} aria-label={t("callName", { name: e.name })} className={cn(buttonVariants({ variant: "outline" }), "h-11 px-3.5 tabular-nums")}>
+          <a href={`tel:${e.phone}`} aria-label={`${t("callName", { name: e.name })} ${e.phone}`} className={cn(buttonVariants({ variant: "outline" }), "h-11 px-3.5 tabular-nums")}>
             <Phone aria-hidden />
             {e.phone}
           </a>

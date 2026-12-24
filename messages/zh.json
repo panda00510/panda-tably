@@ -210,7 +210,7 @@
     "edit": "编辑{branch}的资料",
     "glance": "{tables} 张桌 · 今天 {bookings} 个预订",
     "setup": "准备 {done}/{total}",
-    "setupLabel": "{branch}的开店清单：已完成 {done}/{total}"
+    "setupLabel": "{branch}的开店清单：准备 {done}/{total}"
   },
   "Members": {
     "title": "会员",

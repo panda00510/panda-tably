@@ -845,7 +845,7 @@
     "guestsMore": "One guest more",
     "panHint": "Swipe sideways to see the whole area.",
     "done": "Done",
-    "doneLabel": "{code}: mark handled",
+    "doneLabel": "Done: {code}",
     "attentionRest": "+{count} more",
     "orders": "Ordered dishes",
     "back": "Back",
