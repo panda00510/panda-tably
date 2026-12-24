@@ -327,19 +327,20 @@ export function FloorBoard({
           </p>
           <ul className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto p-0.5 [scrollbar-width:thin]">
             {shownAlerts.map(({ table, attention }) => (
-              <li key={`${table.id}-${attention.kind}`} className={cn("flex shrink-0 overflow-hidden rounded-lg border bg-card shadow-xs", isUrgent(attention) && "border-destructive")}>
+              <li key={`${table.id}-${attention.kind}`} className={cn("flex max-w-full shrink-0 overflow-hidden rounded-lg border bg-card shadow-xs", isUrgent(attention) && "border-destructive")}>
                 <button
                   type="button"
                   onClick={() => {
                     if (filter !== "all" && filter !== table.state) setFilter("all");
                     jumpTo(table.id);
                   }}
-                  className="flex h-11 items-center gap-2 px-3 text-sm whitespace-nowrap outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                  className="flex h-11 min-w-0 items-center gap-2 px-3 text-sm whitespace-nowrap outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
                 >
                   <span className="font-semibold tabular-nums">{table.code}</span>
-                  <span className={cn("flex items-center gap-1 tabular-nums", isUrgent(attention) ? "font-semibold text-destructive" : "text-muted-foreground")}>
+                  <span className={cn("flex min-w-0 items-center gap-1 tabular-nums", isUrgent(attention) ? "font-semibold text-destructive" : "text-muted-foreground")}>
                     {!isUrgent(attention) && <AttentionIcon attention={attention} className="size-3.5" />}
-                    {attentionText(attention)}
+                    {/* 放不下时只截短文字，后面的「已处理」要整个露出来 */}
+                    <span className="truncate">{attentionText(attention)}</span>
                   </span>
                 </button>
                 {attention.requestId !== undefined && (
@@ -349,7 +350,7 @@ export function FloorBoard({
                     title={t("done")}
                     disabled={busy.includes(table.id)}
                     onClick={() => handlers.resolve(table, attention.requestId!)}
-                    className="flex size-11 items-center justify-center border-l outline-none hover:bg-brand-soft hover:text-brand focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-50"
+                    className="flex size-11 shrink-0 items-center justify-center border-l outline-none hover:bg-brand-soft hover:text-brand focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-50"
                   >
                     <Check aria-hidden className="size-5" />
                   </button>
