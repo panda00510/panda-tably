@@ -122,7 +122,7 @@ function Row({
           )}
         </div>
         <div className="min-w-0 flex-1 basis-44 space-y-1.5">
-          <p className={cn("truncate text-base font-semibold tracking-tight", dim && "text-muted-foreground")}>{r.guestName}</p>
+          <p className={cn("text-base font-semibold tracking-tight break-words", dim && "text-muted-foreground")}>{r.guestName}</p>
           <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
             <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-foreground tabular-nums">{t("party", { count: r.partySize })}</span>
             <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-foreground tabular-nums">{r.table ? t("tableCode", { code: r.table.code }) : t("noTable")}</span>

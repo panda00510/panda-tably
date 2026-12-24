@@ -104,6 +104,14 @@ test("代点、退菜、全退后不收款关台", async ({ page: floor, context
     await last.getByRole("button", { name: t("TableOrders.confirm", { quantity: 1 }), exact: true }).click();
     await expect(ordered.getByText(t("Guest.status.cancelled"), { exact: true }).first()).toBeVisible();
     await expect(ordered.getByTestId("guest-total")).toHaveText("$0.00");
+    // 应收 $0：叫服务员里只有加水和帮忙，不给「买单」。
+    await guest.keyboard.press("Escape");
+    await expect(ordered).toBeHidden();
+    await guest.getByRole("button", { name: t("Guest.service.open"), exact: true }).click();
+    const service = guest.getByRole("dialog");
+    const call = (kind: "water" | "bill") => service.getByRole("button", { name: t("Guest.service.callLabel", { what: t(`Guest.service.kind.${kind}`) }), exact: true });
+    await expect(call("water")).toBeVisible();
+    await expect(call("bill")).toHaveCount(0);
 
     await panel.getByRole("button", { name: t("FloorBoard.back"), exact: true }).click();
     await panel.getByRole("button", { name: t("FloorBoard.bill"), exact: true }).click();

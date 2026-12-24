@@ -210,7 +210,7 @@
     "edit": "编辑{branch}的资料",
     "glance": "{tables} 张桌 · 今天 {bookings} 个预订",
     "setup": "准备 {done}/{total}",
-    "setupLabel": "{branch}的开店清单：已完成 {done}/{total}"
+    "setupLabel": "{branch}的开店清单：准备 {done}/{total}"
   },
   "Members": {
     "title": "会员",
@@ -817,7 +817,7 @@
       "help": "叫服务员 · {duration}",
       "bill": "要买单 · {duration}",
       "water": "要加水 · {duration}",
-      "billUnserved": "要买单 · {count} 道没上"
+      "billUnserved": "要买单 · {count} 道没出"
     },
     "attentionHint": {
       "booking": "下一拨订座的客人快到或已到点，这张桌还没腾出来。请催一下，或到订座管理给他们换桌。",
@@ -825,7 +825,7 @@
       "overtime": "超过了预计用餐时间。可以延长，或提醒客人。",
       "cleaning": "客人已经离开，收拾好后点「已清台」。",
       "help": "客人按了「需要帮忙」。",
-      "bill": "客人要买单。如果还有菜没上，先和客人、厨房确认一下。",
+      "bill": "客人要买单。如果还有菜没出，先和客人、厨房确认一下。",
       "water": "客人要加水。"
     },
     "viewLabel": "显示方式",
@@ -1430,8 +1430,8 @@
     "retry": "重试",
     "stale": "你查看账单期间，这桌又下了新单，合计已更新为 {amount}。请核对账单后再次标记已付。",
     "paidInfo": "已用{method}付款，时间 {time}。",
-    "paidToast": "{code} 已付款（{amount}），可以清台了。",
-    "notPaidToast": "{code} 没有记为已付款，请重新打开账单核对。",
+    "paidToast": "{code} 桌已付款（{amount}），可以清台了。",
+    "notPaidToast": "{code} 桌没有记为已付款，请重新打开账单核对。",
     "failed": "连不上服务器，请检查网络后重试。",
     "errors": {
       "failed": "账单加载失败，请检查网络后重试。",
@@ -1809,7 +1809,7 @@
     "round": "第 {n} 次下单",
     "byStaff": "员工代点",
     "note": "备注：{note}",
-    "served": "已上菜",
+    "served": "已出菜",
     "cooking": "厨房制作中",
     "empty": "这桌还没下过单。",
     "cancel": "退菜",
@@ -1824,7 +1824,7 @@
     "confirm": "确认退 {quantity} 份",
     "cancelledCount": "已取消 {count} 份",
     "cancelledToast": "已退 {quantity} 份",
-    "needsManager": "已经上菜，退菜请找经理。",
+    "needsManager": "已经出菜，退菜请找经理。",
     "loadFailed": "没能读出下单记录。",
     "retry": "重试",
     "errors": {
@@ -1885,7 +1885,7 @@
     },
     "empty": {
       "title": "{day} 没有记录",
-      "body": "这个营业日没有已付账单、退菜，也没有欠款关台。"
+      "body": "这个营业日没有已付账单、退菜，也没有不收款关台的桌。"
     },
     "takings": {
       "title": "营业额",
@@ -1938,7 +1938,7 @@
       "hint": "金额按菜价算，不含服务费和税。退掉的菜不在任何账单里。"
     },
     "writeOffs": {
-      "title": "欠款关台",
+      "title": "不收款关台",
       "none": "没有欠着钱就关掉的桌。",
       "total": "{count} 桌，核销 {amount}",
       "unrecorded": "其中 {count} 桌当时没记含费用的合计：菜品金额 {amount}。",
@@ -1977,11 +1977,11 @@
       "no": "否",
       "corrections": "付款方式更正",
       "cancelled": "退菜",
-      "writeOffs": "欠款关台",
+      "writeOffs": "不收款关台",
       "dishesValue": "菜品金额不含费用（SGD）",
       "writtenOff": "核销金额含费用（SGD）",
       "notRecorded": "未记录"
     },
-    "dayRule": "营业日到打烊后 {hours} 小时为止（不晚于次日开门）。以后改营业时间，过去零点之后收的款可能换到另一天。"
+    "dayRule": "营业日到当天 0 点为止；打烊晚的，到打烊后 {hours} 小时为止（不晚于次日开门）。以后改营业时间，过去零点之后收的款可能换到另一天。"
   }
 }

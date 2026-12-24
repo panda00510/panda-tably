@@ -369,9 +369,10 @@ function CancelNotice({ line, full, busy, onAcknowledge }: { line: KitchenLine; 
   return (
     // alert 放在 li 里面：直接给 li 换角色，列表结构就坏了。
     <li>
-      <div role="alert" className="flex items-center gap-3 bg-destructive/10 px-4 py-3">
+      {/* 票窄（手机、两三列）时「知道了」换到下一行，菜名不会被挤成一长条 */}
+      <div role="alert" className="flex flex-wrap items-center gap-3 bg-destructive/10 px-4 py-3">
         <Ban aria-hidden className={cn("shrink-0 text-destructive", full ? "size-9" : "size-6")} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           <p className={cn("font-semibold break-words text-destructive", full ? "text-3xl leading-10" : "text-lg leading-6")}>{t("cancelled", { quantity, name })}</p>
           <p className={cn("break-words", full ? "text-xl" : "text-sm")}>
             {tr(reason)}
@@ -379,7 +380,7 @@ function CancelNotice({ line, full, busy, onAcknowledge }: { line: KitchenLine; 
             {line.options.length > 0 && ` · ${line.options.map((o) => localize(o.option, locale)).join(" · ")}`}
           </p>
         </div>
-        <Button type="button" variant="outline" disabled={busy} aria-label={t("acknowledgeLabel", { name })} onClick={onAcknowledge} className={cn("shrink-0 border-destructive/50", full ? "h-16 px-5 text-xl" : "h-11 px-3")}>
+        <Button type="button" variant="outline" disabled={busy} aria-label={t("acknowledgeLabel", { name })} onClick={onAcknowledge} className={cn("ml-auto shrink-0 border-destructive/50", full ? "h-16 px-5 text-xl" : "h-11 px-3")}>
           {t("acknowledge")}
         </Button>
       </div>

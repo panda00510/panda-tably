@@ -173,3 +173,53 @@ test("员工收款的同时手机又发一单：要么账单更新后重收，�
     await resetTable(staff, raceBranchId(), "R1");
   }
 });
+
+test("付款途中关掉账单面板：收没收成都有提示", async ({ page: staff, browser }) => {
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  // 扣住员工的下一个 server action，等面板关掉了再放行。
+  let hold: Promise<void> | undefined;
+  await staff.route("**/branch/**", async (route) => {
+    if (!route.request().headers()["next-action"]) return route.fallback();
+    const wait = hold;
+    hold = undefined;
+    await wait;
+    await route.fallback();
+  });
+  try {
+    await openTable(staff, raceBranchId(), "R1");
+    await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
+    await addBarley(guest).click();
+    await viewCart(guest).click();
+    await send(guest).click();
+    await expect(sent(guest, 1)).toBeVisible();
+
+    const bill = staff.getByRole("dialog");
+    /** 打开账单、选现金，停在「点了就付款」的按钮上；返回「点下去 → 马上关面板 → 放行」。 */
+    const payThenClose = async (name: RegExp, before?: RegExp) => {
+      await tableCard(staff, "R1", "dining").getByRole("button", { name: t("FloorBoard.bill"), exact: true }).click();
+      await bill.getByRole("radio", { name: t("Billing.methods.cash") }).click();
+      if (before) await bill.getByRole("button", { name: before }).click();
+      await expect(bill.getByRole("button", { name })).toBeEnabled();
+      let release = () => {};
+      hold = new Promise<void>((resolve) => (release = resolve));
+      await bill.getByRole("button", { name }).click();
+      await staff.keyboard.press("Escape");
+      await expect(bill).toBeHidden();
+      release();
+    };
+
+    // 菜还没出，服务端不收款：面板已经关了，要靠提示告诉员工。
+    await payThenClose(starts("Billing.markPaid"));
+    await expect(staff.getByText(t("Billing.notPaidToast", { code: "R1" }))).toBeVisible();
+    expect(await tableState()).toMatchObject({ status: "open", paid: null });
+
+    // 「仍然付款」途中关掉：钱收成了也要说一声。
+    await payThenClose(starts("Billing.payAnyway"), starts("Billing.markPaid"));
+    await expect(staff.getByText(pattern("en", "Billing.paidToast", ["code", "amount"]))).toBeVisible();
+    await expect.poll(async () => (await tableState()).status).toBe("closed");
+  } finally {
+    await phone.context.close();
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});

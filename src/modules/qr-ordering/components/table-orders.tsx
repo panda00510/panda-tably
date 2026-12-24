@@ -104,7 +104,7 @@ export function TableOrders({ sessionId, tableCode, actions, footer }: { session
             <section key={o.seq} aria-labelledby={`staff-order-${o.seq}`} className="space-y-2">
               <h3 id={`staff-order-${o.seq}`} className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-muted-foreground">
                 <span>{t("round", { n: o.seq })}</span>
-                <span className="tabular-nums">{format.dateTime(new Date(o.createdAt), "time")}</span>
+                <span className="tabular-nums">{format.dateTime(new Date(o.createdAt), "clock")}</span>
                 {o.byStaff && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5">
                     <UserRound aria-hidden className="size-3" />
@@ -171,7 +171,7 @@ function Line({
             <p key={c.id} className="mt-0.5 flex items-start gap-1 text-xs break-words text-destructive">
               <Ban aria-hidden className="mt-0.5 size-3 shrink-0" />
               <span className="min-w-0">
-                {[t("cancelledCount", { count: c.quantity }), tr(c.reason), c.note, format.dateTime(new Date(c.at), "time")].filter(Boolean).join(" · ")}
+                {[t("cancelledCount", { count: c.quantity }), tr(c.reason), c.note, format.dateTime(new Date(c.at), "clock")].filter(Boolean).join(" · ")}
               </span>
             </p>
           ))}

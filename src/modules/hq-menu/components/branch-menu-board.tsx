@@ -72,7 +72,7 @@ export function BranchMenuBoard({ sections, canEditMenu, actions }: Props) {
               aria-pressed={filter === f}
               onClick={() => setFilter(f)}
               className={cn(
-                "inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                "inline-flex h-11 items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 filter === f ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -89,7 +89,7 @@ export function BranchMenuBoard({ sections, canEditMenu, actions }: Props) {
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("search")}
             aria-label={t("search")}
-            className="h-10 rounded-xl bg-card pl-10 shadow-xs"
+            className="h-11 rounded-xl bg-card pl-10 shadow-xs"
           />
         </div>
       </div>

@@ -132,7 +132,7 @@ export function HoursEditor({
                   const overnight = r.opensAt && r.closesAt && toMinutes(r.closesAt) < toMinutes(r.opensAt);
                   return (
                     <div key={r.key} className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1 sm:gap-2">
                         <TimeInput
                           label={t("opensAt", { day: dayName(weekday) })}
                           value={r.opensAt}
@@ -218,7 +218,7 @@ export function TimeInput({ label, value, invalid, onChange }: { label: string; 
       onChange={(e) => onChange(e.target.value)}
       className={cn(
         // 窄屏两个时间框平分一行，宽屏固定宽度
-        "h-10 w-0 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-sm sm:w-32 sm:flex-none sm:px-3 tabular-nums shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+        "h-11 w-0 min-w-0 flex-1 rounded-lg border border-input bg-background pr-1 pl-2 text-sm sm:w-32 sm:flex-none sm:px-3 tabular-nums shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
         invalid && "border-destructive",
       )}
     />

@@ -25,7 +25,7 @@ function Tile({
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <p className="truncate text-xs font-medium text-muted-foreground sm:text-sm">{label}</p>
+        <p className="min-w-0 text-xs font-medium text-muted-foreground sm:text-sm">{label}</p>
         <span
           aria-hidden
           className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground transition-colors group-hover:bg-brand-soft group-hover:text-brand"

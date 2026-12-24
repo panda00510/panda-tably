@@ -17,11 +17,11 @@ export function ForbiddenNotice() {
         <p className="text-sm text-muted-foreground">{t("body")}</p>
         <div className="flex flex-wrap gap-2 pt-2">
           {/* 已登录访问 /login 会被 proxy 送回自己的工作台 */}
-          <Button nativeButton={false} render={<Link href="/login" />} className="h-auto min-h-10 py-2 whitespace-normal">
+          <Button nativeButton={false} render={<Link href="/login" />} className="h-auto min-h-11 py-2 whitespace-normal">
             {t("back")}
           </Button>
           <form action={logoutAction}>
-            <Button type="submit" variant="outline" className="h-auto min-h-10 py-2 whitespace-normal">
+            <Button type="submit" variant="outline" className="h-auto min-h-11 py-2 whitespace-normal">
               {t("switch")}
             </Button>
           </form>

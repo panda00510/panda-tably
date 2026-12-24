@@ -376,7 +376,7 @@ function SeatConfirm({ table, onConfirm, onWalkIn, onCancel }: { table: FloorTab
           <dl className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">{t("seatGuest")}</dt>
-              <dd className="min-w-0 truncate font-medium">{r.guestName}</dd>
+              <dd className="min-w-0 text-right font-medium break-words">{r.guestName}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">{t("seatParty")}</dt>
@@ -384,7 +384,7 @@ function SeatConfirm({ table, onConfirm, onWalkIn, onCancel }: { table: FloorTab
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">{t("seatTime")}</dt>
-              <dd className="font-medium tabular-nums">{format.dateTime(new Date(r.startAt), "time")}</dd>
+              <dd className="font-medium tabular-nums">{format.dateTime(new Date(r.startAt), "clock")}</dd>
             </div>
             {r.note && (
               <div className="space-y-1 border-t pt-2">
@@ -500,7 +500,7 @@ function CloseConfirm({
               <li key={b.id} className="rounded-lg border bg-muted/40 p-3 text-sm">
                 <p className="mb-1.5 flex justify-between gap-3 text-xs font-medium text-muted-foreground">
                   <span>{t("unservedRound", { seq: b.seq })}</span>
-                  <span className="tabular-nums">{format.dateTime(new Date(b.createdAt), "time")}</span>
+                  <span className="tabular-nums">{format.dateTime(new Date(b.createdAt), "clock")}</span>
                 </p>
                 <ul className="space-y-0.5">
                   {b.lines.map((l, i) => (

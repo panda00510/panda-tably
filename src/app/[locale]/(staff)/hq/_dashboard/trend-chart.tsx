@@ -260,7 +260,8 @@ export function TrendChart({ daily, series = [] }: { daily: DailyPoint[]; series
             <ul aria-hidden className="mt-1.5 flex text-xs text-muted-foreground">
               {daily.map((p, i) => (
                 <li key={p.day} className="relative h-4 min-w-0 flex-1">
-                  {i % step === 0 && <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap">{axisDay(p.day, i)}</span>}
+                  {/* 手机上绘图区只有两百多像素，每隔一个日期标签藏起来，免得叠在一起 */}
+                  {i % step === 0 && <span className={cn("absolute left-1/2 -translate-x-1/2 whitespace-nowrap", (i / step) % 2 === 1 && "max-sm:hidden")}>{axisDay(p.day, i)}</span>}
                 </li>
               ))}
             </ul>

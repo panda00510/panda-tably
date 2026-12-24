@@ -813,7 +813,7 @@
       "bookingLate": "Due {duration} ago",
       "forgotten": "Open {duration}?",
       "overtime": "Over {duration}",
-      "cleaning": "Waiting {duration}",
+      "cleaning": "Idle {duration}",
       "help": "Help · {duration}",
       "bill": "Bill · {duration}",
       "water": "Water · {duration}",
@@ -845,7 +845,7 @@
     "guestsMore": "One guest more",
     "panHint": "Swipe sideways to see the whole area.",
     "done": "Done",
-    "doneLabel": "{code}: mark handled",
+    "doneLabel": "Done: {code}",
     "attentionRest": "+{count} more",
     "orders": "Ordered dishes",
     "back": "Back",
@@ -1316,7 +1316,7 @@
     "openWaitlist": "Open waitlist",
     "search": {
       "label": "Search bookings",
-      "placeholder": "Name or last digits of phone",
+      "placeholder": "Name or phone digits",
       "none": "No booking matches “{query}”.",
       "toggle": "Search"
     },
@@ -1430,8 +1430,8 @@
     "retry": "Try again",
     "stale": "More items were ordered while you were looking. The total is now {amount}. Check the bill, then mark it paid again.",
     "paidInfo": "Paid by {method} at {time}.",
-    "paidToast": "{code} paid ({amount}). The table is ready to clear.",
-    "notPaidToast": "{code} was not marked paid. Open its bill and check.",
+    "paidToast": "Table {code} paid ({amount}). It's ready to clear.",
+    "notPaidToast": "Table {code} wasn't marked paid. Open its bill and check.",
     "failed": "Couldn't reach the server. Check your connection and try again.",
     "errors": {
       "failed": "Couldn't load the bill. Check your connection and try again.",
@@ -1885,7 +1885,7 @@
     },
     "empty": {
       "title": "Nothing recorded for {day}",
-      "body": "No paid bills, cancelled dishes or unpaid tables on this business day."
+      "body": "No paid bills, cancelled dishes or tables closed without payment on this business day."
     },
     "takings": {
       "title": "Takings",
@@ -1982,6 +1982,6 @@
       "writtenOff": "Written off incl. charges (SGD)",
       "notRecorded": "Not recorded"
     },
-    "dayRule": "A business day runs until {hours} hours after closing (never past the next opening). Changing opening hours later can move past after-midnight payments to another day."
+    "dayRule": "A business day runs until midnight, or until {hours} hours after closing if that is later (never past the next opening). Changing opening hours later can move past after-midnight payments to another day."
   }
 }

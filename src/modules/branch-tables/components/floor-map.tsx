@@ -106,6 +106,7 @@ function Tile({ table, now, dimmed, onOpen }: { table: FloorTable; now: number; 
       )}
     >
       <span className="max-w-full truncate text-sm leading-tight font-semibold tabular-nums">{table.code}</span>
+      {/* 两行之间的空格在版面上不占地方，但没有它读屏和语音控制读到的是「A148 分钟」 */}{" "}
       {/* 急事写原因；其余保留时长，前面加图标 */}
       <span className={cn("line-clamp-2 max-w-full text-center text-[0.6875rem] leading-tight tabular-nums", urgent ? "font-semibold text-destructive" : attention ? "text-foreground" : "text-muted-foreground")}>
         {attention && <AttentionIcon attention={attention} className="mr-0.5 inline size-3 align-[-2px]" />}
