@@ -51,6 +51,8 @@ export const tableSessions = pgTable(
     index("table_sessions_table_idx").on(t.tableId, t.openedAt),
     // 经营看板按「门店 + 开台时间」数开台（M5.2）。
     index("table_sessions_branch_opened_idx").on(t.branchId, t.openedAt),
+    // 日结要找这个营业日里关掉的桌。
+    index("table_sessions_branch_closed_idx").on(t.branchId, t.closedAt),
     index("table_sessions_branch_live_idx").on(t.branchId).where(sql`${t.status} IN ('open', 'closed')`),
     check("table_sessions_status_valid", sql`${t.status} IN ('open', 'closed', 'cleared')`),
     // 时间戳和状态一一对应，绕过 service 也写不出「已清台却没有关台时间」这类数据。

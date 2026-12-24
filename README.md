@@ -37,6 +37,7 @@ pnpm dev                 # http://localhost:3000
 | `pnpm e2e:fast` | 同样的端到端用例分 3 份并行，约 2 分钟（`pnpm e2e` 约 4 分钟）。推送后 GitHub 会自动跑同一套（`.github/workflows/ci.yml`） |
 | `pnpm local` | 本机一键运行生产构建（网站 + worker），见「本机一键运行」 |
 | `pnpm demo` / `pnpm demo:start` | 重建演示库 `panda_tably_demo`（周五晚高峰现场，密码打印一次）/ 用它起开发服务器 |
+| `pnpm perf:data` | 给性能测试库灌一年的数据（5 店、约 100 万订单行，约 40 秒）。只认库名带 `perf` 的库（如 `DATABASE_URL=…/panda_tably_perf pnpm perf:data`，库要先建好），**会清空那个库**；员工账号不能登录 |
 | `pnpm db:up` / `db:down` | 起 / 停本地数据库容器 |
 | `pnpm db:generate` | 改了某个模块的 `schema.ts` 后生成迁移文件 |
 | `pnpm db:migrate` | 应用迁移（开发和生产都用它） |

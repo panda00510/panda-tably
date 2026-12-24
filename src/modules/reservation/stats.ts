@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
-import { localDay, windowsTable, type BranchWindow } from "@/lib/stats-window";
+import { localDay, windowsTable, withinWindows, type BranchWindow } from "@/lib/stats-window";
 import { reservations } from "./schema";
 
 /*
@@ -39,7 +39,7 @@ export async function getBookingStatsByBranchDay(windows: BranchWindow[], now = 
            (count(*) FILTER (WHERE r.status = 'confirmed' AND r.start_at < ${now.toISOString()}::timestamptz))::int AS overdue
     FROM ${reservations} r
     JOIN ${windowsTable(windows)} ON w.branch_id = r.branch_id AND r.start_at >= w.from_at AND r.start_at < w.to_at
-    WHERE r.brand_id = ${CURRENT_BRAND_ID}
+    WHERE r.brand_id = ${CURRENT_BRAND_ID} AND ${withinWindows(sql`r.start_at`, windows)}
     GROUP BY 1, 2
     ORDER BY 1, 2`);
   return rows;

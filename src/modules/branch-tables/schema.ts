@@ -113,6 +113,8 @@ export const tableBlocks = pgTable(
   },
   (t) => [
     index("table_blocks_table_idx").on(t.tableId),
+    // 订座页要连已释放的占用一起按时段查，排他约束的索引只含 active 的，用不上（一年 17 万行全表扫）。
+    index("table_blocks_table_during_idx").using("gist", t.tableId, t.during),
     check("table_blocks_source_valid", sql`${t.source} IN ('reservation', 'walk_in')`),
     // 只接受有限的、非空的半开区间，排他约束的语义才清楚。
     check(

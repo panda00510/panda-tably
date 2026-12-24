@@ -1,0 +1,3 @@
+CREATE INDEX "table_blocks_table_during_idx" ON "table_blocks" USING gist ("table_id","during");--> statement-breakpoint
+CREATE INDEX "table_sessions_branch_closed_idx" ON "table_sessions" USING btree ("branch_id","closed_at");--> statement-breakpoint
+CREATE INDEX "waitlist_due_idx" ON "waitlist_entries" USING btree ("branch_id","business_date") WHERE "waitlist_entries"."status" = 'waiting' OR "waitlist_entries"."name" <> 'Anonymised' OR "waitlist_entries"."phone" IS NOT NULL OR "waitlist_entries"."note" IS NOT NULL;

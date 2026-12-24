@@ -105,7 +105,8 @@ const toGuestOrders = (orders: Awaited<ReturnType<typeof listOrders>>): GuestOrd
 
 /** 轮询用：购物车 + 已点 + 每道菜的售罄情况，一次读齐。 */
 export async function getGuestState(sessionId: number, branchId: number): Promise<GuestState> {
-  const [cart, orders, menu, requests] = await Promise.all([getCart(sessionId), listOrders(sessionId), getBranchMenu(branchId, { forGuests: true }), listGuestRequests(sessionId)]);
+  const loading = getBranchMenu(branchId, { forGuests: true });
+  const [cart, orders, menu, requests] = await Promise.all([getCart(sessionId, loading), listOrders(sessionId), loading, listGuestRequests(sessionId)]);
   const availability: GuestAvailability = menu.flatMap((c) => c.items.map((i): [number, 0 | 1, number] => [i.id, i.soldOut ? 1 : 0, i.effectivePriceCents]));
   return { cart: toGuestCart(cart), orders: toGuestOrders(orders), availability, requests };
 }

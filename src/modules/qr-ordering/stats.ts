@@ -2,7 +2,7 @@ import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import type { LocalizedText } from "@/i18n/localized-text";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
-import { localDay, windowsTable, type BranchWindow } from "@/lib/stats-window";
+import { localDay, windowsTable, withinWindows, type BranchWindow } from "@/lib/stats-window";
 import type { CancelReason } from "./cancel-types";
 import { orderBatches, orderLineCancellations, orderLines, tableSessions } from "./schema";
 
@@ -38,7 +38,7 @@ export async function getSessionStatsByBranchDay(windows: BranchWindow[]): Promi
            (count(*) FILTER (WHERE s.status <> 'open' AND s.party_size IS NULL))::int AS "settledNoParty"
     FROM ${tableSessions} s
     JOIN ${windowsTable(windows)} ON w.branch_id = s.branch_id AND s.opened_at >= w.from_at AND s.opened_at < w.to_at
-    WHERE s.brand_id = ${CURRENT_BRAND_ID}
+    WHERE s.brand_id = ${CURRENT_BRAND_ID} AND ${withinWindows(sql`s.opened_at`, windows)}
     GROUP BY 1, 2
     ORDER BY 1, 2`);
   return rows;
@@ -100,15 +100,20 @@ export type DishSales = { itemId: number; name: LocalizedText; quantity: number;
 export async function getDishSales(sessionIds: number[]): Promise<DishSales[]> {
   if (sessionIds.length === 0) return [];
   // 整批 id 当一个数组参数传：逐个传会超过一条语句的参数上限。
+  // 先按行算退了几份、再按菜合计。不要改成逐行子查询：那样每一行都查一次退菜表，30 天就是十几万次。
   const { rows } = await db.execute<{ itemId: number; name: LocalizedText; quantity: number; revenueCents: string }>(sql`
-    SELECT l.item_id AS "itemId", (array_agg(l.name ORDER BY l.id DESC))[1] AS name,
-           sum(l.quantity - x.cancelled)::int AS quantity, sum((l.quantity - x.cancelled) * l.unit_price_cents)::bigint AS "revenueCents"
-    FROM ${orderBatches} b
-    JOIN ${orderLines} l ON l.batch_id = b.id
-    CROSS JOIN LATERAL (SELECT coalesce(sum(c.quantity), 0)::int AS cancelled FROM ${orderLineCancellations} c WHERE c.line_id = l.id) x
-    WHERE b.session_id = ANY(${sql.param(sessionIds)}::int[])
-    GROUP BY l.item_id
-    HAVING sum(l.quantity - x.cancelled) > 0
-    ORDER BY quantity DESC, "revenueCents" DESC, l.item_id`);
+    SELECT item_id AS "itemId", (array_agg(name ORDER BY id DESC))[1] AS name,
+           sum(quantity - cancelled)::int AS quantity, sum((quantity - cancelled) * unit_price_cents)::bigint AS "revenueCents"
+    FROM (
+      SELECT l.id, l.item_id, l.name, l.quantity, l.unit_price_cents, coalesce(sum(c.quantity), 0)::int AS cancelled
+      FROM ${orderBatches} b
+      JOIN ${orderLines} l ON l.batch_id = b.id
+      LEFT JOIN ${orderLineCancellations} c ON c.line_id = l.id
+      WHERE b.session_id = ANY(${sql.param(sessionIds)}::int[])
+      GROUP BY l.id
+    ) per_line
+    GROUP BY item_id
+    HAVING sum(quantity - cancelled) > 0
+    ORDER BY quantity DESC, "revenueCents" DESC, item_id`);
   return rows.map((r) => ({ ...r, revenueCents: Number(r.revenueCents) }));
 }

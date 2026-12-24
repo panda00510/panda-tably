@@ -5,6 +5,7 @@ import { brandScope, timestamps } from "@/lib/db/columns";
 import { staffUsers } from "@/modules/auth/schema";
 import { branches } from "@/modules/branches/schema";
 import { tableSessions, type OrderedOption } from "@/modules/qr-ordering/schema";
+import { PAYMENT_METHODS, type PaymentMethod } from "./bill-types";
 import type { BillCharge } from "./tax";
 
 /**
@@ -38,8 +39,7 @@ export const taxRules = pgTable(
 
 export const BILL_STATUSES = ["open", "paid"] as const;
 export type BillStatus = (typeof BILL_STATUSES)[number];
-export const PAYMENT_METHODS = ["cash", "card", "other"] as const;
-export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export { PAYMENT_METHODS, type PaymentMethod };
 
 /** 账单上的一行：下单时的快照（菜名多语言、选项、单价），批次序号只用来分组展示。 */
 export type BillLine = {
