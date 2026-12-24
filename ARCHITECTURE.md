@@ -209,7 +209,7 @@ modules/<name>/
 | 页面标题 | `PageHeader`（`@/components/page-header`） | 标题、一句说明、右侧操作 |
 | 空状态 | `EmptyState`（`@/components/empty-state`） | 图标、标题、下一步说明、可选按钮。文案要写「接下来做什么」，不要只写「暂无数据」 |
 | 加载 | `Skeleton`（`@/components/ui/skeleton`） | 放在 `<Suspense fallback>` 里，形状和真实内容一致，避免加载完跳动 |
-| 操作反馈 | `toast.success` / `toast.error`（来自 `sonner`） | 后台和食客布局都已挂好 `<Toaster />`，在顶部（底部是面板的主按钮，不能盖住） |
+| 操作反馈 | `toast.success` / `toast.error`（来自 `sonner`） | 后台（`StaffToaster`）和食客布局都已挂好：有左侧栏的宽度在左下角，手机、竖屏平板和食客页在顶部。右下角是面板的主按钮，不能放 |
 | 页面出错 | `(staff)/error.tsx` | 内容区显示「重试」，侧栏仍可用。只显示错误编号，不显示服务端错误详情 |
 | 页面不存在 | `NotFoundView`（`@/components/not-found-view`） | `variant="guest"`：食客口吻、回到订座；`variant="staff"`：后台空状态样式、回到工作台。用法见第 32 节 |
 | 食客页出错 | `GuestErrorView`（`@/components/error-view`） | `book/error.tsx`、`t/error.tsx` 用，保留页头，大按钮重试，不显示技术细节 |
@@ -1684,7 +1684,7 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 - **营业日只有一个定义**（D38）：`businessDays`（`branches/hours.ts`）。营业日到「最后一次打烊后 3 小时」（`CLOSING_GRACE_HOURS`）为止，不早于次日 0 点，不晚于次日第一次开门；次日休息时最晚到再下一个 0 点。订座列表、时间轴、候位、日结、看板、付款更正都用它，新代码不要自己切天。营业日按**当前**营业时间现算：以后改营业时间，过去零点之后的记录可能换到另一天（总额不变），页面上有说明。
 - **日结页** `/branch/<id>/closing`（经理及以上）：`closing/load.ts` 在 app 层拼 billing、qr-ordering、branches、auth 的导出，不跨模块读表。营业额 = 已付账单按付款时刻归日，和看板同一天的数字相同。现金清点只在屏幕和打印件上，不保存。打印永远白纸黑字（暗色只用于屏幕，见 `globals.css`）。
 - **付款方式更正**（D37）：`correctPaymentMethod` 锁账单行，改 `bills.payment_method` 并追加 `bill_method_changes`；`(bill_id, request_key)` 唯一，重试只记一步。画面上看到的方式和库里对不上就不改。
-- **欠款关台**：经理强制关掉欠着钱的桌，同一事务写 `unpaid_closures`（谁、何时、菜品金额、含费用合计）。之后又收了款的不算核销。迁移 `0026` 给旧数据补行并标 `backfilled`，日结上写明当时没记录操作人。
+- **不收款关台（还欠着钱的）**：经理强制关掉欠着钱的桌，同一事务写 `unpaid_closures`（谁、何时、菜品金额、含费用合计）。之后又收了款的不算核销。迁移 `0026` 给旧数据补行并标 `backfilled`，日结上写明当时没记录操作人。
 - **菜品销量**：按 `item_id` 合并（选项、改名、归档都算同一道），名字取最近一次下单时的，只算已付账单，扣掉退菜。看板没有门店筛选，销量只跟日期范围走。
 
 ## 56. 一年数据量下的性能（M8.7 已落地）
