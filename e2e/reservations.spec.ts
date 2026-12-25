@@ -241,13 +241,15 @@ test.describe("食客订座：弱网", () => {
     const { context, page } = await guestPhone(browser);
     const name = `E2E reload ${Date.now() % 1_000_000}`;
     const confirm = await fill(page, name, 6);
+    const mobile = await page.getByLabel(b("phone"), { exact: true }).inputValue();
     await lose(page, POSTS, "abort");
     await confirm.click();
     await expect(offlineNotice(page)).toBeVisible();
     const stored = await page.evaluate(() => JSON.stringify(sessionStorage));
     expect(stored).toContain("booking-pending:e2e-busy");
     expect(stored).not.toContain(name);
-    expect(stored).not.toMatch(/\+?65\d{8}|9\d{7}/);
+    // 查实际填的号码：随机的去重键里也可能碰巧有一串像手机号的数字。
+    expect(stored).not.toContain(mobile);
 
     await page.reload();
     await expect(page.getByText(b("alreadyBooked"), { exact: true })).toBeVisible();
