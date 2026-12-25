@@ -168,6 +168,7 @@ export function ReservationBoard({
       too_late: t("errors.tooLate"),
       not_started: t("errors.notStarted"),
       no_table: t("errors.noTable"),
+      branch_closed: t("errors.branchClosed"),
       invalid: t("errors.invalid"),
     };
     const message =

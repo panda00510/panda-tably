@@ -464,7 +464,7 @@ async function staffSlotsOnLocalDay(
 export async function changeReservationTime(branchId: number, id: number, newStartAt: Date, opts: { now?: Date } = {}): Promise<ManageResult> {
   const now = opts.now ?? new Date();
   const branch = await getBranch(branchId);
-  if (!branch?.isActive) return reject("not_found");
+  if (!branch?.isActive) return reject("branch_closed");
 
   const before = await db.select().from(reservations).where(and(inBranch(branchId), eq(reservations.id, id)));
   const r0 = before[0];

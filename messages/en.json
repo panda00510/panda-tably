@@ -1290,6 +1290,7 @@
       "tooLate": "This booking's dining time is over. Mark it no-show, or open the table as a walk-in.",
       "notStarted": "The booking time hasn't arrived yet, so it can't be marked no-show. Cancel it instead.",
       "noTable": "This booking has no table held. Change its table first.",
+      "branchClosed": "This branch is closed, so booking times can't be changed.",
       "invalid": "Something was wrong with that request. Reload the page and try again.",
       "partyNoTable": "No table is free at this time for that many guests. Cancel and rebook another time, or choose a smaller party."
     },
@@ -1777,6 +1778,7 @@
       "table_too_small": "That table is too small for the party.",
       "table_in_use": "That table still has guests or needs clearing. Pick another.",
       "table_booked": "That table has just been booked. Pick another.",
+      "branch_closed": "This branch is closed, so no one can be added to the waitlist.",
       "invalid": "Check the name, number of guests and phone number."
     }
   },

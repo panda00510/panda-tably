@@ -44,7 +44,8 @@ async function completeReservation(branchId: number, sessionId: number) {
 
 export async function openTableAction(branchId: number, tableId: number, input: { partySize: number | null; durationMinutes: number }) {
   const staff = await requireBranchAccess(branchId);
-  return runFloorAction(branchId, () => openTable(branchId, { ...input, tableId, openedBy: staff.id }), getStaffFloor);
+  // 只取这两个字段，不整个展开：浏览器多塞一个 blockId，就能绕过入座规则占用别人预订的桌。
+  return runFloorAction(branchId, () => openTable(branchId, { partySize: input?.partySize, durationMinutes: input?.durationMinutes, tableId, openedBy: staff.id }), getStaffFloor);
 }
 
 /** 预订入座：采用预订已有的占用开台。被拒时（太早、桌上还有人……）按桌态看板的错误格式返回。 */

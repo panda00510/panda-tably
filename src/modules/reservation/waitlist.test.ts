@@ -2,7 +2,7 @@ import { eq, inArray, like, or } from "drizzle-orm";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import { ANONYMISED_NAME } from "@/lib/anonymised";
 import { db, pool } from "@/lib/db";
-import { createArea, createTable, listBlocks, setTableActive } from "@/modules/branch-tables";
+import { createArea, createTable, listBlocks, setTableActive, updateTable } from "@/modules/branch-tables";
 import { diningTables, tableBlocks } from "@/modules/branch-tables/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createBranch, replaceWeeklyHours } from "@/modules/branches";
 import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
@@ -138,6 +138,27 @@ describe("waitlist", () => {
     expect(await leaveWaitlist(branchId, entry!.id, { now: NOW })).toEqual({ ok: true });
     expect(await leaveWaitlist(branchId, entry!.id)).toEqual({ ok: true });
     expect(await entries(branchId)).toMatchObject([{ status: "left", phone: null }]);
+  });
+
+  test("capacity cut while the host is pressing seat: checked again under the table lock", async () => {
+    const { branchId, tables } = await setup([4]);
+    await add(branchId, { partySize: 4 });
+    const [entry] = await entries(branchId);
+    const table = tables[0]!;
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    // 改小容量的事务锁着桌台行还没提交时点入座：这时锁外读到的还是 4 人桌。
+    // 在事务外登记 then，入座才不算「事务里发起的调用」。
+    const seat = isLocked.then(() => seatFromWaitlist(branchId, entry!.id, table.id, { now: NOW }));
+    await updateTable(branchId, table.id, { areaId: table.areaId, code: table.code, capacityMax: 2 }, {
+      beforeShrink: async () => {
+        locked();
+        await new Promise((r) => setTimeout(r, 500));
+      },
+    });
+    expect(await seat).toEqual({ ok: false, reason: "table_too_small" });
+    expect((await entries(branchId))[0]!.status).toBe("waiting");
+    expect(await sessionsAt(table.id)).toEqual([]);
   });
 
   test("belongs to the business day: still there after midnight, scrubbed once that day is over", async () => {

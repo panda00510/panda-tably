@@ -110,6 +110,8 @@ export type WaitReason =
   | "table_in_use"
   /** 这张桌刚被订走。 */
   | "table_booked"
+  /** 本店已停业，不能登记候位。 */
+  | "branch_closed"
   | "invalid";
 
 export type WaitResult = { ok: true; waitlist: Waitlist } | { ok: false; reason: WaitReason; waitlist: Waitlist };

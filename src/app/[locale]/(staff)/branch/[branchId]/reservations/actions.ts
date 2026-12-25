@@ -179,7 +179,8 @@ export async function addWaitAction(branchId: number, input: WaitInput) {
   await requireBranchAccess(branchId);
   const ok = waitInput.safeParse(input);
   const added = ok.success && (await addToWaitlist(branchId, input)).ok;
-  return waitResult(branchId, added ? { ok: true } : { ok: false, reason: "invalid" });
+  // addToWaitlist 只在门店停业时回 ok: false；入参不对在上面就挡下了。
+  return waitResult(branchId, added ? { ok: true } : { ok: false, reason: ok.success ? "branch_closed" : "invalid" });
 }
 
 export async function seatWaitAction(branchId: number, entryId: number, tableId: number, until: number | null) {

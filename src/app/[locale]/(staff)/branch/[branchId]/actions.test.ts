@@ -1,7 +1,7 @@
-import { eq, inArray, like, or } from "drizzle-orm";
+import { and, eq, inArray, like, or } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { db, pool } from "@/lib/db";
-import { createArea, createTable } from "@/modules/branch-tables";
+import { createArea, createTable, getActiveBlockByRef } from "@/modules/branch-tables";
 import { diningTables, tableBlocks } from "@/modules/branch-tables/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { bills } from "@/modules/billing/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { seedDefaultTaxRules } from "@/modules/billing";
@@ -26,7 +26,7 @@ vi.mock("@/modules/reservation", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/modules/reservation")>();
   return { ...real, completeReservationForSession: vi.fn(real.completeReservationForSession) };
 });
-const { clearSessionAction, closeSessionAction, payBillAction, loadBillAction } = await import("./actions");
+const { clearSessionAction, closeSessionAction, openTableAction, payBillAction, loadBillAction } = await import("./actions");
 const failCompletionOnce = () => {
   vi.mocked(completeReservationForSession).mockRejectedValueOnce(new Error("db down"));
   return vi.spyOn(console, "error").mockImplementation(() => {});
@@ -291,5 +291,22 @@ describe("the reservation step failing after the table is already closed", () =>
     expect(await clearSessionAction(branchId, sessionId)).toMatchObject({ ok: true });
     log.mockRestore();
     expect(await reservationStatus(reservationId!)).toBe("seated");
+  });
+});
+
+describe("openTableAction", () => {
+  test("a blockId sent by the browser is ignored: a booking's hold is only taken over by seating it", async () => {
+    const { branchId, sessionId } = await setup(false);
+    await closeSessionAction(branchId, sessionId);
+    await clearSessionAction(branchId, sessionId);
+    const r = await createReservation({ branchId, startAt: START, partySize: 2, guestName: "Alex", phone: phone(), locale: "en", idempotencyKey: key() }, { now: NOW });
+    if (!r.ok) throw new Error(r.reason);
+    const hold = (await getActiveBlockByRef(branchId, "reservation", r.reservation.id))!;
+    const input = { partySize: 2, durationMinutes: 60, blockId: hold.id };
+    expect((await openTableAction(branchId, hold.tableId, input)).ok).toBe(true);
+    const [open] = await db.select().from(tableSessions).where(and(eq(tableSessions.tableId, hold.tableId), eq(tableSessions.status, "open")));
+    expect(open!.blockId).not.toBe(hold.id);
+    await closeSessionAction(branchId, open!.id);
+    expect((await getActiveBlockByRef(branchId, "reservation", r.reservation.id))?.id).toBe(hold.id);
   });
 });

@@ -5,7 +5,7 @@ import { textInput } from "@/lib/input";
 import { ANONYMISED_NAME } from "@/lib/anonymised";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
-import { listTables, TableNotFoundError } from "@/modules/branch-tables";
+import { listTables, lockTable, TableNotFoundError } from "@/modules/branch-tables";
 import { getBranch, listBranches, type Branch } from "@/modules/branches";
 import { getFloor, openTable, TableBookedError, TableInUseError } from "@/modules/qr-ordering";
 import { currentBusinessDate } from "./business-day";
@@ -135,6 +135,9 @@ export async function addToWaitlist(branchId: number, rawInput: unknown, opts: {
 type Outcome = { ok: true } | { ok: false; reason: WaitReason };
 const no = (reason: WaitReason): Outcome => ({ ok: false, reason });
 
+/** 开台后在锁下发现桌子刚被改小：抛它让事务回滚。 */
+class TableShrunk extends Error {}
+
 async function lockEntry(tx: Tx, branchId: number, id: number) {
   const [row] = await tx
     .select()
@@ -168,6 +171,9 @@ export async function seatFromWaitlist(
       if (table.capacityMax < entry.partySize) return no("table_too_small");
       if (minutes < 15) return no("table_booked");
       const session = await openTable(branchId, { tableId, partySize: entry.partySize, durationMinutes: minutes, openedBy: opts.openedBy ?? null }, now, tx);
+      // 上面看到的容量是锁外读的，可能正被改小。openTable 占桌时已锁住桌台行，这里在锁下再核一次。
+      // 不能提前锁：散客开台是先写会话再锁桌，反过来会死锁。
+      if (!(await lockTable(tx, tableId, entry.partySize))) throw new TableShrunk();
       await tx
         .update(waitlistEntries)
         .set({ status: "seated", phone: null, tableId, sessionId: session.id, closedAt: now })
@@ -175,6 +181,7 @@ export async function seatFromWaitlist(
       return { ok: true };
     });
   } catch (e) {
+    if (e instanceof TableShrunk) return no("table_too_small");
     if (e instanceof TableInUseError) return no("table_in_use");
     if (e instanceof TableBookedError) return no("table_booked");
     if (e instanceof TableNotFoundError) return no("not_found");

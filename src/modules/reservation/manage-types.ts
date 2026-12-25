@@ -52,6 +52,8 @@ export type ManageReason =
   | "no_table"
   /** 改人数：现在的桌坐不下，别的桌这个时段也都没有空位（D12）。 */
   | "party_no_table"
+  /** 本店已停业，不能改时间。 */
+  | "branch_closed"
   | "invalid";
 
 /** server action 的返回：无论成败都带回当天最新的列表，界面直接用它覆盖乐观更新的结果。 */
