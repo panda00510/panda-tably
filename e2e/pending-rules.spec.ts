@@ -1,0 +1,62 @@
+import { expect, test } from "@playwright/test";
+import { query } from "./db";
+import { authFile } from "./env";
+import { loseReplies } from "./helpers";
+import { msg } from "./i18n";
+
+// 待定规则的现状记录（见 TASKS.md）：这两条要不要改由负责人定。这里钉住「现在就是这样」，改了行为就改断言。
+const branchId = () => Number(process.env.E2E_BRANCH_ID);
+const t = (key: string) => msg("en", key);
+test.use({ storageState: authFile("manager-en"), viewport: { width: 1180, height: 820 } });
+
+test.describe("员工电话订座", () => {
+  const name = `E2E twice ${Date.now() % 100000}`;
+  test.afterEach(async () => {
+    await query("delete from table_blocks where source = 'reservation' and ref_id in (select id from reservations where guest_name = $1)", [name]);
+    await query("delete from reservations where guest_name = $1", [name]);
+  });
+
+  test("回应丢了、改了备注再提交：订出第二条", async ({ page }) => {
+    const net = await loseReplies(page, "**/reservations**");
+    await page.goto(`/branch/${branchId()}/reservations`);
+    await page.getByRole("button", { name: t("Reservations.nextDay"), exact: true }).click();
+    await page.getByRole("button", { name: t("Reservations.newBooking"), exact: true }).first().click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByLabel(t("Reservations.form.name"), { exact: true }).fill(name);
+    await sheet.getByLabel(t("Reservations.form.phone"), { exact: true }).fill("91230000");
+    await sheet.getByRole("button", { name: /^\d{1,2}:\d{2}\s[AP]M$/ }).first().click();
+    const submit = sheet.getByRole("button", { name: /^Book \d/ });
+    const booked = async () => (await query<{ n: number }>("select count(*)::int as n from reservations where guest_name = $1", [name]))[0]!.n;
+
+    net.on = true;
+    await submit.click();
+    await expect(page.getByText(t("Reservations.errors.failed"))).toBeVisible();
+    net.on = false;
+    expect(await booked()).toBe(1); // 服务器其实办成了
+    await sheet.getByLabel(t("Reservations.form.note")).fill("window seat");
+    await submit.click();
+    await expect(sheet).toHaveCount(0);
+    expect(await booked()).toBe(2);
+  });
+});
+
+test.describe("桌台设置", () => {
+  test.afterEach(async () => {
+    await query(`delete from dining_tables where area_id in (select id from dining_areas where name->>'en' = 'Overlap')`);
+    await query(`delete from dining_areas where name->>'en' = 'Overlap'`);
+  });
+
+  test("面板开着时同事改了最多人数，这边只改桌号：同事的改动被盖回去", async ({ page }) => {
+    const [area] = await query<{ id: number }>(`insert into dining_areas (brand_id, branch_id, name, sort_order) values (1, $1, '{"en":"Overlap"}', 999) returning id`, [branchId()]);
+    await query(`insert into dining_tables (brand_id, branch_id, area_id, code, capacity_min, capacity_max, qr_token, pos_x, pos_y) values (1, $1, $2, 'ZQ1', 1, 4, 'e2e-overlap-token', 0, 0)`, [branchId(), area!.id]);
+    await page.goto(`/branch/${branchId()}/settings/tables`);
+    await page.getByRole("tab", { name: /^Overlap/ }).click();
+    await page.getByRole("button", { name: /(^|[^A-Za-z0-9])ZQ1(?![0-9])/ }).first().click();
+    await expect(page.getByLabel(t("TablesEditor.capacityMax"), { exact: true })).toHaveValue("4");
+
+    await query("update dining_tables set capacity_max = 6 where code = 'ZQ1'"); // 「同事」改大了
+    await page.getByLabel(t("TablesEditor.code"), { exact: true }).fill("ZQ2");
+    await page.getByRole("button", { name: t("TablesEditor.save"), exact: true }).click();
+    await expect.poll(() => query("select capacity_max from dining_tables where code = 'ZQ2'")).toEqual([{ capacity_max: 4 }]);
+  });
+});
