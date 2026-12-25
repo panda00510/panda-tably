@@ -6,6 +6,7 @@ export {
   blockInput,
   createArea,
   createBlock,
+  lockTable,
   createTable,
   deleteArea,
   extendBlockEnd,

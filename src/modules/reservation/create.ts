@@ -209,7 +209,7 @@ export async function createReservation(
       let tableId: number | null = null;
       for (const table of candidates) {
         try {
-          await createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: row!.id }, tx);
+          await createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: row!.id }, tx, input.partySize);
           tableId = table.id;
           break;
         } catch (e) {

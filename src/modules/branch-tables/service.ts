@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, gt, isNotNull, max, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, isNotNull, max, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requiredLocalizedTextInput } from "@/i18n/localized-text-input";
 import { dbId, textInput } from "@/lib/input";
@@ -396,6 +396,21 @@ export const blockInput = z
 export type Executor = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
+ * 锁住桌台行（NO KEY UPDATE），并在锁下确认它还在用、坐得下 minCapacity 人；false = 不行。
+ * 锁外挑桌时看到的容量可能正被人改小（updateTable 锁同一行），以拿到锁之后读到的为准。
+ * 这把锁和 setTableActive 的「先锁后查」配合，保证归档和占用不会同时漏过对方；同时让同一张桌上的占用排队——
+ * 否则两个事务各自塞进重叠的行、互相等对方，Postgres 只能挑一个报死锁（要等 1 秒的死锁检测）。不影响外键检查（FOR KEY SHARE 与它兼容）。
+ */
+export async function lockTable(tx: Executor, tableId: number, minCapacity = 0): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: diningTables.id })
+    .from(diningTables)
+    .where(and(brandTables, eq(diningTables.id, tableId), eq(diningTables.isActive, true), gte(diningTables.capacityMax, minCapacity)))
+    .for("no key update");
+  return row !== undefined;
+}
+
+/**
  * 占住一张桌的一个时段，区间是半开的 [start, end)。
  * 防撞单靠数据库的排他约束，不靠应用层先查后写：两个请求同时抢，恰好一个成功，另一个抛 TableSlotTakenError。
  * 桌台不存在、已归档、或不属于本品牌抛 TableNotFoundError。
@@ -403,19 +418,11 @@ export type Executor = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
  * 预订引擎要把「占桌 + 写预订」放进同一个事务时，把外层事务传给 exec：撞约束只回滚这一次占用（保存点），
  * 外层事务还能继续，可以马上换下一张桌重试。
  */
-export async function createBlock(input: z.input<typeof blockInput>, exec: Executor = db): Promise<TableBlock> {
+export async function createBlock(input: z.input<typeof blockInput>, exec: Executor = db, minCapacity = 0): Promise<TableBlock> {
   const { start, end, ...data } = blockInput.parse(input);
   try {
     return await exec.transaction(async (tx) => {
-      // 锁住桌台行（NO KEY UPDATE）：和 setTableActive 的「先锁后查」配合，保证归档和占用不会同时漏过对方；
-      // 同时让同一张桌上的占用排队——否则两个事务各自塞进重叠的行、互相等对方，Postgres 只能挑一个报死锁（要等 1 秒的死锁检测）。
-      // 不影响外键检查（FOR KEY SHARE 与它兼容）。
-      const [table] = await tx
-        .select({ id: diningTables.id })
-        .from(diningTables)
-        .where(and(brandTables, eq(diningTables.id, data.tableId), eq(diningTables.isActive, true)))
-        .for("no key update");
-      if (!table) throw new TableNotFoundError(data.tableId);
+      if (!(await lockTable(tx, data.tableId, minCapacity))) throw new TableNotFoundError(data.tableId);
       const [row] = await tx
         .insert(tableBlocks)
         .values({ ...data, brandId: CURRENT_BRAND_ID, during: { start, end } })

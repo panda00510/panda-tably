@@ -11,6 +11,7 @@ import {
   listAreas,
   listBlocks,
   listTables,
+  lockTable,
   releaseBlock,
   TableNotFoundError,
   TableSlotTakenError,
@@ -188,14 +189,15 @@ export async function updateReservationDetails(branchId: number, id: number, raw
         const old = await getActiveBlockByRef(branchId, "reservation", id, tx);
         if (!old) return reject("no_table");
         const current = tables.find((t) => t.id === old.tableId);
-        if (!current || current.capacityMax < input.partySize) {
+        // 原桌要在锁下再确认一次：容量可能正在被改小。
+        if (!current || current.capacityMax < input.partySize || !(await lockTable(tx, current.id, input.partySize))) {
           // 现在的桌坐不下：同一时段里挑别的桌（这条预订自己的占用不算占着）。
           const busy = new Set((await listBlocks(branchId, old.during, {}, tx)).filter((b) => b.id !== old.id).map((b) => b.tableId));
           const candidates = tables.filter((t) => t.capacityMax >= input.partySize && !busy.has(t.id)).sort((a, b) => a.capacityMax - b.capacityMax || a.id - b.id);
           let moved = false;
           for (const t of candidates) {
             try {
-              await createBlock({ tableId: t.id, start: old.during.start, end: old.during.end, source: "reservation", refId: id }, tx);
+              await createBlock({ tableId: t.id, start: old.during.start, end: old.during.end, source: "reservation", refId: id }, tx, input.partySize);
               await releaseBlock(old.id, tx);
               moved = true;
               break;
@@ -299,7 +301,7 @@ export async function changeReservationTable(branchId: number, id: number, table
       if (old.tableId === tableId) return done(r, false);
 
       // 先占新桌（撞排他约束 = 被别的预订占着，整个事务回滚），再放旧桌。
-      await createBlock({ tableId, start: old.during.start, end: old.during.end, source: "reservation", refId: id }, tx);
+      await createBlock({ tableId, start: old.during.start, end: old.during.end, source: "reservation", refId: id }, tx, r.partySize);
       await releaseBlock(old.id, tx);
       return done(r);
     });
@@ -364,10 +366,10 @@ export async function moveReservation(
       if (old && table.id === old.tableId) {
         taken = await tx.transaction(async (sp) => {
           await releaseBlock(old.id, sp);
-          return createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: r.id }, sp);
+          return createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: r.id }, sp, r.partySize);
         });
       } else {
-        taken = await createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: r.id }, tx);
+        taken = await createBlock({ tableId: table.id, start: startAt, end: blockEnd, source: "reservation", refId: r.id }, tx, r.partySize);
         if (old) await releaseBlock(old.id, tx);
       }
       break;

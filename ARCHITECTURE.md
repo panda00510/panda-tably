@@ -510,7 +510,7 @@ modules/<name>/
 - 示例数据：`seedTables`（门店还没有任何区域时才建：牛车水 7 张桌、丹戎巴葛 5 张桌，之后不覆盖店里的改动）
 - 所有写操作都带 `branchId` 并按它限定范围：别家门店的 id 改不动、删不掉。调用方（页面和 server action）仍要先查分店权限。
 
-**改小容量**（D45，M11）：最多人数改小时，这张桌上还有没结束、人数超过新容量的预订（含已入座的，超时了也算）就不保存，提示个数和最早时间，请先到订座管理换桌。`updateTable` 在锁住桌台行后调 `beforeShrink` 钩子，预订那一侧由 reservation 的 `updateTableGuarded` 检查，抛 `TableTooSmallError`；容量不变或变大不查，散客会话不查。已知限制：订座先读桌台容量、后占桌，正好卡在这两步之间改小会漏掉。
+**改小容量**（D45，M11）：最多人数改小时，这张桌上还有没结束、人数超过新容量的预订（含已入座的，超时了也算）就不保存，提示个数和最早时间，请先到订座管理换桌。`updateTable` 在锁住桌台行后调 `beforeShrink` 钩子，预订那一侧由 reservation 的 `updateTableGuarded` 检查，抛 `TableTooSmallError`；容量不变或变大不查，散客会话不查。订座、改约、换桌占桌时在桌台行锁下再核一次容量（`createBlock` 的 `minCapacity`），改人数留在原桌时用 `lockTable` 核，挑桌之后才改小也不会占到坐不下的桌。
 
 **尚未覆盖**
 - 可用桌台查询（按人数、时段找空桌）：M3.1 / M3.2 用 `listTables` + `listBlocks` 在内存里算或补一条查询。
