@@ -333,6 +333,29 @@ test.describe("只有一张桌的门店（总部账号）", () => {
     }
   });
 
+  test("代点：挑好的菜发送前在本店下架了，这一单仍写得出是哪道菜", async ({ page }) => {
+    const onMenu = (on: boolean) =>
+      query(
+        "insert into branch_menu_items (branch_id, item_id, enabled) select $1, id, $2 from menu_items where name ->> 'en' = 'Barley Water' on conflict (branch_id, item_id) do update set enabled = $2",
+        [raceBranchId(), on],
+      );
+    try {
+      await openTable(page, raceBranchId(), "R1");
+      await page.getByRole("button", { name: t("FloorBoard.details", { code: "R1" }), exact: true }).click();
+      const panel = page.getByRole("dialog").first();
+      await panel.getByRole("button", { name: t("FloorBoard.addDishes"), exact: true }).click();
+      await panel.getByRole("button", { name: /^Barley Water / }).click();
+      await onMenu(false);
+      await panel.getByRole("button", { name: t("Guest.send") }).click();
+      await expect(panel.getByText(t("StaffOrder.fixBlocked"), { exact: true })).toBeVisible();
+      await expect(panel.getByRole("button", { name: /^Barley Water / })).toHaveCount(0); // 菜单已经换成新的
+      await expect(panel.getByRole("group", { name: "Barley Water", exact: true })).toBeVisible();
+    } finally {
+      await onMenu(true);
+      await resetTable(page, raceBranchId(), "R1");
+    }
+  });
+
   test("代点：请求卡住、连点、断网、登录过期，都只下一单", async ({ page, context }) => {
     try {
       await openTable(page, raceBranchId(), "R1");

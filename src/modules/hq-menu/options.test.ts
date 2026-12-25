@@ -23,6 +23,8 @@ describe("priceSelection", () => {
     ["same option twice", { spice: ["mild"], addon: ["egg", "egg"] }, { ok: false, groupId: "addon" }],
     ["option from another group", { spice: ["egg"] }, { ok: false, groupId: "spice" }],
     ["unknown group", { spice: ["mild"], sauce: ["x"] }, { ok: false, groupId: "sauce" }],
+    // 弹层里勾了又取消会留下空数组；总部随后删掉这一组，客人什么都没选它，照样能下单。
+    ["removed group with nothing picked", { spice: ["mild"], sauce: [] }, { ok: true, deltaCents: 0 }],
   ])("%s", (_, selected, expected) => {
     expect(priceSelection(groups, selected)).toEqual(expected);
   });

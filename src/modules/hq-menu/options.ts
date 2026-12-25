@@ -56,7 +56,8 @@ export function priceSelection(
   selected: Record<string, string[]>,
 ): { ok: true; deltaCents: number } | { ok: false; groupId: string } {
   let deltaCents = 0;
-  for (const key of Object.keys(selected)) if (!groups.some((g) => g.id === key)) return { ok: false, groupId: key };
+  // 不认识的组里真选了东西才算错；空数组是勾了又取消留下的，那一组后来删了也不影响这一行。
+  for (const [key, picks] of Object.entries(selected)) if (picks.length > 0 && !groups.some((g) => g.id === key)) return { ok: false, groupId: key };
   for (const g of groups) {
     const picks = selected[g.id] ?? [];
     if (picks.length < g.minSelect || picks.length > g.maxSelect || new Set(picks).size !== picks.length)

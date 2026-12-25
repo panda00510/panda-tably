@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { localize } from "@/i18n/localized-text";
+import { localize, type LocalizedText } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
 import { postJson } from "@/lib/post-json";
 import { cn } from "@/lib/utils";
@@ -25,7 +25,8 @@ export type StaffOrderActions = {
   menu: () => Promise<GuestCategory[]>;
 };
 
-type Pick = StaffOrderItem & { id: string; why?: "unavailable" | "soldOut" | "badOptions" };
+/** name：挑菜时记下。下架、归档后这道菜从菜单里消失，被拒时还得说得出是哪一道。 */
+type Pick = StaffOrderItem & { id: string; name?: LocalizedText; why?: "unavailable" | "soldOut" | "badOptions" };
 /** locked：发出去了但还没拿到明确结果（可能已经下到厨房），只能原样重发。 */
 type Draft = { picks: Pick[]; key: string; locked?: boolean };
 
@@ -130,7 +131,7 @@ export function StaffOrderPicker({
       // 同一道菜、同样的选项和备注并成一行。
       const same = list.find((p) => p.itemId === itemId && (p.note ?? "") === note.trim() && JSON.stringify(p.options) === JSON.stringify(options) && p.quantity + quantity <= 20);
       if (same) return list.map((p) => (p === same ? { ...p, quantity: p.quantity + quantity } : p));
-      return [...list, { id: newKey(), itemId, options, quantity, note: note.trim() || undefined }];
+      return [...list, { id: newKey(), itemId, name: dishes.get(itemId)?.name, options, quantity, note: note.trim() || undefined }];
     });
   const choose = (d: GuestDish) => {
     if (d.optionGroups.length === 0) return add(d.id, {}, 1, "");
@@ -348,7 +349,8 @@ function PickRow({ pick, locked, dish, price, onChange }: { pick: Pick; locked: 
   const locale = useLocale();
   const money = useMoney();
   const [noting, setNoting] = useState(false);
-  const name = dish ? localize(dish.name, locale) : t("gone");
+  const known = dish?.name ?? pick.name;
+  const name = known ? localize(known, locale) : t("gone");
   const options = dish?.optionGroups.flatMap((g) => (pick.options[g.id] ?? []).map((id) => g.options.find((o) => o.id === id)).flatMap((o) => (o ? [localize(o.name, locale)] : []))) ?? [];
   return (
     <li className={cn("space-y-1.5 rounded-lg border bg-card p-2.5", pick.why && "border-destructive/50 bg-destructive/5")}>

@@ -32,7 +32,7 @@ vi.mock("next/navigation", async (original) => ({
   },
 }));
 const { loadClosing } = await import("./load");
-const { closingCsv, CLOSING_LABELS } = await import("./export");
+const { closingCsv, closingRows, CLOSING_LABELS } = await import("./export");
 const { getDashboard } = await import("../../../hq/_dashboard/dashboard");
 const { resolveRange } = await import("../../../hq/_dashboard/range");
 
@@ -379,5 +379,95 @@ describe("dish sales on the HQ dashboard", () => {
     const labels = new Proxy({}, { get: (_, k) => String(k) }) as Parameters<typeof exportRows>[2];
     expect(exportRows("dishes", data, labels)).toEqual(expect.arrayContaining([["dish", "quantity", "dishRevenue"], ["猪肉汤", 4, 26]]));
     await db.delete(menuItems).where(eq(menuItems.id, soup));
+  });
+});
+
+describe("random reconciliation", () => {
+  test("price changes, partial cancels, write-offs, late payments and method corrections: bills, closing, CSV, dashboard and dish sales agree to the cent", async () => {
+    session.token = manager.token;
+    let seed = Number(process.env.SEED ?? 11);
+    const rnd = (max: number) => ((seed = (seed * 48271) % 2147483647), seed % max);
+    const METHODS = ["cash", "card", "other"] as const;
+    const dishIds: number[] = [];
+    const price = () => 1 + rnd(3000);
+    for (let i = 0; i < 3; i++) dishIds.push((await createItem({ categoryId, name: { en: `R${i}` }, priceCents: price() })).id);
+    const b = await newBranch();
+    const day = "2027-07-14";
+    let minute = 0;
+    const when = () => new Date(sgt(day, "18:00:00").getTime() + 60_000 * ++minute);
+    const want = { bills: 0, subtotal: 0, total: 0, cancelled: 0, writeOffs: 0, methods: { cash: 0, card: 0, other: 0 } };
+
+    for (let round = 0; round < 25; round++) {
+      const t = await table(b, 0);
+      let lineCount = 0;
+      for (let batch = rnd(2); batch >= 0; batch--) {
+        let version = 0;
+        for (let l = rnd(3); l >= 0; l--, lineCount++) version = (await addCartLine(t.sessionId, { itemId: dishIds[rnd(3)]!, quantity: 1 + rnd(4), clientKey: key() })).version;
+        await submitCart(t.sessionId, { expectedVersion: version, idempotencyKey: key() });
+        const id = dishIds[rnd(3)]!; // 下单之后总部改价：已下的单不变
+        await updateItem(id, { categoryId, name: { en: "R" }, priceCents: price() });
+      }
+      if (rnd(2)) await generateBill(b.id, t.sessionId);
+      const lines = (await listOrders(t.sessionId)).flatMap((o) => o.lines);
+      let due = 0;
+      for (const line of lines) {
+        let left = line.quantity;
+        while (left > 0 && rnd(3) === 0) {
+          const q = 1 + rnd(left);
+          await cancel(b, { sessionId: t.sessionId, lineId: line.id }, q, left, when());
+          left -= q;
+          want.cancelled += q * line.unitPriceCents;
+        }
+        due += left * line.unitPriceCents;
+      }
+      expect(lines).toHaveLength(lineCount);
+      const outcome = rnd(4); // 0、1 付款；2 经理免单关台；3 免单后又收了款
+      if (outcome >= 2 || due === 0) await closeWithoutPayment(b.id, t.sessionId, { force: true, closedBy: manager.id, now: when() });
+      if (due === 0) continue;
+      if (outcome === 2) {
+        want.writeOffs += due;
+        continue;
+      }
+      let method: (typeof METHODS)[number] = METHODS[rnd(3)]!;
+      const bill = await pay(b, t.sessionId, method, when());
+      expect(bill.subtotalCents).toBe(due);
+      expect(bill.lines.reduce((n, l) => n + l.lineTotalCents, 0)).toBe(due);
+      while (rnd(3) === 0) {
+        const to = METHODS[(METHODS.indexOf(method) + 1 + rnd(2)) % 3]!;
+        expect(await correctPaymentMethod(b.id, bill.id, { from: method, to, requestKey: key() }, manager.id, when())).toEqual({ ok: true, replayed: false });
+        method = to;
+      }
+      want.bills++;
+      want.subtotal += due;
+      want.total += bill.totalCents;
+      want.methods[method] += bill.totalCents;
+    }
+    expect(minute).toBeLessThan(600); // 都在同一个营业日里
+
+    session.token = admin.token; // b 是新店，main 的经理看不了
+    const data = await loadClosing(b.id, day, sgt("2027-07-20", "12:00:00"));
+    const { takings } = data;
+    expect([takings.bills, takings.subtotalCents, takings.totalCents]).toEqual([want.bills, want.subtotal, want.total]);
+    expect(Object.fromEntries(takings.methods.map((m) => [m.method, m.totalCents]))).toEqual(want.methods);
+    expect(data.cancelled.valueCents).toBe(want.cancelled);
+    expect(data.writeOffs.reduce((n, w) => n + w.subtotalCents, 0)).toBe(want.writeOffs);
+
+    // CSV：账单逐行相加、付款方式相加、费用相加都回到合计
+    const cents = (v: unknown) => Math.round(Number(v) * 100);
+    const labels = { ...(Object.fromEntries(CLOSING_LABELS.map((k) => [k, k])) as Record<(typeof CLOSING_LABELS)[number], string>), methods: { cash: "cash", card: "card", other: "other" }, reasons: { changed_mind: "a", wrong_order: "b", sold_out: "c", dish_problem: "d", other: "e" } } as Parameters<typeof closingRows>[1];
+    const rows = closingRows(data, labels, "en");
+    const section = (first: string) => rows.slice(rows.findIndex((r) => r[0] === first) + 1, rows.indexOf(rows.slice(rows.findIndex((r) => r[0] === first)).find((r) => r.length === 0)!));
+    const billRows = section("time");
+    expect(billRows).toHaveLength(want.bills);
+    expect(billRows.reduce((n, r) => n + cents(r[6]), 0)).toBe(want.total);
+    expect(billRows.reduce((n, r) => n + cents(r[4]) + cents(r[5]), 0)).toBe(want.total);
+    expect(section("method").reduce((n, r) => n + cents(r[2]), 0)).toBe(want.total);
+
+    const dash = await getDashboard(resolveRange({ range: "custom", from: day, to: day }, day), "en");
+    const m = dash.branches.find((x) => x.branch.id === b.id)!.metrics;
+    expect([m.paidBills, m.subtotalCents, m.revenueCents]).toEqual([want.bills, want.subtotal, want.total]);
+    expect(Object.fromEntries(m.charges.map((c) => [c.name, c.amountCents]))).toEqual(Object.fromEntries(takings.charges.map((c) => [c.name, c.amountCents])));
+    expect(dash.dishes.filter((d) => dishIds.includes(d.itemId)).reduce((n, d) => n + d.revenueCents, 0)).toBe(want.subtotal);
+    await db.delete(menuItems).where(inArray(menuItems.id, dishIds));
   });
 });
