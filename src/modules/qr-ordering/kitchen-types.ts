@@ -43,14 +43,10 @@ export type KitchenState = { now: number; open: KitchenTicket[]; served: Kitchen
 export type KitchenFailReason = "not_found" | "session_closed" | "cancelled" | "invalid";
 /** changed：这次调用是否真的改了状态（重复点击、别的平板抢先点了，都是 false）。 */
 export type KitchenActionResult = { ok: true; changed: boolean; state: KitchenState } | { ok: false; reason: KitchenFailReason; state: KitchenState };
-export type KitchenActions = {
-  markServed: (batchId: number) => Promise<KitchenActionResult>;
-  undo: (batchId: number) => Promise<KitchenActionResult>;
-  serveLine: (lineId: number) => Promise<KitchenActionResult>;
-  undoLine: (lineId: number) => Promise<KitchenActionResult>;
-  /** 「知道了」：看到了这道菜的退菜。 */
-  acknowledge: (lineId: number, upTo: number) => Promise<KitchenActionResult>;
-};
+/** 发给 POST /api/branch/<id>/kitchen 的一次操作：markServed / undo 按批次 id，其余按订单行 id；acknowledge = 「知道了」（退菜）。 */
+export type KitchenCommand =
+  | { op: "markServed" | "undo" | "serveLine" | "undoLine"; id: number }
+  | { op: "acknowledge"; id: number; upTo: number };
 
 /** 出单页上的一下点按（clientX / clientY；键盘触发的 detail 为 0）。 */
 export type Tap = { at: number; x: number; y: number; detail: number };

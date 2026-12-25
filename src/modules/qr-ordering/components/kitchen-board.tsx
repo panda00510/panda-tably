@@ -12,6 +12,7 @@ import type { Locale } from "@/i18n/routing";
 import { useChime } from "@/lib/alert-sound";
 import { useDevicePref } from "@/lib/device-pref";
 import { formatDuration } from "@/lib/duration";
+import { postJson } from "@/lib/post-json";
 import { usePoll } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 import {
@@ -29,7 +30,7 @@ import {
   WARN_AFTER_MINUTES,
   type AgeLevel,
   type KitchenActionResult,
-  type KitchenActions,
+  type KitchenCommand,
   type KitchenLine,
   type KitchenState,
   type KitchenTicket,
@@ -53,12 +54,13 @@ const AGE_STYLE: Record<AgeLevel, { card: string; header: string; bar: string; p
  *   最近 30 分钟刚出齐的票在底部可展开，每张有「撤销」。
  * - 全屏模式（本机记住）：盖住侧栏和页头、字放大到两米外能看清、屏幕保持常亮；按「退出全屏」或 Esc 退出。
  * - 没出的菜被退了（D34）：那张票上出现红色的「已取消」条，响一声，厨房点「知道了」之前票不会消失。
- * - 每 4 秒轮询 pollUrl（见 usePoll）；连不上时保留最后的列表并提示，登录失效时提示重新登录。
+ * - 每 4 秒轮询 url（见 usePoll）；连不上时保留最后的列表并提示，登录失效时提示重新登录。
+ * - 操作 POST 到同一个 url（postJson：8 秒没回应就中断），一个卡住不挡别的。
  * - 点按钮立刻在界面上改（乐观更新），服务端返回的真实列表再覆盖；请求失败、断网则退回并提示。
  * - 有操作在进行时丢弃轮询结果，避免旧数据把刚改的状态闪回去。
  * - 「已下单多久」用服务器时钟校准（state.now），平板自己的时间不准也不影响颜色档。
  */
-export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenState; pollUrl: string; actions: KitchenActions }) {
+export function KitchenBoard({ initial, url }: { initial: KitchenState; url: string }) {
   const t = useTranslations("Kitchen");
   const [state, setState] = useState(initial);
   // 在途的操作："t<票 id>" 或 "l<行 id>"：只禁用正在提交的那一个按钮，其他菜照常可以点。
@@ -109,18 +111,18 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
     return () => clearInterval(timer);
   }, [initial.now]);
 
-  const { problem, gate } = usePoll(pollUrl, receive);
+  const { problem, gate } = usePoll(url, receive);
 
   // ---------- 操作：乐观更新 + 回滚 ----------
   const run = useCallback(
-    async (ticket: KitchenTicket, id: string, optimistic: (s: KitchenState) => KitchenState, call: () => Promise<KitchenActionResult>) => {
+    async (ticket: KitchenTicket, id: string, optimistic: (s: KitchenState) => KitchenState, command: KitchenCommand) => {
       const before = latest.current;
       setBusy((b) => [...b, id]);
       const guess = optimistic(before);
       latest.current = guess;
       setState(guess);
-      // 断网或服务器出错时 action 会直接抛错：act 接住它返回 null，下面退回操作前的列表。
-      const result = await gate.act(call);
+      // 断网、超时或服务器出错时请求直接抛错：act 接住它返回 null，下面退回操作前的列表。
+      const result = await gate.act(() => postJson<KitchenActionResult>(url, command));
       setBusy((b) => b.filter((_, i) => i !== b.indexOf(id)));
       // 还有别的操作在进行时先不覆盖，等最后一个回来（或下一次轮询）再对齐。
       if (gate.inflight === 0)
@@ -132,7 +134,7 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
       else if (!result.ok)
         toast.error(t(result.reason === "session_closed" ? "errors.closed" : result.reason === "cancelled" ? "errors.cancelled" : "errors.gone", { code: ticket.tableCode }));
     },
-    [gate, receive, t],
+    [gate, receive, t, url],
   );
 
   // 同一个位置的连点只算第一下，整块板共用：版面一动，第二下会落在别的按钮（可能是别的桌）上。键盘操作不受影响。
@@ -144,15 +146,15 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
     return true;
   };
 
-  const serve = (ticket: KitchenTicket) => run(ticket, `t${ticket.id}`, (s) => applyServed(s, ticket.id, Date.now() + offset.current), () => actions.markServed(ticket.id));
-  const undo = (ticket: KitchenTicket) => run(ticket, `t${ticket.id}`, (s) => applyUndo(s, ticket.id), () => actions.undo(ticket.id));
+  const serve = (ticket: KitchenTicket) => run(ticket, `t${ticket.id}`, (s) => applyServed(s, ticket.id, Date.now() + offset.current), { op: "markServed", id: ticket.id });
+  const undo = (ticket: KitchenTicket) => run(ticket, `t${ticket.id}`, (s) => applyUndo(s, ticket.id), { op: "undo", id: ticket.id });
   const toggleLine = (ticket: KitchenTicket, line: KitchenLine) => {
     const served = line.servedAt === null;
-    return run(ticket, `l${line.id}`, (s) => applyLine(s, line.id, served, Date.now() + offset.current), () => (served ? actions.serveLine(line.id) : actions.undoLine(line.id)));
+    return run(ticket, `l${line.id}`, (s) => applyLine(s, line.id, served, Date.now() + offset.current), { op: served ? "serveLine" : "undoLine", id: line.id });
   };
 
   const acknowledge = (ticket: KitchenTicket, line: KitchenLine) =>
-    run(ticket, `c${line.id}`, (s) => applyAcknowledge(s, line.id, Date.now() + offset.current), () => actions.acknowledge(line.id, line.unseen!.id));
+    run(ticket, `c${line.id}`, (s) => applyAcknowledge(s, line.id, Date.now() + offset.current), { op: "acknowledge", id: line.id, upTo: line.unseen!.id });
 
   const soundButton = (
     <Button

@@ -244,6 +244,37 @@ test("厨房：在「整单已出」上连点两下，只出一桌（下一张�
   }
 });
 
+test("厨房：一次「已出」一直没回应，别的单照常能出，超时后原地再点就行", async ({ page }) => {
+  const codes = (await query<{ code: string }>("select code from dining_tables where branch_id = $1 and is_active order by id limit 2", [branchId()])).map((r) => r.code);
+  const served = async (code: string) => (await query(`select 1 from order_batches where status = 'served' and session_id in (${liveSession})`, [branchId(), code])).length;
+  const markServed = (code: string) =>
+    page.getByRole("article").filter({ has: page.getByRole("heading", { name: code, exact: true }) }).getByRole("button", { name: t("Kitchen.markServed"), exact: true });
+  try {
+    for (const code of codes) {
+      await openTable(page, branchId(), code);
+      await insertOrder(branchId(), code);
+    }
+    await page.goto(`/branch/${branchId()}/kitchen`);
+    // 第一个写请求扣住不放、也不送到服务器。
+    let held = 0;
+    await page.route("**/branch/**", (route) => {
+      if (route.request().method() !== "POST" || held++ > 0) return route.fallback();
+    });
+    // 先点靠后的那张：它离开待出后，前一张不挪位置。
+    await markServed(codes[1]!).click();
+    await markServed(codes[0]!).click();
+    await expect.poll(() => served(codes[0]!), { timeout: 5_000 }).toBe(1);
+
+    // 扣住的那个到点中断：提示、票回到待出，不用刷新页面就能再点。
+    await expect(page.getByText(t("Kitchen.failed", { code: codes[1]! }))).toBeVisible({ timeout: 15_000 });
+    await markServed(codes[1]!).click();
+    await expect.poll(() => served(codes[1]!)).toBe(1);
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    for (const code of codes) await resetTable(page, branchId(), code);
+  }
+});
+
 test.describe("只有一张桌的门店（总部账号）", () => {
   test.use({ storageState: authFile("admin") });
 

@@ -64,6 +64,10 @@ const guestOp = (op: string, body: (f: Fixtures) => object): Call => (f) => [jso
 
 /** 看板操作接口的一次请求（本店地址，请求体里的对象 id 可以换成外店的）。 */
 const floorOp = (op: string, body: (f: Fixtures) => object): Call => (f) => [json(body(f)), at({ branchId: String(f.a.id), op })];
+/** 出单页操作接口的一次请求；foreign 版用本店地址配外店的订单行 / 批次。 */
+const kitchenCall = (op: string, id: number, branchId: number) => [json({ op, id, ...(op === "acknowledge" ? { upTo: 2_147_483_647 } : {}) }), at({ branchId: String(branchId) })];
+const kitchenOp = (op: string, pick: (s: Side) => number): Call => (f) => kitchenCall(op, pick(f.a), f.a.id);
+const foreignKitchenOp = (op: string, pick: (s: Side) => number): Call => (f) => kitchenCall(op, pick(f.b), f.a.id);
 
 const BRANCH = "app/[locale]/(staff)/branch/[branchId]";
 const HQ = "app/[locale]/(staff)/hq";
@@ -135,6 +139,18 @@ const ENTRIES: Record<string, Entry> = {
   "POST /api/notifications/whatsapp/status":  { level: "public", args: () => [req("/x", { method: "POST", body: "{}" })] }, // 签名校验
   "GET /api/branch/[branchId]/floor":         { level: "branch", args: (f) => [req("/x"), at({ branchId: String(f.a.id) })] },
   "GET /api/branch/[branchId]/kitchen":       { level: "branch", args: (f) => [req("/x"), at({ branchId: String(f.a.id) })] },
+  "POST /api/branch/[branchId]/kitchen":      { level: "branch", args: kitchenOp("markServed", (s) => s.batchId), more: [
+    kitchenOp("undo", (s) => s.batchId),
+    kitchenOp("serveLine", (s) => s.orderLineId),
+    kitchenOp("undoLine", (s) => s.orderLineId),
+    kitchenOp("acknowledge", (s) => s.orderLineId),
+  ], foreign: [
+    foreignKitchenOp("markServed", (s) => s.batchId),
+    foreignKitchenOp("undo", (s) => s.batchId),
+    foreignKitchenOp("serveLine", (s) => s.orderLineId),
+    foreignKitchenOp("undoLine", (s) => s.orderLineId),
+    foreignKitchenOp("acknowledge", (s) => s.orderLineId),
+  ] },
   "GET /api/branch/[branchId]/reservations":  { level: "branch", args: (f) => [req(`/x?date=${f.date}`), at({ branchId: String(f.a.id) })] },
   "GET /api/branch/[branchId]/orders":        { level: "branch", args: (f) => [req(`/x?session=${f.a.sessionId}`), at({ branchId: String(f.a.id) })], foreign: [(f) => [req(`/x?session=${f.b.sessionId}`), at({ branchId: String(f.a.id) })]] },
   "POST /api/branch/[branchId]/floor/[op]":   { level: "branch", args: floorOp("open", (f) => ({ tableId: f.a.spare, partySize: 2, durationMinutes: 60, requestKey: `mx-open-${f.suffix}` })), more: [
@@ -175,11 +191,6 @@ const ENTRIES: Record<string, Entry> = {
   // 已出的菜普通员工退不了（要经理）：和「谁进得去」无关，在 orders-actions.test.ts 测。
   [`${BRANCH}/actions#cancelDishAction`]:       { level: "branch", args: (f) => [f.a.id, f.a.sessionId, cancel(f, f.a)], foreign: [(f) => [f.a.id, f.b.sessionId, cancel(f, f.b)], (f) => [f.a.id, f.a.sessionId, cancel(f, f.b)]] },
   [`${BRANCH}/actions#loadStaffMenuAction`]:    { level: "branch", args: (f) => [f.a.id] },
-  [`${BRANCH}/kitchen/actions#markServedAction`]: { level: "branch", args: (f) => [f.a.id, f.a.batchId], foreign: [bId((b) => b.batchId)] },
-  [`${BRANCH}/kitchen/actions#undoServedAction`]: { level: "branch", args: (f) => [f.a.id, f.a.batchId], foreign: [bId((b) => b.batchId)] },
-  [`${BRANCH}/kitchen/actions#serveLineAction`]:  { level: "branch", args: (f) => [f.a.id, f.a.orderLineId], foreign: [bId((b) => b.orderLineId)] },
-  [`${BRANCH}/kitchen/actions#undoLineAction`]:   { level: "branch", args: (f) => [f.a.id, f.a.orderLineId], foreign: [bId((b) => b.orderLineId)] },
-  [`${BRANCH}/kitchen/actions#acknowledgeCancelAction`]: { level: "branch", args: (f) => [f.a.id, f.a.orderLineId, 2_147_483_647], foreign: [bId((b) => b.orderLineId, [2_147_483_647])] },
   [`${BRANCH}/menu/actions#setSoldOutAction`]:    { level: "branch", args: (f) => [f.a.id, f.itemId, true] },
   [`${BRANCH}/menu/actions#setOnMenuAction`]:     { level: "branchManager", args: (f) => [f.a.id, f.itemId, false] },
 

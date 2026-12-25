@@ -4,7 +4,6 @@ import { requireBranchAccess } from "@/modules/auth";
 import { getBranch } from "@/modules/branches";
 import { listKitchenTickets } from "@/modules/qr-ordering";
 import { KitchenBoard, KitchenSkeleton } from "@/modules/qr-ordering/components";
-import { acknowledgeCancelAction, markServedAction, serveLineAction, undoLineAction, undoServedAction } from "./actions";
 
 export default function KitchenPage({ params }: PageProps<"/[locale]/branch/[branchId]/kitchen">) {
   return (
@@ -27,17 +26,7 @@ async function Kitchen({ params }: Pick<PageProps<"/[locale]/branch/[branchId]/k
 
   return (
     <div className="lg:-mx-4 lg:-mt-4">
-      <KitchenBoard
-        initial={initial}
-        pollUrl={`/api/branch/${id}/kitchen`}
-        actions={{
-          markServed: markServedAction.bind(null, id),
-          undo: undoServedAction.bind(null, id),
-          serveLine: serveLineAction.bind(null, id),
-          undoLine: undoLineAction.bind(null, id),
-          acknowledge: acknowledgeCancelAction.bind(null, id),
-        }}
-      />
+      <KitchenBoard initial={initial} url={`/api/branch/${id}/kitchen`} />
     </div>
   );
 }
