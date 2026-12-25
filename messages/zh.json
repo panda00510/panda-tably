@@ -910,6 +910,7 @@
     "yourTable": "你的座位",
     "confirm": "确认订座",
     "confirming": "正在订座…",
+    "alreadyBooked": "上一次已经订上了",
     "retryIn": "{time} 后可重试",
     "alerts": {
       "takenTitle": "这个时间刚被订走了",

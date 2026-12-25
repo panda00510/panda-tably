@@ -163,7 +163,11 @@ export async function createReservation(
     const next = await getBranchAvailability(input.branchId, date, input.partySize, now, { staff });
     return { ok: false, reason: "slot_taken", alternatives: nearestSlots(next, startAt) };
   };
-  if (candidates.length === 0) return slotTaken();
+  if (candidates.length === 0) {
+    // 同键的上一次请求（超时后重试时它可能还在跑）刚好在上面的查询之间提交、占走了桌：那是「订上了」，不是「被订走了」。
+    const mine = await findByKey(input.idempotencyKey);
+    return mine ? replay(mine, input) : slotTaken();
+  }
 
   const dayStart = zonedToUtc(localDate(startAt, tz), 0, tz);
   const dayEnd = zonedToUtc(addDays(localDate(startAt, tz), 1), 0, tz);

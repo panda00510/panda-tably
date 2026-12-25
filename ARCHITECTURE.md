@@ -802,7 +802,9 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 | `src/app/[locale]/book/layout.tsx`、`page.tsx` | 食客外壳（品牌 + 语言切换，没有任何员工入口）与门店列表；动态数据放 `<Suspense>`，先出骨架 |
 | `src/app/[locale]/book/[slug]/page.tsx` | 取门店、订座规则、门店本地「今天」，渲染 `BookingFlow`；`await connection()` 保证不被预渲染成构建时快照 |
 | `GET /api/book/<slug>/slots?date=YYYY-MM-DD&party=N` | 返回 `{ slots: ISO[], nextDates: "YYYY-MM-DD"[] }`。只读、`no-store`、按 IP 每分钟 120 次（进程内存，尽力而为）；当天没有时段时才附带后面 14 天里最多 3 个有空位的日期（`getNextAvailableDates`，固定最多 6 条查询，和天数无关；人数不合规则时不往后找，M9.4）。不返回桌号。过了 0 点，食客页日期条从新的一天开始，选不到当晚（前一营业日）剩下的时段；员工端可以订 |
-| `submitBookingAction`（`book/[slug]/actions.ts`，server action） | 把表单交给 `createReservation`，客户端 IP（`src/lib/client-ip.ts`，取 `x-forwarded-for` 最后一段，取不到就不按 IP 限流）作为 `clientKey`。入参当不可信数据；返回值是可序列化的 `BookingResult`（时刻为 ISO 字符串），不返回预订 id |
+| `POST /api/book/<slug>/reservations`（M12） | 提交订座。zod 入参当不可信数据，只认在营门店，交给 `createReservation`，客户端 IP（`src/lib/client-ip.ts`，取 `x-forwarded-for` 最后一段，取不到就不按 IP 限流）作为 `clientKey`；返回可序列化的 `BookingResult`（时刻为 ISO 字符串），不返回预订 id |
+| `GET /api/book/<slug>/reservations?key=<幂等键>`（M12） | 这个键在本店订出过回 `{ code }`，否则 404；和确认页同一个限流桶（429） |
+| `POST /api/book/r/<编号>/cancel`、`/time`（M12） | 客人自助取消 / 改时间（§42），返回 `GuestResult`。已经取消、已经是目标时间的重复请求算成功，不重复发通知 |
 | `src/modules/reservation/components/` | `BookingFlow`（客户端）、`BookingSuccess`、`booking-dates.ts`（日期条、午晚市分组、幂等键）、`booking-types.ts`；客户端组件只用相对路径导入模块内部文件，不经 `@/modules/reservation`（避免把 db 打进前端包） |
 | `reservation` 新增导出 | `getNextAvailableDates(branchId, fromDate, partySize, {limit, scanDays, now, moving})`（`next-dates.ts`）；`src/lib/time.ts` 新增 `addDays` |
 
@@ -814,9 +816,9 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - 加载失败：提示 + 重试按钮。
 - `slot_taken`：原地展示 `alternatives`（最近 3 个仍可订的起点），点一下换时段，已填的姓名手机号不丢；同时重新拉时段。`slot_unavailable`：提示并刷新。
 - `phone_limit`：说明并给门店电话（文案不写具体数字，避免和 §21 的 B1/B2 漂移）。`rate_limited`：按 `retryAfterSeconds` 倒计时（`m:ss`），按钮在倒计时里禁用。
-- 网络失败（server action 抛错）：提示「再点一次，不会重复订座」，**保留同一个幂等键**。
+- 网络失败或 10 秒没回应（请求被中断，按钮恢复可点）：提示「再点一次，不会重复订座」，**保留同一个幂等键**。
 
-**幂等键**：浏览器里用 `crypto.getRandomValues` 生成（`randomUUID` 在非 HTTPS 的局域网调试页不可用）。「同一次提交尝试」= 同一份内容（时段、人数、姓名、归一后的手机号）；内容不变的重试复用同一个键，内容变了才换新键；成功或 `idempotency_conflict` 后清掉。
+**幂等键**：浏览器里用 `crypto.getRandomValues` 生成（`randomUUID` 在非 HTTPS 的局域网调试页不可用）。「同一次提交尝试」= 同一份内容（时段、人数、姓名、归一后的手机号、备注）；内容不变的重试复用同一个键。发送前把内容指纹的哈希和键记在 `sessionStorage`（按门店，不存姓名电话原文；`pending-booking.ts`），拿到明确结果就清掉（限流除外：同样内容的上一次结果仍然不明），所以刷新后重填也沿用同一个键。有结果不明的记录时，页面打开时、以及换了内容再提交之前，先 GET 回查：订上了提示「上一次已经订上了」并跳到确认页；没订上才换新键；回查本身失败按网络问题处理、不提交。
 
 **时间与语种**：日期条用门店本地日历日（页面在服务端按门店时区算「今天」，不依赖浏览器时钟）并一律以 `timeZone: "UTC"` 格式化，所以不受浏览器时区影响；时刻（时段、成功页）用 `timeZone: <门店时区>` 格式化。预订的 `locale` 取当前界面语种，通知按它选模板。
 
@@ -1549,7 +1551,7 @@ M5.3 是一轮全站打磨，没有改版。这一节记下以后新增页面要
 - **「你的订座」**：这台设备订过座就显示。localStorage 只存公开编号（最多 5 个），展示时由服务端核对，结束或取消后自动移除。不提供按手机号查询（会泄露别人的预订）。
 - **两步订座**（`booking-flow.tsx`、`slot-picker.tsx`）：① 人数、日期、时间同屏，点时间即进入 ② 姓名、手机号、选填备注。换人数或日期时保留还订得到的时间；时间被抢时退回 ①，给附近时间，填过的内容还在。第 ② 步占一条浏览器历史，手机返回键回到 ① 而不是离开页面。日期全部本地化，不用原生日期框。
 - **自助取消 / 改时间**（`reservation/guest.ts`）：凭公开编号，仅 `confirmed` 且未到开始时间。取消与员工取消同一条路，「开始前」在行锁里判断。改时间按新订座规则（营业时间、提前量、可订范围、在线人数、每号每日上限），锁顺序为手机号咨询锁 → 预订行锁 → 门店行共享锁（复核营业时间），占桌由排他约束裁决，新时间没桌时原预订不变；最多 3 次（`reservations.guest_changes`，迁移 `0019`）。员工改时间不计次。门店停用后只能取消。
-- **限流**：确认页和它的 server action 共用一个按 IP 的桶，每分钟 60 次。
+- **限流**：确认页、读时段的 server action、取消 / 改时间接口和订座回查接口共用一个按 IP 的桶，每分钟 60 次。
 - **日历**：`/api/book/r/<code>/calendar?lang=`，只对 `confirmed` 提供，UTC 时间，文本按 RFC 5545 转义。
 - **通知文案**：跟随 `canSendWhatsApp(类型)`（notifications 导出，读网页进程的环境变量，部署时要和 worker 用同一份）。没配置时食客端提示保存页面或加日历，员工改时间 / 取消时提示要自己打电话。
 - **约定**：server action 里不能调用不带 locale 的 `getLocale()` / `getTranslations()`（`next/root-params` 不支持，会抛错），语种由客户端传入。
@@ -1758,14 +1760,15 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 4. **幂等键跟着内容走**：原样重试沿用，改了内容换新键；同一个键带不同内容按「画面过期」拒绝。结果不明的代点草稿锁住，只能原样重发。
 5. **某家门店页面里的钟点按门店时区**：包一层 `<BranchTimeZone>`，不在每个调用处传时区。跨门店的数据（员工末次登录、会员到店日期、总部日期范围）用默认时区。
 6. **server action 在浏览器端排队、一次只发一个，本身没有超时**：加超时只能让界面报错，重试仍排在卡住的请求后面。客人点单页在网络提示上给「刷新页面」（购物车在服务端，刷新不丢）。
+7. **客人端的写请求走可中断的接口（M12，订座部分）**：浏览器用 `postJson`（`src/lib/post-json.ts`，超时中断请求），route handler 用 `jsonPost`（`src/lib/json-route.ts`）补回 server action 自带的防护：只收 `application/json`（415）、跨站校验同 Next（403）、请求体 ≤ 1MB（413）、`no-store`。业务结果（含限流、校验失败）一律 200。超时只代表没等到回应，所以每个写接口重试都要能认出同一次操作。
 
 高峰与断线演练（本机，同机有其他任务，数字有噪声）：约 50 / 100 / 200 请求每秒三档无死锁、无 500；最高档下单 p95 0.21 秒、收款 0.29 秒。同一时段并发订座 20 / 50 / 100 / 200 笔，提交 p95 约 0.35 / 0.66 / 1.1 / 2.7 秒。停库、挂起库、重启和强杀应用与通知 worker 后，下单、加菜、收款金额与数据库一致，通知各发一次。
 
 **已知限制（没改）**
 
-- **订座页提交一直没回应时停在「提交中」**。加超时也发不出第二次（第 6 条），刷新又会丢幂等键，首次其实已成功的话可能订两条。
+- 订座：第一次请求超时后还卡在服务端没提交时，客人**改了内容**再提交，回查查不到，之后两条都可能订上（受每号每店每天 2 个的上限约束）。原样重试不受影响。数据库锁等待上限 8 秒、短于页面的 10 秒，正常情况下卡住的请求会先报错。
 - 员工代点面板同样受第 6 条影响；刷新会丢草稿，先到「已点的菜」核对再重点。
-- 要根治上两条和客人端的同一问题，得把写请求从 server action 改成可中止的 `fetch` 接口。
+- 要根治上一条和客人点单页的同一问题，得照第 7 条改成可中止的 `fetch` 接口。
 - 看板换桌和散客开台不核对桌台容量（员工现场判断）；只有候位入座会拒绝坐不下的桌（开台后在桌台行锁下再核一次，M11.6）。要不要让换桌也拦，待定。
 - 手机横屏下桌台面板可滚动区域很小；新建订座的日期格里「Tomorrow」超出 4px。
 

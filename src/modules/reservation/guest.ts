@@ -62,9 +62,10 @@ export async function changeTimeByGuest(code: string, newStartAt: Date, opts: { 
 
   // 事务外先判一次（省掉白做的查询），事务里行锁下再判一次（裁决）。
   const settled = (r: Reservation): GuestResult | null => {
+    // 已经是目标时间（连点、超时后重试）：就算那个时间已经到了，上一次也是办成了的。
+    if (r.status === "confirmed" && r.startAt.getTime() === newStartAt.getTime()) return { ok: true, changed: false };
     const why = locked(r, now);
     if (why) return no(why);
-    if (r.startAt.getTime() === newStartAt.getTime()) return { ok: true, changed: false };
     return r.guestChanges >= MAX_GUEST_CHANGES ? no("change_limit") : null;
   };
   const early = settled(r0);

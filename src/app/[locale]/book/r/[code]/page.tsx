@@ -12,7 +12,7 @@ import { getActiveBranchBySlug } from "@/modules/branches";
 import { canSendWhatsApp } from "@/modules/notifications";
 import { checkPublicLookup, getBookingRules, getReservationByPublicCode, isPublicCode } from "@/modules/reservation";
 import { BookingSuccess } from "@/modules/reservation/components";
-import { cancelBookingAction, changeBookingAction, changeSlotsAction } from "./actions";
+import { changeSlotsAction } from "./actions";
 
 // 订座确认页：编号不可猜，页面不进搜索引擎；刷新、以后从 WhatsApp 链接点进来都是它。
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -58,7 +58,7 @@ async function Confirmation({ params }: Pick<PageProps<"/[locale]/book/r/[code]"
       today={zonedParts(now, branch.timeZone).date}
       maxDaysAhead={rules?.maxDaysAhead ?? null}
       notifies={{ confirmed: canSendWhatsApp("reservation_confirmed"), rescheduled: canSendWhatsApp("reservation_rescheduled") }}
-      actions={{ cancel: cancelBookingAction.bind(null, code), change: changeBookingAction.bind(null, code), slots: changeSlotsAction.bind(null, code) }}
+      actions={{ slots: changeSlotsAction.bind(null, code) }}
     />
   );
 }

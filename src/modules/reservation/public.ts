@@ -1,6 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { LocalizedText } from "@/i18n/localized-text";
 import { db } from "@/lib/db";
+import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { getBranch } from "@/modules/branches";
 import { MAX_GUEST_CHANGES } from "./rules";
@@ -47,6 +48,15 @@ export async function getReservationByPublicCode(code: string): Promise<PublicRe
     guestChanges: row.guestChanges,
     branch: { slug: branch.slug, name: branch.name, address: branch.address, phone: branch.phone, timeZone: branch.timezone },
   };
+}
+
+/** 这个幂等键在本店订出过的预订编号；订座页超时或刷新后靠它问「上一次到底订上没有」。 */
+export async function findCodeByIdempotencyKey(branchId: number, key: string): Promise<string | null> {
+  const [row] = await db
+    .select({ code: reservations.publicCode })
+    .from(reservations)
+    .where(and(eq(reservations.brandId, CURRENT_BRAND_ID), eq(reservations.branchId, branchId), eq(reservations.idempotencyKey, key)));
+  return row?.code ?? null;
 }
 
 // 确认页的查询限流：每个 IP 每分钟 60 次（进程内存、尽力而为，同 lib/rate-limit.ts 的说明）。取不到 IP 就不限（别把所有人归到同一个键上）。

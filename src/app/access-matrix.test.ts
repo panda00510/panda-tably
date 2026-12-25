@@ -57,6 +57,7 @@ const form = (values: Record<string, string>) => {
 const png = () => ({ method: "POST", headers: { "content-type": "image/png", "content-length": "3" }, body: "abc" });
 const req = (path: string, init?: RequestInit) => new Request(`http://test${path}`, init);
 const at = (params: Record<string, string>) => ({ params: Promise.resolve(params) });
+const json = (body: unknown) => req("/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 const BRANCH = "app/[locale]/(staff)/branch/[branchId]";
 const HQ = "app/[locale]/(staff)/hq";
@@ -111,6 +112,10 @@ const ENTRIES: Record<string, Entry> = {
   "GET /api/health":                          { level: "public", args: () => [] },
   "GET /api/book/[slug]/slots":               { level: "public", args: (f) => [req(`/x?date=${f.date}&party=2`), at({ slug: f.a.slug })] },
   "GET /api/book/r/[code]/calendar":          { level: "public", args: (f) => [req("/x"), at({ code: f.a.code })] },
+  "GET /api/book/[slug]/reservations":        { level: "public", args: (f) => [req(`/x?key=mxg-${f.a.id}`), at({ slug: f.a.slug })] },
+  "POST /api/book/[slug]/reservations":       { level: "public", args: (f) => [json({ startAt: `${f.date}T12:00:00+08:00`, partySize: 2, guestName: "Matrix", phone: "+6583330000", note: "", locale: "en", idempotencyKey: `mxg-${f.a.id}` }), at({ slug: f.a.slug })] },
+  "POST /api/book/r/[code]/cancel":           { level: "public", args: () => [json({}), at({ code: "0".repeat(24) })] },
+  "POST /api/book/r/[code]/time":             { level: "public", args: (f) => [json({ startAt: `${f.date}T20:00:00+08:00` }), at({ code: f.a.code })] },
   "GET /api/t/[token]/state":                 { level: "public", args: (f) => [req("/x"), at({ token: f.a.token })] },
   "GET /api/t/[token]/quote":                 { level: "public", args: (f) => [req("/x?cents=100"), at({ token: f.a.token })] },
   "GET /api/t/[token]/receipt":               { level: "public", args: (f) => [req("/x"), at({ token: f.a.token })] },
@@ -130,9 +135,6 @@ const ENTRIES: Record<string, Entry> = {
   "modules/auth/actions#logoutAction":        { level: "public", args: () => [], allowed: "login" }, // 退出后送回登录页
   "modules/auth/actions#saveMyLocaleAction":  { level: "public", args: () => ["en"] }, // 未登录什么都不做
   "app/[locale]/book/actions#myBookingsAction":           { level: "public", args: (f) => [[f.a.code]] },
-  "app/[locale]/book/[slug]/actions#submitBookingAction": { level: "public", args: (f) => [{ slug: f.a.slug, startAt: `${f.date}T12:00:00+08:00`, partySize: 2, guestName: "Matrix", phone: "+6583330000", note: "", locale: "en", idempotencyKey: `mxg-${f.a.id}` }] },
-  "app/[locale]/book/r/[code]/actions#cancelBookingAction":  { level: "public", args: () => ["0".repeat(24)] },
-  "app/[locale]/book/r/[code]/actions#changeBookingAction":  { level: "public", args: (f) => [f.a.code, `${f.date}T20:00:00+08:00`] },
   "app/[locale]/book/r/[code]/actions#changeSlotsAction":    { level: "public", args: (f) => [f.a.code, f.date] },
   "app/[locale]/t/[token]/actions#addLineAction":            { level: "public", args: (f) => [f.a.guestKey, f.a.token, { itemId: f.itemId, options: {}, quantity: 1, note: "n", clientKey: `mxg-line-${f.a.id}` }] },
   "app/[locale]/t/[token]/actions#setQuantityAction":        { level: "public", args: (f) => [f.a.guestKey, f.a.token, f.a.cartLineId, 2] },

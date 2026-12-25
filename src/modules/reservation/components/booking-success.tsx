@@ -135,6 +135,7 @@ export function BookingSuccess({
 
       {confirmed && upcoming && (
         <GuestManage
+          code={code}
           branch={branch}
           startAt={reservation.startAt}
           partySize={reservation.partySize}

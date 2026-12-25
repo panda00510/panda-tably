@@ -2,25 +2,30 @@
 
 import { ArrowLeft, ArrowRight, Clock, MapPin, Users } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useBackClose } from "@/components/use-back-close";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Link, useRouter } from "@/i18n/navigation";
+import { postJson } from "@/lib/post-json";
 import { zonedParts } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { normalizePhone } from "../phone";
 import { newIdempotencyKey } from "./booking-dates";
 import type { BookingBranch, BookingLimits, BookingResult, BookingSubmit, SlotsResponse } from "./booking-types";
 import { rememberBooking } from "./my-bookings";
+import { fingerprintHash, lookupBooking, readPending, writePending } from "./pending-booking";
 import { callArgs, chip, chipIdle, chipOn, DatePicker, Notice, SlotPanel, useDayText, useSlots } from "./slot-picker";
 
 /** 备注最长多少字（和服务端 NOTE_MAX 一致；这个文件在客户端，不能导入服务端模块）。 */
 const NOTE_MAX = 200;
 /** 人数直接给几个按钮，再多的放进下拉。 */
 const PARTY_CHIPS = 6;
+/** 提交最多等这么久，之后中断请求、按钮恢复可点。 */
+const SUBMIT_TIMEOUT_MS = 10_000;
 
 type Alert = { kind: "taken"; alternatives: string[] } | { kind: "unavailable" | "phone_limit" | "failed" | "network" | "rate_limited" };
 
@@ -40,7 +45,6 @@ export function BookingFlow({
   today,
   canChangeBranch,
   notifiesGuest,
-  submit,
 }: {
   branch: BookingBranch;
   limits: BookingLimits;
@@ -49,7 +53,6 @@ export function BookingFlow({
   canChangeBranch: boolean;
   /** 订座确认现在能不能真的发出去（D29）：决定手机号下面怎么说。 */
   notifiesGuest: boolean;
-  submit: (input: BookingSubmit) => Promise<BookingResult>;
 }) {
   const t = useTranslations("Booking");
   const locale = useLocale();
@@ -72,7 +75,6 @@ export function BookingFlow({
   const [retryAt, setRetryAt] = useState(0);
   const [now, setNow] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
@@ -118,6 +120,29 @@ export function BookingFlow({
     [],
   );
 
+  const goToBooking = (code: string) => {
+    writePending(branch.slug, null);
+    leaving.current = true;
+    rememberBooking(code);
+    router.replace(`/book/r/${code}`);
+  };
+  const alreadyBooked = (code: string) => {
+    toast.success(t("alreadyBooked"));
+    goToBooking(code);
+  };
+
+  // 上一次提交结果不明（超时后刷新、离开又回来）：打开页面先问一声订上没有。问不到就算了，提交前还会再问。
+  const checkPending = useEffectEvent(() => {
+    const pending = readPending(branch.slug);
+    if (!pending) return;
+    lookupBooking(branch.slug, pending.key).then(
+      // 回来得晚、提交那边已经处理过了就不再跳一次。
+      (code) => code && readPending(branch.slug)?.key === pending.key && alreadyBooked(code),
+      () => {},
+    );
+  });
+  useEffect(() => checkPending(), []);
+
   const pick = (iso: string) => {
     setWanted(iso);
     setBooking(iso);
@@ -148,8 +173,7 @@ export function BookingFlow({
       return;
     }
 
-    const fingerprint = [booking, party, guestName, e164, guestNote].join("|");
-    if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: newIdempotencyKey() };
+    const hash = fingerprintHash([booking, party, guestName, e164, guestNote].join("|"));
 
     setSubmitting(true);
     setAlert(null);
@@ -162,14 +186,20 @@ export function BookingFlow({
       window.scrollTo({ top: 0 });
     };
     try {
-      const r = await submit({ slug: branch.slug, startAt: booking, partySize: party, guestName, phone, note: guestNote, locale, idempotencyKey: attempt.current.key });
-      if (r.ok) {
-        attempt.current = null;
-        leaving.current = true;
-        rememberBooking(r.code);
-        router.replace(`/book/r/${r.code}`);
-        return;
+      let pending = readPending(branch.slug);
+      if (pending && pending.hash !== hash) {
+        // 上一次结果不明、这次内容变了：先确认上一次没订上，免得一个人订出两条。
+        const code = await lookupBooking(branch.slug, pending.key);
+        if (code) return alreadyBooked(code);
+        pending = null;
       }
+      pending ??= { hash, key: newIdempotencyKey() };
+      writePending(branch.slug, pending);
+      const body: BookingSubmit = { slug: branch.slug, startAt: booking, partySize: party, guestName, phone, note: guestNote, locale, idempotencyKey: pending.key };
+      const r = await postJson<BookingResult>(`/api/book/${encodeURIComponent(branch.slug)}/reservations`, body, SUBMIT_TIMEOUT_MS);
+      if (r.ok) return goToBooking(r.code);
+      // 限流时这次什么都没做，同样内容的上一次结果仍然不明，记录留着。
+      if (r.reason !== "rate_limited") writePending(branch.slug, null);
       switch (r.reason) {
         case "invalid":
           setErrors({ name: r.field === "name", phone: r.field === "phone", note: r.field === "note" });
@@ -191,7 +221,6 @@ export function BookingFlow({
           setAlert({ kind: "rate_limited" });
           break;
         case "idempotency_conflict":
-          attempt.current = null;
           setAlert({ kind: "failed" });
           break;
       }

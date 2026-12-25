@@ -910,6 +910,7 @@
     "yourTable": "Your table",
     "confirm": "Confirm booking",
     "confirming": "Booking…",
+    "alreadyBooked": "Your last attempt went through. You are booked.",
     "retryIn": "Try again in {time}",
     "alerts": {
       "takenTitle": "Someone just booked that time",

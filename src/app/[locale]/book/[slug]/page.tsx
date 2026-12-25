@@ -14,7 +14,6 @@ import { canSendWhatsApp } from "@/modules/notifications";
 import { getBookingRules } from "@/modules/reservation";
 import { BookingFlow } from "@/modules/reservation/components";
 import { isBookable } from "../_components/bookable";
-import { submitBookingAction } from "./actions";
 
 export default function BookBranchPage({ params }: PageProps<"/[locale]/book/[slug]">) {
   return (
@@ -69,7 +68,6 @@ async function Booking({ params }: Pick<PageProps<"/[locale]/book/[slug]">, "par
       today={zonedParts(new Date(), branch.timezone).date}
       canChangeBranch={branches.length > 1}
       notifiesGuest={canSendWhatsApp("reservation_confirmed")}
-      submit={submitBookingAction}
     />
   );
 }

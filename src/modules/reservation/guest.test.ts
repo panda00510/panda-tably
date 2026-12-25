@@ -93,6 +93,15 @@ describe("changeTimeByGuest", () => {
     expect((await row(r.id)).guestChanges).toBe(1);
   });
 
+  test("a retry after the new time has arrived still says it is done; other times are refused as started", async () => {
+    const branchId = await setup([2]);
+    const r = await book(branchId, at("19:00"));
+    expect(await changeTimeByGuest(r.publicCode, at("19:30"), now)).toEqual({ ok: true, changed: true });
+    const later = { now: at("19:31") };
+    expect(await changeTimeByGuest(r.publicCode, at("19:30"), later)).toEqual({ ok: true, changed: false });
+    expect(await changeTimeByGuest(r.publicCode, at("20:00"), later)).toEqual({ ok: false, reason: "started" });
+  });
+
   test("stops after three changes; cancelling is still possible", async () => {
     const branchId = await setup([2]);
     const r = await book(branchId, at("18:00"));

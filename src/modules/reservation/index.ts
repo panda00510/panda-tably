@@ -20,7 +20,7 @@ export {
 } from "./create";
 export { getNextAvailableDates } from "./next-dates";
 export { normalizePhone } from "./phone";
-export { checkPublicLookup, getReservationByPublicCode, isPublicCode, PUBLIC_CODE_PATTERN, type PublicReservation } from "./public";
+export { checkPublicLookup, findCodeByIdempotencyKey, getReservationByPublicCode, isPublicCode, PUBLIC_CODE_PATTERN, type PublicReservation } from "./public";
 export { RESERVATION_STATUSES, type ReservationStatus } from "./schema";
 // 客人自助取消 / 改时间（D28）和日历文件。
 export { cancelByGuest, changeTimeByGuest, getGuestChangeSlots, type GuestResult } from "./guest";

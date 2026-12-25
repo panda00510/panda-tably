@@ -6,6 +6,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "@/i18n/navigation";
+import { postJson } from "@/lib/post-json";
 import { zonedParts } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { BookingBranch, GuestActionResult, GuestActions } from "./booking-types";
@@ -15,6 +16,7 @@ type Panel = "change" | "cancel" | null;
 type Failure = Extract<GuestActionResult, { ok: false }> | { ok: false; reason: "failed" };
 
 export function GuestManage({
+  code,
   branch,
   startAt,
   partySize,
@@ -24,6 +26,7 @@ export function GuestManage({
   notifies,
   actions,
 }: {
+  code: string;
   branch: BookingBranch;
   startAt: string;
   partySize: number;
@@ -54,6 +57,8 @@ export function GuestManage({
     titleRef.current?.focus();
     titleRef.current?.scrollIntoView({ block: "nearest" });
   }, [panel]);
+
+  const post = (op: "cancel" | "time", body: { startAt?: string }) => postJson<GuestActionResult>(`/api/book/r/${code}/${op}`, body);
 
   async function run(call: () => Promise<GuestActionResult>, done: () => void) {
     setBusy(true);
@@ -127,7 +132,7 @@ export function GuestManage({
             <Button type="button" variant="outline" disabled={busy} onClick={() => open(null)} className="h-12 rounded-xl sm:flex-1">
               {t("keep")}
             </Button>
-            <Button type="button" variant="destructive" disabled={busy} onClick={() => void run(actions.cancel, () => setPanel(null))} className="h-12 rounded-xl sm:flex-1">
+            <Button type="button" variant="destructive" disabled={busy} onClick={() => void run(() => post("cancel", {}), () => setPanel(null))} className="h-12 rounded-xl sm:flex-1">
               {busy && <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" />}
               {t(busy ? "cancelling" : "cancelConfirm")}
             </Button>
@@ -151,7 +156,7 @@ export function GuestManage({
           onClose={() => open(null)}
           onConfirm={(iso) =>
             run(
-              () => actions.change(iso),
+              () => post("time", { startAt: iso }),
               () => {
                 setPanel(null);
                 setChangedTo(iso);

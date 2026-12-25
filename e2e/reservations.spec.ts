@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { authFile, E2E_DATABASE_URL } from "./env";
 import { qrTokenOf, query } from "./db";
@@ -187,6 +187,139 @@ test.describe("食客订座页", () => {
     await book();
     await page.goBack();
     await book();
+    await context.close();
+  });
+});
+
+// M12：订座 / 取消 / 改时间走可中断的接口。请求一直没回应、办成了但回应丢了、超时后重试、断网、连点——都只订一条。
+test.describe("食客订座：弱网", () => {
+  const POSTS = "**/api/book/*/reservations";
+  const b = (key: string, vars?: Record<string, string | number>) => msg("en", `Booking.${key}`, vars);
+  const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+  const nameBox = (page: Page) => page.getByLabel(b("name"), { exact: true });
+  const offlineNotice = (page: Page) => page.getByText(b("alerts.networkTitle"), { exact: true });
+  const count = async (name: string) => (await query<{ n: number }>("select count(*)::int as n from reservations where guest_name = $1", [name]))[0]!.n;
+
+  /** 打开订座页、选明天第 slot 个时间、填好联系方式，停在「确认订座」上。 */
+  async function fill(page: Page, name: string, slot: number) {
+    await page.goto("/book/e2e-busy");
+    await page.getByRole("button", { name: new RegExp(`^${b("tomorrow")}`) }).click();
+    await timeButtons(page).nth(slot).click();
+    await nameBox(page).fill(name);
+    await page.getByLabel(b("phone"), { exact: true }).fill(phone());
+    return button(page, b("confirm"));
+  }
+
+  /** 请求照常送到服务器办完，回应不给页面：abort = 连接断了；hang = 一直不回。 */
+  const lose = (page: Page, pattern: string, how: "abort" | "hang") =>
+    page.route(pattern, async (route) => {
+      await route.fetch();
+      if (how === "abort") await route.abort("failed");
+    });
+
+  for (const [how, reaches] of [["请求一直没回应", false], ["办成了但一直没回应", true]] as const) {
+    test(`${how}：超时后按钮恢复，原样再点，只订一条`, async ({ browser }) => {
+      const { context, page } = await guestPhone(browser);
+      const name = `E2E hang ${reaches} ${Date.now() % 1_000_000}`;
+      const confirm = await fill(page, name, reaches ? 5 : 4);
+      if (reaches) await lose(page, POSTS, "hang");
+      else await page.route(POSTS, () => {});
+      await confirm.click();
+      await expect(button(page, b("confirming"))).toBeDisabled();
+      await expect(offlineNotice(page)).toBeVisible({ timeout: 20_000 });
+      await expect(confirm).toBeEnabled();
+      expect(await count(name)).toBe(reaches ? 1 : 0);
+      await page.unroute(POSTS);
+      await confirm.click();
+      await expect(page).toHaveURL(/\/book\/r\//);
+      expect(await count(name)).toBe(1);
+      await context.close();
+    });
+  }
+
+  test("回应丢了、刷新页面：提示上一次已经订上了并跳到确认页；浏览器里没留姓名电话", async ({ browser }) => {
+    const { context, page } = await guestPhone(browser);
+    const name = `E2E reload ${Date.now() % 1_000_000}`;
+    const confirm = await fill(page, name, 6);
+    await lose(page, POSTS, "abort");
+    await confirm.click();
+    await expect(offlineNotice(page)).toBeVisible();
+    const stored = await page.evaluate(() => JSON.stringify(sessionStorage));
+    expect(stored).toContain("booking-pending:e2e-busy");
+    expect(stored).not.toContain(name);
+    expect(stored).not.toMatch(/\+?65\d{8}|9\d{7}/);
+
+    await page.reload();
+    await expect(page.getByText(b("alreadyBooked"), { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/book\/r\//);
+    expect(await count(name)).toBe(1);
+    await context.close();
+  });
+
+  test("回应丢了、改了内容再提交：先回查，不会订出第二条", async ({ browser }) => {
+    const { context, page } = await guestPhone(browser);
+    const name = `E2E edit ${Date.now() % 1_000_000}`;
+    const confirm = await fill(page, name, 7);
+    await lose(page, POSTS, "abort");
+    await confirm.click();
+    await expect(offlineNotice(page)).toBeVisible();
+    await page.unroute(POSTS);
+    await nameBox(page).fill(`${name} again`);
+    await confirm.click();
+    await expect(page.getByText(b("alreadyBooked"), { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/book\/r\//);
+    expect([await count(name), await count(`${name} again`)]).toEqual([1, 0]);
+    await context.close();
+  });
+
+  test("断网时点确认、改内容再点都不发出订座；恢复后连点两下只订一条", async ({ browser }) => {
+    const { context, page } = await guestPhone(browser);
+    const name = `E2E offline ${Date.now() % 1_000_000}`;
+    const confirm = await fill(page, name, 8);
+    await context.setOffline(true);
+    await confirm.click();
+    await expect(offlineNotice(page)).toBeVisible();
+    await nameBox(page).fill(`${name} b`);
+    await confirm.click(); // 上一次结果不明、内容又变了：回查问不到就不提交
+    await expect(offlineNotice(page)).toBeVisible();
+    await context.setOffline(false);
+    let posts = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/reservations")) posts++;
+    });
+    await confirm.dblclick();
+    await expect(page).toHaveURL(/\/book\/r\//);
+    expect([posts, await count(name), await count(`${name} b`)]).toEqual([1, 0, 1]);
+    await context.close();
+  });
+
+  test("确认页改时间、取消时回应丢了：再点一次就好，只改一次", async ({ browser }) => {
+    const { context, page } = await guestPhone(browser);
+    const m = (key: string) => msg("en", `Booking.manage.${key}`);
+    const name = `E2E manage ${Date.now() % 1_000_000}`;
+    await (await fill(page, name, 9)).click();
+    await expect(page).toHaveURL(/\/book\/r\//);
+    const row = async () => (await query<{ status: string; guest_changes: number }>("select status, guest_changes from reservations where guest_name = $1", [name]))[0]!;
+
+    await button(page, m("change")).click();
+    await timeButtons(page).nth(11).click();
+    const move = page.getByRole("button", { name: new RegExp(`^${m("changeTo").split("{")[0]}`) });
+    await lose(page, "**/api/book/r/*/time", "abort");
+    await move.click();
+    await expect(page.getByText(m("failedTitle"), { exact: true })).toBeVisible();
+    await page.unroute("**/api/book/r/*/time");
+    await move.click();
+    await expect(page.getByRole("status").filter({ hasText: m("changedSave") })).toBeVisible();
+    expect(await row()).toMatchObject({ status: "confirmed", guest_changes: 1 });
+
+    await button(page, m("cancel")).click();
+    await lose(page, "**/api/book/r/*/cancel", "abort");
+    await button(page, m("cancelConfirm")).click();
+    await expect(page.getByText(m("failedTitle"), { exact: true })).toBeVisible();
+    await page.unroute("**/api/book/r/*/cancel");
+    await button(page, m("cancelConfirm")).click();
+    await expect(page.getByRole("heading", { name: b("success.title.cancelled") })).toBeVisible();
+    expect(await row()).toMatchObject({ status: "cancelled" });
     await context.close();
   });
 });
