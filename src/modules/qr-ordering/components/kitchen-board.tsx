@@ -208,7 +208,7 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
       {state.open.length === 0 ? (
         <EmptyState icon={ChefHat} title={t("empty.title")} description={t("empty.description")} />
       ) : (
-        <ul className={cn("grid items-start gap-4", full ? "grid-cols-[repeat(auto-fill,minmax(min(22rem,100%),1fr))]" : "md:grid-cols-2 2xl:grid-cols-3")}>
+        <ul className={cn("grid items-start gap-4", full ? "grid-cols-[repeat(auto-fill,minmax(min(22rem,100%),1fr))]" : "grid-cols-1 md:grid-cols-2 2xl:grid-cols-3")}>
           {state.open.map((ticket) => (
             <li key={ticket.id}>
               <TicketCard

@@ -2,6 +2,7 @@ import { getLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { BranchStatusBadge } from "@/components/branch-status-badge";
+import { BranchTimeZone } from "@/components/branch-time-zone";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localize } from "@/i18n/localized-text";
 import { hasRole, requireBranchAccess } from "@/modules/auth";
@@ -64,26 +65,28 @@ async function Branch({ params }: Pick<PageProps<"/[locale]/branch/[branchId]">,
       {setup?.next && !setup.dismissed && (
         <SetupBanner progress={setup} nextHref={setup.hrefs[setup.next]} listHref={`/branch/${id}/settings/setup`} dismiss={dismissSetupAction.bind(null, id)} />
       )}
-      <BranchFloor
-        initial={floor}
-        pollUrl={`/api/branch/${id}/floor`}
-        defaultDurationMinutes={rules.durationMinutes}
-        setupHref={hasRole(staff, "branch_manager") ? `/branch/${id}/settings/tables` : undefined}
-        canCloseUnpaid={hasRole(staff, "branch_manager")}
-        billActions={{ load: loadBillAction.bind(null, id), pay: payBillAction.bind(null, id), close: closeSessionAction.bind(null, id) }}
-        ordersUrl={`/api/branch/${id}/orders`}
-        orderActions={{ cancel: cancelDishAction.bind(null, id) }}
-        addActions={{ menu: loadStaffMenuAction.bind(null, id), submit: submitStaffOrderAction.bind(null, id) }}
-        actions={{
-          open: openTableAction.bind(null, id),
-          seat: seatReservationAction.bind(null, id),
-          move: moveSessionAction.bind(null, id),
-          close: closeSessionAction.bind(null, id),
-          extend: extendSessionAction.bind(null, id),
-          clear: clearSessionAction.bind(null, id),
-          resolve: resolveRequestAction.bind(null, id),
-        }}
-      />
+      <BranchTimeZone timeZone={branch.timezone}>
+        <BranchFloor
+          initial={floor}
+          pollUrl={`/api/branch/${id}/floor`}
+          defaultDurationMinutes={rules.durationMinutes}
+          setupHref={hasRole(staff, "branch_manager") ? `/branch/${id}/settings/tables` : undefined}
+          canCloseUnpaid={hasRole(staff, "branch_manager")}
+          billActions={{ load: loadBillAction.bind(null, id), pay: payBillAction.bind(null, id), close: closeSessionAction.bind(null, id) }}
+          ordersUrl={`/api/branch/${id}/orders`}
+          orderActions={{ cancel: cancelDishAction.bind(null, id) }}
+          addActions={{ menu: loadStaffMenuAction.bind(null, id), submit: submitStaffOrderAction.bind(null, id) }}
+          actions={{
+            open: openTableAction.bind(null, id),
+            seat: seatReservationAction.bind(null, id),
+            move: moveSessionAction.bind(null, id),
+            close: closeSessionAction.bind(null, id),
+            extend: extendSessionAction.bind(null, id),
+            clear: clearSessionAction.bind(null, id),
+            resolve: resolveRequestAction.bind(null, id),
+          }}
+        />
+      </BranchTimeZone>
     </div>
   );
 }

@@ -2,6 +2,8 @@ import { getLocale } from "next-intl/server";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { BranchTimeZone } from "@/components/branch-time-zone";
+import { defaultTimeZone } from "@/i18n/formats";
 import { localize } from "@/i18n/localized-text";
 import { clientIp } from "@/lib/client-ip";
 import { getBranch } from "@/modules/branches";
@@ -34,22 +36,24 @@ async function GuestTable({ params }: Pick<PageProps<"/[locale]/t/[token]">, "pa
     getLocale(),
   ]);
   return (
-    <GuestOrdering
-      // 换了会话（关台后重新开台）就整个重建，点单状态不会带到下一桌客人手里。
-      key={session.id}
-      token={token}
-      sessionKey={session.guestKey}
-      branchName={branch ? localize(branch.name, locale) : ""}
-      tableCode={table.code}
-      menu={menu}
-      initial={initial}
-      actions={{
-        add: addLineAction.bind(null, session.guestKey),
-        setQuantity: setQuantityAction.bind(null, session.guestKey),
-        changeQuantity: changeQuantityAction.bind(null, session.guestKey),
-        submit: submitAction.bind(null, session.guestKey),
-        service: serviceAction.bind(null, session.guestKey),
-      }}
-    />
+    <BranchTimeZone timeZone={branch?.timezone ?? defaultTimeZone}>
+      <GuestOrdering
+        // 换了会话（关台后重新开台）就整个重建，点单状态不会带到下一桌客人手里。
+        key={session.id}
+        token={token}
+        sessionKey={session.guestKey}
+        branchName={branch ? localize(branch.name, locale) : ""}
+        tableCode={table.code}
+        menu={menu}
+        initial={initial}
+        actions={{
+          add: addLineAction.bind(null, session.guestKey),
+          setQuantity: setQuantityAction.bind(null, session.guestKey),
+          changeQuantity: changeQuantityAction.bind(null, session.guestKey),
+          submit: submitAction.bind(null, session.guestKey),
+          service: serviceAction.bind(null, session.guestKey),
+        }}
+      />
+    </BranchTimeZone>
   );
 }

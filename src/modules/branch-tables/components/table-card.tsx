@@ -121,9 +121,9 @@ export function TableCard({
   } else {
     if (table.state === "dining" && session) {
       headline = session.partySize === null ? null : t("partyShort", { count: session.partySize });
-      detail = formatDuration(td, minutesSince(now, session.openedAt));
+      detail = formatDuration(td, minutesSince(now, session.openedAt), true);
     }
-    if (table.state === "cleaning" && session?.closedAt) detail = formatDuration(td, minutesSince(now, session.closedAt));
+    if (table.state === "cleaning" && session?.closedAt) detail = formatDuration(td, minutesSince(now, session.closedAt), true);
     // 只标 12 小时内的下一个订座：卡片上只有钟点，明天的 09:00 会被当成今天的。
     if (table.nextReservationAt !== null && table.nextReservationAt - now < 12 * 3_600_000) aside = time(table.nextReservationAt);
   }

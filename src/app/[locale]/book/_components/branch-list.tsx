@@ -48,7 +48,7 @@ export async function BranchList({ branches }: { branches: Branch[] }) {
                 </p>
               )}
               {localize(branch.address, locale) && (
-                <p className="flex items-start gap-1.5">
+                <p className="flex items-start gap-1.5 wrap-anywhere">
                   <MapPin aria-hidden className="mt-0.5 size-4 shrink-0 text-brand" />
                   {localize(branch.address, locale)}
                 </p>

@@ -91,7 +91,7 @@ export function MemberDetail({ member }: { member: MemberDetailData }) {
           <div key={c.label} className="rounded-2xl border bg-card px-4 py-3">
             <dt className="text-xs font-medium text-muted-foreground">{c.label}</dt>
             <dd className={cn("mt-1 text-2xl font-semibold tracking-tight tabular-nums", c.warn && "text-destructive")}>{c.value}</dd>
-            {c.hint && <dd className="mt-0.5 truncate text-xs text-muted-foreground">{c.hint}</dd>}
+            {c.hint && <dd className="mt-0.5 text-xs text-muted-foreground">{c.hint}</dd>}
           </div>
         ))}
       </dl>

@@ -1661,6 +1661,7 @@
     "minutes": "{m} min",
     "hours": "{h} h",
     "hoursMinutes": "{h} h {m} min",
+    "hoursMinutesShort": "{h}h {m}m",
     "days": "{d} d",
     "daysHours": "{d} d {h} h"
   },

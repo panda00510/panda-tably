@@ -216,7 +216,7 @@ export function BookingFlow({
         <div className="min-w-0">
           <h1 className="font-display text-2xl font-semibold tracking-tight text-balance sm:text-3xl">{branch.name}</h1>
           {branch.address && (
-            <p className="mt-0.5 flex items-start gap-1.5 text-sm text-muted-foreground">
+            <p className="mt-0.5 flex items-start gap-1.5 text-sm wrap-anywhere text-muted-foreground">
               <MapPin aria-hidden className="mt-0.5 size-3.5 shrink-0 text-brand" />
               {branch.address}
             </p>

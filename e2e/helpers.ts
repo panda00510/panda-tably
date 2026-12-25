@@ -48,20 +48,20 @@ export async function resetTable(staff: Page, branchId: number, code: string) {
   await staff.goto(`/branch/${branchId}`);
   const card = staff.getByRole("article", { name: new RegExp(`^${code}, `) });
   await expect(card).toBeVisible();
+  const clear = tableCard(staff, code, "cleaning").getByRole("button", { name: msg("en", "FloorBoard.clear"), exact: true });
   if (await tableCard(staff, code, "dining").isVisible()) {
     await staff.getByRole("button", { name: msg("en", "FloorBoard.details", { code }), exact: true }).click();
     const sheet = staff.getByRole("dialog");
     await sheet.getByRole("button", { name: msg("en", "FloorBoard.close"), exact: true }).click();
     const confirm = sheet.getByRole("button", { name: new RegExp(`^(${msg("en", "FloorBoard.closeAction")}|${msg("en", "FloorBoard.closeUnpaidAction")}|${msg("en", "FloorBoard.unservedConfirm")})$`) });
-    // 有未付款 / 未出菜时要再确认一次；点到弹层自己关掉为止（桌卡会先乐观地变色，不能看它）。
+    // 有未付款 / 未出菜时要再确认一次。点下去弹层先乐观地关掉、桌卡先变色，服务端要确认时又弹回来，
+    // 所以要等到「已清台」能点（请求回来了）才算关成。
     await expect(async () => {
       if ((await confirm.first().isVisible()) && (await confirm.first().isEnabled())) await confirm.first().click({ timeout: 2_000 });
       await expect(sheet).toBeHidden({ timeout: 2_000 });
+      await expect(clear).toBeEnabled({ timeout: 2_000 });
     }).toPass({ timeout: 30_000 });
-    await expect(tableCard(staff, code, "cleaning")).toBeVisible();
   }
-  if (await tableCard(staff, code, "cleaning").isVisible()) {
-    await tableCard(staff, code, "cleaning").getByRole("button", { name: msg("en", "FloorBoard.clear"), exact: true }).click();
-  }
+  if (await tableCard(staff, code, "cleaning").isVisible()) await clear.click();
   await expect(tableCard(staff, code, "free")).toBeVisible();
 }

@@ -18,7 +18,7 @@ export type MemberRow = {
 };
 
 // 列表的列：会员 | 预订 | 到店 | 未到店 | 最近到店 | 箭头。桌面和平板用表格式，手机宽度折成两行。
-const GRID = "sm:grid sm:grid-cols-[minmax(0,2fr)_4.5rem_4.5rem_4.5rem_minmax(6.5rem,1fr)_1rem] sm:items-center sm:gap-4";
+const GRID = "sm:grid sm:grid-cols-[minmax(0,2fr)_4.5rem_4.5rem_4.5rem_minmax(7rem,1fr)_1rem] sm:items-center sm:gap-4";
 
 export function MemberList({ rows, query }: { rows: MemberRow[]; query: string }) {
   const t = useTranslations("Members");

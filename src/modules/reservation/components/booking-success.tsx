@@ -96,7 +96,7 @@ export function BookingSuccess({
         <div className="px-5 py-4">
           <p className="text-base font-semibold">{branch.name}</p>
           {branch.address && (
-            <p className="mt-1 flex items-start gap-1.5 text-sm text-muted-foreground">
+            <p className="mt-1 flex items-start gap-1.5 text-sm wrap-anywhere text-muted-foreground">
               <MapPin aria-hidden className="mt-0.5 size-4 shrink-0 text-brand" />
               {branch.address}
             </p>

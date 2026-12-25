@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { BranchTimeZone } from "@/components/branch-time-zone";
 import { orderedLocales } from "@/app/[locale]/(staff)/hq/branches/time-zones";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireBranchAccess, requireRole } from "@/modules/auth";
@@ -43,34 +44,36 @@ async function Tables({ params }: Pick<PageProps<"/[locale]/branch/[branchId]/se
   if (!branch) notFound();
 
   return (
-    <TablesEditor
-      areas={areas.map((a) => ({ id: a.id, name: a.name }))}
-      tables={tables.map((x) => ({
-        id: x.id,
-        areaId: x.areaId,
-        code: x.code,
-        capacityMin: x.capacityMin,
-        capacityMax: x.capacityMax,
-        posX: x.posX,
-        posY: x.posY,
-        isActive: x.isActive,
-        qrToken: x.qrToken,
-      }))}
-      locales={orderedLocales(settings)}
-      guestBase={guestBase}
-      qrSheetHref={`/branch/${id}/settings/tables/qr`}
-      actions={{
-        createArea: createAreaAction.bind(null, id),
-        renameArea: renameAreaAction.bind(null, id),
-        deleteArea: deleteAreaAction.bind(null, id),
-        createTable: createTableAction.bind(null, id),
-        updateTable: updateTableAction.bind(null, id),
-        moveTable: moveTableAction.bind(null, id),
-        placeTable: placeTableAction.bind(null, id),
-        setActive: setTableActiveAction.bind(null, id),
-        regenerateQr: regenerateQrAction.bind(null, id),
-      }}
-    />
+    <BranchTimeZone timeZone={branch.timezone}>
+      <TablesEditor
+        areas={areas.map((a) => ({ id: a.id, name: a.name }))}
+        tables={tables.map((x) => ({
+          id: x.id,
+          areaId: x.areaId,
+          code: x.code,
+          capacityMin: x.capacityMin,
+          capacityMax: x.capacityMax,
+          posX: x.posX,
+          posY: x.posY,
+          isActive: x.isActive,
+          qrToken: x.qrToken,
+        }))}
+        locales={orderedLocales(settings)}
+        guestBase={guestBase}
+        qrSheetHref={`/branch/${id}/settings/tables/qr`}
+        actions={{
+          createArea: createAreaAction.bind(null, id),
+          renameArea: renameAreaAction.bind(null, id),
+          deleteArea: deleteAreaAction.bind(null, id),
+          createTable: createTableAction.bind(null, id),
+          updateTable: updateTableAction.bind(null, id),
+          moveTable: moveTableAction.bind(null, id),
+          placeTable: placeTableAction.bind(null, id),
+          setActive: setTableActiveAction.bind(null, id),
+          regenerateQr: regenerateQrAction.bind(null, id),
+        }}
+      />
+    </BranchTimeZone>
   );
 }
 

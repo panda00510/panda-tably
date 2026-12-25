@@ -1661,6 +1661,7 @@
     "minutes": "{m} 分钟",
     "hours": "{h} 小时",
     "hoursMinutes": "{h} 小时 {m} 分",
+    "hoursMinutesShort": "{h}时{m}分",
     "days": "{d} 天",
     "daysHours": "{d} 天 {h} 小时"
   },

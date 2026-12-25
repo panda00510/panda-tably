@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { Client } from "pg";
 import { authFile, E2E_DATABASE_URL } from "./env";
-import { guestPhone, timeButtons } from "./helpers";
+import { qrTokenOf, query } from "./db";
+import { guestPhone, openTable, raceBranchId, resetTable, timeButtons } from "./helpers";
 import { localeTag, msg } from "./i18n";
 
 // 订座管理（M7.5）：时间轴点空档订座、候位登记 → 入座。做完都撤销，桌态还原给后面的用例。
@@ -187,5 +188,62 @@ test.describe("食客订座页", () => {
     await page.goBack();
     await book();
     await context.close();
+  });
+});
+
+test.describe("门店时区", () => {
+  test.use({ storageState: authFile("admin"), viewport: { width: 1180, height: 820 } });
+  const t = (key: string, vars?: Record<string, string | number>) => msg("en", key, vars);
+
+  test("桌态卡片、客人的已点、改小容量的报错都按门店时区显示钟点", async ({ page, browser }) => {
+    // 查塔姆群岛（UTC+12:45 / +13:45）：和默认的新加坡时区一定对不上。
+    const zone = "Pacific/Chatham";
+    const at = (d: Date, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: zone, ...options }).format(d);
+    const clock = (d: Date) => at(d, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const time = (d: Date) => at(d, { hour: "numeric", minute: "2-digit" });
+    const race = raceBranchId();
+    const [{ timezone } = { timezone: "" }] = await query<{ timezone: string }>("select timezone from branches where id = $1", [race]);
+    await query("update branches set timezone = $2 where id = $1", [race, zone]);
+    const guest = await guestPhone(browser);
+    const name = `E2E zone ${Date.now() % 100000}`;
+    try {
+      await openTable(page, race, "R1");
+      await guest.page.goto(`/t/${await qrTokenOf(race, "R1")}`);
+      await guest.page.getByRole("button", { name: t("Guest.add", { name: "Barley Water" }), exact: true }).click();
+      await guest.page.getByRole("button", { name: t("Guest.viewCart") }).click();
+      await guest.page.getByRole("button", { name: t("Guest.send") }).click();
+      await guest.page.getByRole("button", { name: t("Guest.seeOrdered") }).click();
+      const [order] = await query<{ created_at: Date }>(
+        "select b.created_at from order_batches b join table_sessions s on s.id = b.session_id join dining_tables d on d.id = s.table_id where d.branch_id = $1 and s.status = 'open'",
+        [race],
+      );
+      await expect(guest.page.getByRole("dialog").getByText(time(order!.created_at), { exact: true })).toBeVisible();
+      await resetTable(page, race, "R1");
+
+      await page.goto(`/branch/${race}/reservations`);
+      await page.getByRole("button", { name: t("Reservations.views.timeline"), exact: true }).click();
+      await page.locator("[data-table] [data-gap]").first().click();
+      const sheet = page.getByRole("dialog");
+      await sheet.getByLabel(t("Reservations.form.name"), { exact: true }).fill(name);
+      await sheet.getByLabel(t("Reservations.form.phone"), { exact: true }).fill(phone());
+      await sheet.locator('button[type="submit"]:not([disabled])').click();
+      await expect(page.locator("[data-booking]").filter({ hasText: name })).toBeVisible();
+      const [booking] = await query<{ start_at: Date }>("select start_at from reservations where guest_name = $1", [name]);
+
+      await page.goto(`/branch/${race}`);
+      await expect(page.getByRole("article", { name: /^R1, / })).toContainText(clock(booking!.start_at));
+
+      await page.goto(`/branch/${race}/settings/tables`);
+      await page.getByRole("button", { name: /(^|[^A-Za-z0-9])R1(?![0-9])/ }).first().click();
+      await page.getByLabel(t("TablesEditor.capacityMin"), { exact: true }).fill("1");
+      await page.getByLabel(t("TablesEditor.capacityMax"), { exact: true }).fill("1");
+      await page.getByRole("button", { name: t("TablesEditor.save"), exact: true }).click();
+      await expect(page.getByText(/larger than the new max/)).toContainText(time(booking!.start_at));
+    } finally {
+      await query("update reservations set status = 'cancelled' where guest_name = $1", [name]);
+      await query("update table_blocks set active = false where source = 'reservation' and ref_id in (select id from reservations where guest_name = $1)", [name]);
+      await query("update branches set timezone = $2 where id = $1", [race, timezone]);
+      await guest.context.close();
+    }
   });
 });

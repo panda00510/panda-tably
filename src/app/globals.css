@@ -252,7 +252,8 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground selection:bg-brand-soft selection:text-brand;
+    /* 客人填的备注、地址里可能有一长串不带空格的字，放不下时允许从中间换行。 */
+    @apply bg-background text-foreground break-words selection:bg-brand-soft selection:text-brand;
   }
   html {
     @apply font-sans;
