@@ -318,7 +318,7 @@ export function FloorBoard({
             {urgent.length > 0 ? <TriangleAlert aria-hidden className="size-4" /> : <Clock aria-hidden className="size-4" />}
             <span className="tabular-nums">{urgent.length > 0 ? urgentTables : alertTables}</span>
           </p>
-          <ul className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto p-0.5 [scrollbar-width:thin]">
+          <ul className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto p-0.5 [scrollbar-width:thin] max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] max-sm:pr-8">
             {shownAlerts.map(({ table, attention }) => (
               <li key={`${table.id}-${attention.kind}`} className={cn("flex max-w-full shrink-0 overflow-hidden rounded-lg border bg-card shadow-xs", isUrgent(attention) && "border-destructive")}>
                 <button

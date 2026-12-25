@@ -115,7 +115,7 @@ export function BranchTable({ rows, total }: { rows: BranchMetrics[]; total: Met
             {rows.map(({ branch, metrics }) => (
               <tr key={branch.id} className={cn("group transition-colors hover:bg-muted/40", !branch.isActive && "text-muted-foreground")}>
                 <th scope="row" className={sticky}>
-                  <Link href={`/branch/${branch.id}`} className="inline-flex max-w-56 items-center gap-1 font-semibold text-foreground transition-colors hover:text-brand">
+                  <Link href={`/branch/${branch.id}`} className="-my-2 inline-flex max-w-56 items-center gap-1 py-2 font-semibold text-foreground transition-colors hover:text-brand">
                     <span className="truncate">{branch.name}</span>
                     <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100 motion-reduce:transition-none" />
                   </Link>
