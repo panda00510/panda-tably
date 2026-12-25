@@ -13,7 +13,7 @@ const OPS: Record<string, Op> = {
   "set-quantity": (token, ip, b, key) => guestSetQuantity(token, ip, b.lineId, b.quantity, key),
   "change-quantity": (token, ip, b, key) => guestChangeQuantity(token, ip, b.lineId, b.delta, b.changeKey, key),
   submit: (token, ip, b, key) => guestSubmit(token, ip, b.input, key),
-  service: (token, ip, b, key) => guestRequest(token, ip, b.kind, b.on, key),
+  service: (token, ip, b, key) => guestRequest(token, ip, b, key),
 };
 
 export async function POST(request: Request, ctx: RouteContext<"/api/t/[token]/[op]">) {

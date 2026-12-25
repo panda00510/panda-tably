@@ -184,10 +184,13 @@ export const guestSubmit = (token: unknown, ip: string | undefined, raw: unknown
     return { ok: false, reason: r.reason, cart };
   }, sessionKey);
 
-/** 叫服务员 / 撤回（D31）。同一种请求没处理前重复点只算一次。 */
-export const guestRequest = (token: unknown, ip: string | undefined, kind: unknown, on: unknown, sessionKey?: string): Promise<GuestRequestResult> =>
+const serviceInput = z.object({ kind: z.enum(SERVICE_KINDS), on: z.boolean(), clientId: textInput().min(8).max(64), seq: z.int32().positive() });
+
+/** 叫服务员 / 撤回（D31）。同一种请求没处理前重复点只算一次；晚到的旧请求按序号忽略，回的仍是当前状态。 */
+export const guestRequest = (token: unknown, ip: string | undefined, raw: unknown, sessionKey?: string): Promise<GuestRequestResult> =>
   withGuestSession<GuestRequestResult>(token, ip, "service", async ({ sessionId }) => {
-    await setServiceRequest(sessionId, z.enum(SERVICE_KINDS).parse(kind), z.boolean().parse(on));
+    const { kind, on, clientId, seq } = serviceInput.parse(raw);
+    await setServiceRequest(sessionId, kind, on, { clientId, seq });
     return { ok: true, requests: await listGuestRequests(sessionId) };
   }, sessionKey);
 

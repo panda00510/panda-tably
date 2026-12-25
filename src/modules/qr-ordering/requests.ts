@@ -1,11 +1,11 @@
-import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import type { FloorRequest } from "@/modules/branch-tables";
 import { lockOpenSession } from "./cart";
-import type { GuestRequest, ServiceKind } from "./guest-types";
+import type { GuestRequest, ServiceKind, ServiceMark } from "./guest-types";
 import { stillOrdered } from "./lines";
-import { orderBatches, orderLines, serviceRequests } from "./schema";
+import { orderBatches, orderLines, serviceRequestMarks, serviceRequests } from "./schema";
 
 // 桌边请求（D31）：加水、需要帮忙、买单。发起和关台都先锁会话行，所以关台时不会漏下一条没清掉的请求；
 // 「同一桌同一种最多一个没处理的」由部分唯一索引保证。
@@ -21,10 +21,25 @@ export class RequestNotFoundError extends Error {
 
 const openRequest = isNull(serviceRequests.resolvedAt);
 
-/** on = 叫服务员（已经叫过且没处理就什么也不做）；off = 撤回。会话已关台抛 SessionClosedError。 */
-export async function setServiceRequest(sessionId: number, kind: ServiceKind, on: boolean, now = new Date()): Promise<void> {
+/**
+ * on = 叫服务员（已经叫过且没处理就什么也不做）；off = 撤回。会话已关台抛 SessionClosedError。
+ * 带 mark 时，序号不比这个页面办过的大（晚到的旧请求、同一次的重试）就什么都不改。
+ */
+export async function setServiceRequest(sessionId: number, kind: ServiceKind, on: boolean, mark?: ServiceMark, now = new Date()): Promise<void> {
   await db.transaction(async (tx) => {
     const session = await lockOpenSession(tx, sessionId);
+    if (mark) {
+      const newer = await tx
+        .insert(serviceRequestMarks)
+        .values({ brandId: CURRENT_BRAND_ID, sessionId, kind, clientId: mark.clientId, seq: mark.seq })
+        .onConflictDoUpdate({
+          target: [serviceRequestMarks.sessionId, serviceRequestMarks.kind, serviceRequestMarks.clientId],
+          set: { seq: mark.seq },
+          setWhere: lt(serviceRequestMarks.seq, mark.seq),
+        })
+        .returning({ seq: serviceRequestMarks.seq });
+      if (newer.length === 0) return;
+    }
     if (on) await tx.insert(serviceRequests).values({ brandId: CURRENT_BRAND_ID, branchId: session.branchId, sessionId, kind, createdAt: now }).onConflictDoNothing();
     else
       await tx

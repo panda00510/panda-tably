@@ -14,6 +14,7 @@ import {
   type GuestState,
   type GuestSubmitResult,
   type ServiceKind,
+  type ServiceMark,
   type SubmitInput,
 } from "../guest-types";
 
@@ -30,7 +31,7 @@ export type GuestActions = {
   setQuantity(token: string, lineId: number, quantity: number): Promise<GuestSetQuantityResult>;
   changeQuantity(token: string, lineId: number, delta: number, changeKey: string): Promise<GuestSetQuantityResult>;
   submit(token: string, input: SubmitInput): Promise<GuestSubmitResult>;
-  service(token: string, kind: ServiceKind, on: boolean): Promise<GuestRequestResult>;
+  service(token: string, kind: ServiceKind, on: boolean, mark: ServiceMark): Promise<GuestRequestResult>;
 };
 export type PollResult = { status: "ok"; state: GuestState } | { status: "closed" | "limited" | "error" };
 
@@ -45,7 +46,7 @@ export function guestApi(sessionKey: string): GuestActions {
     setQuantity: (token, lineId, quantity) => post(token, "set-quantity", { lineId, quantity }),
     changeQuantity: (token, lineId, delta, changeKey) => post(token, "change-quantity", { lineId, delta, changeKey }),
     submit: (token, input) => post(token, "submit", { input }),
-    service: (token, kind, on) => post(token, "service", { kind, on }),
+    service: (token, kind, on, mark) => post(token, "service", { kind, on, ...mark }),
   };
 }
 
@@ -149,6 +150,23 @@ export async function retrying<T>(fn: () => Promise<T>, sleep = (ms: number) => 
   }
 }
 
+// 叫服务员 / 撤回的序号（M13）：按桌码存在 sessionStorage，刷新页面接着往上数；用不了时只留在内存。
+const marks = new Map<string, ServiceMark>();
+
+function nextMark(token: string, newKey: () => string): ServiceMark {
+  const storageKey = `service-mark:${token}`;
+  let last: ServiceMark | null = marks.get(token) ?? null;
+  try {
+    last ??= JSON.parse(sessionStorage.getItem(storageKey) ?? "null") as ServiceMark | null;
+  } catch {}
+  const mark = { clientId: last?.clientId ?? newKey(), seq: (last?.seq ?? 0) + 1 };
+  marks.set(token, mark);
+  try {
+    sessionStorage.setItem(storageKey, JSON.stringify(mark));
+  } catch {}
+  return mark;
+}
+
 export class GuestStore {
   private server: GuestState;
   private overlay = new Map<number, { qty: number; seq: number }>();
@@ -236,10 +254,11 @@ export class GuestStore {
     if (this.closed || this.snapshot.requests.some((r) => r.kind === kind && r.status === "waiting") === on) return;
     this.asking.set(kind, on);
     this.emit();
+    const mark = nextMark(this.deps.token, this.deps.newKey);
     this.enqueue(async () => {
       let r: GuestRequestResult;
       try {
-        r = await this.retrying(() => this.deps.actions.service(this.deps.token, kind, on));
+        r = await this.retrying(() => this.deps.actions.service(this.deps.token, kind, on, mark));
       } catch {
         this.asking.delete(kind);
         this.fail("network");

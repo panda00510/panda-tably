@@ -14,6 +14,8 @@ import { POST } from "./route";
 
 // 食客点单的写接口：浏览器那一头（GuestStore → guestApi → postJson）直接接到 route handler 上，网络好坏由 net 决定。
 type Net = "ok" | "lost" | "hang" | "offline";
+/** 发出去过的请求体，用来重放「晚到的旧请求」。 */
+const bodies: string[] = [];
 
 const suffix = Math.random().toString(36).slice(2, 8);
 const branchIds: number[] = [];
@@ -49,6 +51,7 @@ function network(...plan: Net[]) {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const [, , , token, op] = url.split("/");
     seen.push(op!);
+    bodies.push(init.body as string);
     const mode = plan.shift() ?? "ok";
     if (mode === "offline") throw new TypeError("Failed to fetch");
     if (mode === "hang") return new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)));
@@ -82,6 +85,7 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+  bodies.length = 0;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -126,9 +130,48 @@ describe("POST /api/t/[token]/[op]", () => {
   test("rate limits still apply and are answered as a reason", async () => {
     const at = await table();
     const results: unknown[] = [];
-    for (let i = 0; i < 11; i++) results.push(await (await call(at.token, "service", { sessionKey: at.sessionKey, kind: "water", on: i % 2 === 0 })).json());
+    for (let i = 0; i < 11; i++) results.push(await (await call(at.token, "service", { sessionKey: at.sessionKey, kind: "water", on: i % 2 === 0, clientId: `flood-${suffix}`, seq: i + 1 })).json());
     expect(results.slice(0, 10).every((r) => (r as { ok: boolean }).ok)).toBe(true);
     expect(results[10]).toMatchObject({ ok: false, reason: "rate_limited" });
+  });
+
+  test("call and cancel carry rising numbers: an old request arriving late is ignored, other phones are not affected", async () => {
+    const at = await table();
+    const page = await openPage(at);
+    network();
+    const waiting = async () => (await getGuestState(at.sessionId, branchIds[0]!)).requests.map((r) => r.kind);
+    const tap = async (on: boolean) => {
+      page.store.service("water", on);
+      await vi.waitFor(() => expect(page.store.getSnapshot().busy).toBe(false));
+    };
+    const replay = async (body: string) => (await call(at.token, "service", JSON.parse(body))).json();
+
+    await tap(true);
+    await tap(false);
+    // 撤回之后，之前那次呼叫才到：不能又叫起来，回的是当前状态
+    expect(await replay(bodies[0]!)).toEqual({ ok: true, requests: [] });
+    expect(await waiting()).toEqual([]);
+    await tap(true);
+    // 重新呼叫之后，之前那次撤回才到：不能把新的撤掉
+    expect(await replay(bodies[1]!)).toMatchObject({ ok: true, requests: [{ kind: "water", status: "waiting" }] });
+    expect(await waiting()).toEqual(["water"]);
+    expect(bodies.map((b) => (JSON.parse(b) as { seq: number }).seq).filter((seq, i, all) => all.indexOf(seq) === i)).toEqual([1, 2, 3]);
+
+    // 另一台手机从 1 数起，照样生效
+    const other = { sessionKey: at.sessionKey, kind: "water", clientId: `other-phone-${suffix}` };
+    await call(at.token, "service", { ...other, on: false, seq: 1 });
+    expect(await waiting()).toEqual([]);
+    await call(at.token, "service", { ...other, on: true, seq: 2 });
+    expect(await waiting()).toEqual(["water"]);
+  });
+
+  test("a call without a usable clientId and seq is invalid and writes nothing", async () => {
+    const at = await table();
+    const good = { sessionKey: at.sessionKey, kind: "help", on: true, clientId: `phone-${suffix}`, seq: 1 };
+    for (const bad of [{ clientId: undefined }, { clientId: "short" }, { clientId: "a".repeat(65) }, { seq: undefined }, { seq: 0 }, { seq: "2" }, { seq: 2_147_483_648 }])
+      expect(await (await call(at.token, "service", { ...good, ...bad })).json()).toEqual({ ok: false, reason: "invalid" });
+    expect((await getGuestState(at.sessionId, branchIds[0]!)).requests).toEqual([]);
+    expect(await (await call(at.token, "service", good)).json()).toMatchObject({ ok: true, requests: [{ kind: "help" }] });
   });
 
   test("the server did it but the reply was lost: the automatic retry adds one cup and sends one order", async () => {

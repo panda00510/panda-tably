@@ -44,6 +44,8 @@ export const NOTE_MAX = 100;
 
 export const SERVICE_KINDS = ["water", "help", "bill"] as const satisfies readonly FloorRequestKind[];
 export type ServiceKind = FloorRequestKind;
+/** 叫服务员 / 撤回的先后（M13）：哪个页面（clientId）的第几次操作。重试沿用同一个，服务端只认更大的 seq。 */
+export type ServiceMark = { clientId: string; seq: number };
 /** waiting：服务员还没来；done：刚处理完（只保留 2 分钟，给客人一个回音）。没有请求的种类不出现。 */
 export type GuestRequest = { kind: ServiceKind; status: "waiting" | "done" };
 

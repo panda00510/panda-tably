@@ -21,6 +21,8 @@ let categoryId = 0;
 let tea = 0;
 let n = 0;
 const key = () => `req-${suffix}-${n++}`;
+/** 一次叫 / 撤的请求体，序号一路递增。 */
+const ask = (kind: unknown, on: unknown) => ({ kind, on, clientId: `req-phone-${suffix}`, seq: ++n });
 
 beforeAll(async () => {
   categoryId = (await createCategory({ name: { en: `Request test ${suffix}` } })).id;
@@ -70,6 +72,16 @@ describe("service requests", () => {
     expect(await rowsOf(session.id)).toHaveLength(2);
   });
 
+  test("a retry with the same seq after staff marked it done does not call them again", async () => {
+    const { session, branchId } = await setup();
+    const mark = { clientId: `req-phone-${suffix}`, seq: 1 };
+    await setServiceRequest(session.id, "water", true, mark);
+    await resolveRequest(branchId, (await floorOf(branchId)).requests![0]!.id, null);
+    await setServiceRequest(session.id, "water", true, mark);
+    expect(await rowsOf(session.id)).toHaveLength(1);
+    expect(await listGuestRequests(session.id)).toEqual([{ kind: "water", status: "done" }]);
+  });
+
   test("only this branch's staff can mark it done; twice is harmless; the guest is told for a short while", async () => {
     const a = await setup();
     const b = await setup();
@@ -89,7 +101,7 @@ describe("service requests", () => {
     await guestAddLine(token, undefined, { itemId: tea, clientKey: key() });
     await guestAddLine(token, undefined, { itemId: tea, note: "no ice", clientKey: key() });
     await guestSubmit(token, undefined, { expectedVersion: 2, idempotencyKey: key() });
-    expect(await guestRequest(token, undefined, "bill", true)).toMatchObject({ ok: true, requests: [{ kind: "bill", status: "waiting" }] });
+    expect(await guestRequest(token, undefined, ask("bill", true))).toMatchObject({ ok: true, requests: [{ kind: "bill", status: "waiting" }] });
     expect((await floorOf(branchId)).requests).toMatchObject([{ kind: "bill", unserved: 2 }]);
     const [ticket] = (await listKitchenTickets(branchId)).open;
     expect(ticket!.lines.map((l) => l.note)).toEqual([null, "no ice"]);
@@ -100,7 +112,7 @@ describe("service requests", () => {
   test("a request racing the table being closed never stays open", async () => {
     for (let i = 0; i < 5; i++) {
       const { branchId, session, token } = await setup();
-      const [asked] = await Promise.all([guestRequest(token, undefined, "water", true), closeSession(branchId, session.id)]);
+      const [asked] = await Promise.all([guestRequest(token, undefined, ask("water", true)), closeSession(branchId, session.id)]);
       expect((await rowsOf(session.id)).filter((r) => r.resolvedAt === null)).toEqual([]);
       if (!asked.ok) expect(asked.reason).toBe("closed");
     }
@@ -108,10 +120,10 @@ describe("service requests", () => {
 
   test("bad input, a closed session and a flood are refused", async () => {
     const { branchId, session, token } = await setup();
-    expect(await guestRequest(token, undefined, "dance", true)).toEqual({ ok: false, reason: "invalid" });
-    expect(await guestRequest(token, undefined, "water", "yes")).toEqual({ ok: false, reason: "invalid" });
+    expect(await guestRequest(token, undefined, ask("dance", true))).toEqual({ ok: false, reason: "invalid" });
+    expect(await guestRequest(token, undefined, ask("water", "yes"))).toEqual({ ok: false, reason: "invalid" });
     const results = [];
-    for (let i = 0; i < 12; i++) results.push(await guestRequest(token, undefined, "water", i % 2 === 0));
+    for (let i = 0; i < 12; i++) results.push(await guestRequest(token, undefined, ask("water", i % 2 === 0)));
     expect(results.at(-1)).toMatchObject({ ok: false, reason: "rate_limited" });
     await closeSession(branchId, session.id);
     await expect(setServiceRequest(session.id, "water", true)).rejects.toThrow("not open");
@@ -141,7 +153,7 @@ describe("notes and the session a page belongs to", () => {
     const next = await openTable(branchId, { tableId: table.id });
     expect(await guestPoll(token, undefined, old)).toEqual({ ok: false, reason: "closed" });
     expect(await guestAddLine(token, undefined, { itemId: tea, clientKey: key() }, old)).toEqual({ ok: false, reason: "closed" });
-    expect(await guestRequest(token, undefined, "help", true, old)).toEqual({ ok: false, reason: "closed" });
+    expect(await guestRequest(token, undefined, ask("help", true), old)).toEqual({ ok: false, reason: "closed" });
     expect(await rowsOf(next.id)).toEqual([]);
     expect(await getEndedVisit(token, old)).toEqual({ sessionId: session.id, branchId });
     expect(await getEndedVisit(token, "nonsense")).toBeNull();

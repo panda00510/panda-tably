@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { POLL_TIMEOUT_MS } from "@/lib/use-poll";
 import type { CartLineView } from "../cart";
-import type { GuestCart, GuestDish, GuestRequest, GuestState } from "../guest-types";
+import type { GuestCart, GuestDish, GuestRequest, GuestState, ServiceMark } from "../guest-types";
 import { GuestStore, guestApi, retrying, type GuestActions, type PollResult } from "./guest-store";
 
 // 用一个内存里的假服务端驱动 GuestStore：不连数据库，只验证乐观更新、串行发送、轮询合并、重试和幂等键。
@@ -44,6 +44,7 @@ class FakeServer {
   });
   state = (): GuestState => ({ cart: this.cart(), orders: [], availability: dishes.map((d) => [d.id, d.soldOut ? 1 : 0, d.priceCents]), requests: [...this.requests], menu: "" });
   requests: GuestRequest[] = [];
+  marks: ServiceMark[] = [];
 
   private async enter(name: string) {
     this.calls.push(name);
@@ -106,7 +107,8 @@ class FakeServer {
       this.version++;
       return { ok: true, seq: this.batches, replayed: false, cart: this.cart(), orders: [] };
     },
-    service: async (_t, kind, on) => {
+    service: async (_t, kind, on, mark) => {
+      this.marks.push(mark);
       await this.enter(`service:${kind}:${on}`);
       if (this.closed) return { ok: false, reason: "closed" };
       this.requests = this.requests.filter((r) => r.kind !== kind);
@@ -429,6 +431,37 @@ describe("GuestStore", () => {
     expect(store.getSnapshot().requests).toEqual([]);
     await settle();
     expect(store.getSnapshot()).toMatchObject({ notice: { kind: "network" } });
+  });
+
+  test("call numbers: taken when tapped, kept on retry, continued after a reload, memory only when storage is broken", async () => {
+    const stored = new Map([["service-mark:reload-tok", JSON.stringify({ clientId: "phone-from-before", seq: 41 })]]);
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v) });
+    const open = (token: string) => {
+      const server = new FakeServer();
+      const store = new GuestStore({ token, initial: server.state(), actions: server.actions, fetchState: async () => ({ status: "ok", state: server.state() }), newKey: () => `key${k++}`, sleep: async () => {} });
+      return { server, store };
+    };
+
+    const { server, store } = open("reload-tok"); // 刷新后的页面：接着存下的号数
+    server.failNext = 1;
+    store.service("water", true);
+    store.service("water", false);
+    await settle();
+    expect(server.marks).toEqual([42, 42, 43].map((seq) => ({ clientId: "phone-from-before", seq })));
+    expect(JSON.parse(stored.get("service-mark:reload-tok")!)).toMatchObject({ seq: 43 });
+
+    const broken = () => {
+      throw new Error("blocked");
+    };
+    vi.stubGlobal("sessionStorage", { getItem: broken, setItem: broken });
+    const blocked = open("blocked-tok");
+    blocked.store.service("help", true);
+    await settle();
+    blocked.store.service("help", false);
+    await settle();
+    expect(blocked.server.marks.map((m) => m.seq)).toEqual([1, 2]);
+    expect(blocked.server.marks[1]!.clientId).toBe(blocked.server.marks[0]!.clientId);
+    vi.unstubAllGlobals();
   });
 
   test("submit reached the server but every reply was lost: the next poll turns the error into 'sent', one batch", async () => {

@@ -126,7 +126,7 @@ const ENTRIES: Record<string, Entry> = {
     guestOp("set-quantity", (f) => ({ lineId: f.a.cartLineId, quantity: 2 })),
     guestOp("change-quantity", (f) => ({ lineId: f.a.cartLineId, delta: 1, changeKey: `mxg-change-${f.a.id}` })),
     guestOp("submit", (f) => ({ input: { expectedVersion: 0, idempotencyKey: `mxg-submit-${f.a.id}` } })),
-    guestOp("service", () => ({ kind: "help", on: true })),
+    guestOp("service", (f) => ({ kind: "help", on: true, clientId: `mxg-phone-${f.a.id}`, seq: 1 })),
   ] },
   "GET /media/[hash]":                        { level: "public", args: () => [req("/x"), at({ hash: "0".repeat(64) })] },
   "GET /api/notifications/whatsapp/status":   { level: "public", args: () => [req("/x")] }, // 握手：自己的密钥
