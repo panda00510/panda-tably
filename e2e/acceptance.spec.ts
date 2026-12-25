@@ -42,10 +42,18 @@ test("桌卡上的时长和下一个订座钟点并排时，两样都显示全�
     await page.goto(`/branch/${busyBranchId()}`);
     const card = tableCard(page, "A5", "dining", locale);
     await expect(card).toContainText(/\d{2}:\d{2}/);
-    for (const [width, height] of [[768, 1024], [1024, 768], [1280, 800]] as const) {
+    for (const [width, height] of [[768, 1024], [1024, 768], [1280, 800], [1920, 1080]] as const) {
       await page.setViewportSize({ width, height });
       const cut = await page.getByRole("article").locator("span.truncate").evaluateAll((spans) => spans.filter((s) => s.scrollWidth > s.clientWidth).map((s) => s.textContent));
       expect(cut, `${locale} ${width}`).toEqual([]);
+      // 有没有「已订」的桌取决于跑测试的钟点：把最长的常见状态行塞进一张卡量一下，结果就和钟点无关。
+      const overflow = await page.getByRole("article").first().locator("p span.truncate").first().evaluate((span, texts) => {
+        const old = span.textContent;
+        const tooLong = texts.filter((text) => ((span.textContent = text), span.scrollWidth > span.clientWidth));
+        span.textContent = old;
+        return tooLong;
+      }, locale === "en" ? ["Reserved · 88:88", "Dining · 10 guests"] : ["已订 · 88:88", "用餐中 · 10 位"]);
+      expect(overflow, `${locale} ${width}`).toEqual([]);
     }
     await context.close();
   }

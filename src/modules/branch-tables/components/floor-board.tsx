@@ -272,7 +272,7 @@ export function FloorBoard({
       </li>
     );
   };
-  const grid = (tables: FloorTable[]) => <ul className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">{tables.map(card)}</ul>;
+  const grid = (tables: FloorTable[]) => <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">{tables.map(card)}</ul>;
 
   return (
     <div className="space-y-3">

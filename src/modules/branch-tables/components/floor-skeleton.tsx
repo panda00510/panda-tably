@@ -10,7 +10,7 @@ export function FloorSkeleton({ cards = 15 }: { cards?: number }) {
         ))}
       </div>
       <Skeleton className="h-5 w-32" />
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
         {Array.from({ length: cards }, (_, i) => (
           <Skeleton key={i} className="h-31 rounded-xl" />
         ))}
