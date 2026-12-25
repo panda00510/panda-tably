@@ -507,6 +507,7 @@
       "fix": "Some fields need fixing.",
       "generic": "Couldn't save. Try again.",
       "category": "Choose a category.",
+      "categoryGone": "That category was just deleted. Pick another one.",
       "name": "Enter the name in at least one language.",
       "description": "Keep the description under 500 characters.",
       "price": "Enter a price like 6.80.",

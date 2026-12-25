@@ -164,6 +164,11 @@ async function assertCategory(id: number) {
   if (!row) throw new CategoryNotFoundError(id);
 }
 
+/** assertCategory 查过之后、写进去之前分类被别人删掉时，数据库按外键拒绝：换成同一个错误，界面才说得清。 */
+const categoryGone = (id: number) => (e: unknown) => {
+  throw isForeignKeyViolation(e) ? new CategoryNotFoundError(id) : e;
+};
+
 /** 新菜品排在所属分类最后，默认在所有分店可售。 */
 export async function createItem(input: z.input<typeof itemInput>): Promise<MenuItem> {
   const data = itemInput.parse(input);
@@ -180,7 +185,7 @@ export async function createItem(input: z.input<typeof itemInput>): Promise<Menu
       .values({ ...data, brandId: CURRENT_BRAND_ID, sortOrder: (top?.last ?? -1) + 1 })
       .returning();
     return row!;
-  });
+  }).catch(categoryGone(data.categoryId));
 }
 
 /**
@@ -211,7 +216,8 @@ export async function updateItem(id: number, input: z.input<typeof itemInput>, o
     .update(menuItems)
     .set(data)
     .where(and(brandItems, eq(menuItems.id, id), opened ? eq(contentVersion, opened) : undefined))
-    .returning();
+    .returning()
+    .catch(categoryGone(data.categoryId));
   if (!row && before && opened) throw new ItemChangedError(id);
   // 换图或删图后，旧图没人用就删掉。
   if (row && before && before.imageUrl !== row.imageUrl) await releasePhotos([before.imageUrl]);

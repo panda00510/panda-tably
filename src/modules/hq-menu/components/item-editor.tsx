@@ -243,12 +243,14 @@ function ItemEditorForm({ mode, initial, categories, locales, save, remount }: P
         <FormField
           id={`${uid}-category`}
           label={t("category")}
-          error={err("categoryId") && t("errors.category")}
+          // 选了却仍被拒 = 那个分类刚被别人删掉了（没选的在发请求前就拦下了）。
+          error={err("categoryId") && t(categoryId ? "errors.categoryGone" : "errors.category")}
           className="max-w-xs"
         >
           <select
             id={`${uid}-category`}
-            value={categoryId}
+            // 删掉的分类不在下拉框里了：显示「选择分类」，免得浏览器自己摆出第一项、看着像选了它。
+            value={categories.some((c) => String(c.id) === categoryId) ? categoryId : ""}
             onChange={(e) => setCategoryId(e.target.value)}
             aria-invalid={err("categoryId") || undefined}
             className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"

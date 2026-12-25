@@ -115,3 +115,42 @@ test.describe("菜品编辑器", () => {
     await bump(-100);
   });
 });
+
+test.describe("两个总部管理员撞车", () => {
+  test.use({ storageState: authFile("admin") });
+
+  const doomed = async () =>
+    (await query<{ id: number }>(`insert into menu_categories (brand_id, name, sort_order) values (1, '{"en":"Doomed"}', 999) returning id`))[0]!.id;
+  test.afterEach(async () => {
+    await query(`delete from menu_items where category_id in (select id from menu_categories where name->>'en' = 'Doomed')`);
+    await query(`delete from menu_categories where name->>'en' = 'Doomed'`);
+  });
+
+  test("保存时分类刚被删掉：说清楚、下拉框换成现有分类、填的内容还在", async ({ page }) => {
+    const id = await doomed();
+    await page.goto("/hq/menu/items/new");
+    const name = page.getByLabel(msg("en", "ItemEditor.nameIn", { language: "English" }), { exact: true });
+    const category = page.getByLabel(msg("en", "ItemEditor.category"), { exact: true });
+    await name.fill("Orphan dish");
+    await page.getByLabel(msg("en", "ItemEditor.price"), { exact: true }).fill("1.00");
+    await category.selectOption(String(id));
+    await query("delete from menu_categories where id = $1", [id]);
+    await page.getByRole("button", { name: msg("en", "ItemEditor.create"), exact: true }).click();
+    await expect(page.getByText(msg("en", "ItemEditor.errors.categoryGone"), { exact: true })).toBeVisible();
+    await expect(category.locator(`option[value="${id}"]`)).toHaveCount(0);
+    await expect(category).toHaveValue("");
+    await expect(name).toHaveValue("Orphan dish");
+  });
+
+  test("确认删分类时里面刚被别人加了菜：不删，列表换成最新的并说明还有几道菜", async ({ page }) => {
+    const id = await doomed();
+    await page.goto("/hq/menu");
+    const section = page.getByRole("region", { name: "Doomed" });
+    await section.getByRole("button", { name: msg("en", "HqMenu.categoryActions", { category: "Doomed" }), exact: true }).click();
+    await page.getByRole("menuitem", { name: msg("en", "HqMenu.delete"), exact: true }).click();
+    await query(`insert into menu_items (brand_id, category_id, name, price_cents) values (1, $1, '{"en":"Sneaked in"}', 100)`, [id]);
+    await section.getByRole("button", { name: msg("en", "HqMenu.delete"), exact: true }).click();
+    await expect(section.getByText(/^This category still has 1 dish,/)).toBeVisible();
+    await expect(section.getByText("Sneaked in", { exact: true })).toBeVisible();
+  });
+});

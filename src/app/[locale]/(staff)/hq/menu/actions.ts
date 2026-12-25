@@ -29,10 +29,12 @@ async function run(op: () => Promise<unknown>): Promise<MenuActionResult> {
   try {
     found = await op();
   } catch (e) {
-    return menuActionError(e);
+    const failed = menuActionError(e);
+    refresh(); // 多半是别人刚改过：页面换成现在的样子，提示才对得上
+    return failed;
   }
-  if (found === null || found === false) return { ok: false, error: "notFound" };
   refresh();
+  if (found === null || found === false) return { ok: false, error: "notFound" };
   return { ok: true };
 }
 
@@ -51,6 +53,8 @@ export async function saveItemAction(id: number | null, payload: ItemPayload): P
     const item = id === null ? await createItem(payload) : await updateItem(dbId.parse(id), payload, payload?.version ?? "");
     return item ? { ok: true, id: item.id } : { ok: false, errors: ["id"] };
   } catch (e) {
-    return itemSaveError(e);
+    const failed = itemSaveError(e);
+    if (!failed.ok && failed.errors.includes("categoryId")) refresh(); // 分类没了：下拉框换成还在的那些
+    return failed;
   }
 }
