@@ -33,7 +33,9 @@ async function run(branchId: number, op: () => Promise<unknown>): Promise<Tables
   try {
     result = await op();
   } catch (e) {
-    return tablesActionError(e);
+    const failed = tablesActionError(e);
+    refresh(); // 多半是别人刚改过：页面换成现在的样子，提示才对得上
+    return failed;
   }
   if (result === null || result === false) return { ok: false, error: "notFound" };
   refresh();

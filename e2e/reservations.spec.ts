@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
-import { authFile, E2E_DATABASE_URL } from "./env";
+import { ACCOUNTS, authFile, E2E_DATABASE_URL } from "./env";
 import { qrTokenOf, query } from "./db";
 import { guestPhone, openTable, raceBranchId, resetTable, timeButtons } from "./helpers";
 import { localeTag, msg } from "./i18n";
@@ -150,6 +150,47 @@ test.describe("轮询", () => {
     await expect(page.getByText(t("SessionExpired.body"))).toBeVisible();
     await expect(page.getByRole("button", { name: t("SessionExpired.action") })).toHaveAttribute("href", /login\?next=/);
     await expect(row).toBeVisible();
+  });
+});
+
+test.describe("登录过期", () => {
+  test.use({ storageState: authFile("manager-en"), viewport: { width: 1180, height: 820 } });
+  const t = (key: string) => msg("en", key);
+
+  test("看别的日期时登录过期：从提示条重新登录后回到那一天", async ({ page, context }) => {
+    await page.goto(`/branch/${branchId()}/reservations`);
+    await page.getByRole("button", { name: t("Reservations.nextDay"), exact: true }).click();
+    await expect(page).toHaveURL(/\?date=\d{4}-\d{2}-\d{2}$/);
+    const viewing = page.url();
+
+    await context.clearCookies(); // 登录真的失效；切回标签页立刻轮询一次，收到 401
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.getByRole("button", { name: t("SessionExpired.action"), exact: true }).click();
+    await page.getByLabel(t("Auth.email"), { exact: true }).fill(ACCOUNTS["manager-en"].email);
+    await page.getByLabel(t("Auth.password"), { exact: true }).fill(process.env.E2E_PASSWORD!);
+    await page.getByRole("button", { name: t("Auth.submit"), exact: true }).click();
+    await expect(page).toHaveURL(viewing);
+  });
+});
+
+test.describe("删区域撞上别人加桌", () => {
+  test.use({ storageState: authFile("manager-en"), viewport: { width: 1180, height: 820 } });
+
+  test.afterEach(async () => {
+    await query(`delete from dining_tables where area_id in (select id from dining_areas where name->>'en' = 'Doomed')`);
+    await query(`delete from dining_areas where name->>'en' = 'Doomed'`);
+  });
+
+  test("确认删区域时里面刚被加了桌：不删，页面换成最新的并说明还有几张", async ({ page }) => {
+    const [area] = await query<{ id: number }>(`insert into dining_areas (brand_id, branch_id, name, sort_order) values (1, $1, '{"en":"Doomed"}', 999) returning id`, [branchId()]);
+    await page.goto(`/branch/${branchId()}/settings/tables`);
+    await page.getByRole("tab", { name: /^Doomed/ }).click();
+    await page.getByRole("button", { name: msg("en", "TablesEditor.areaActions", { area: "Doomed" }), exact: true }).click();
+    await page.getByRole("menuitem", { name: msg("en", "TablesEditor.deleteArea"), exact: true }).click();
+    const dialog = page.getByRole("alert").filter({ has: page.getByRole("button", { name: msg("en", "TablesEditor.deleteArea"), exact: true }) });
+    await query(`insert into dining_tables (brand_id, branch_id, area_id, code, capacity_min, capacity_max, qr_token) values (1, $1, $2, 'ZZ9', 1, 2, 'e2e-doomed-area-token')`, [branchId(), area!.id]);
+    await dialog.getByRole("button", { name: msg("en", "TablesEditor.deleteArea"), exact: true }).click();
+    await expect(page.getByText(/^This area still has 1 table /)).toBeVisible();
   });
 });
 
