@@ -279,6 +279,39 @@ sudo ls -lh backups            # 看有哪些
 15 * * * * rsync -a /srv/panda-tably/backups/ user@backup-host:panda-tably-backups/
 ```
 
+### 部署前检查
+
+带迁移的版本，先在线上数据的副本上跑一遍迁移，再动正式库。在服务器上按顺序做（`dc` 的定义见「首次部署」第 3 步）：
+
+1. **要部署的提交 CI 全绿。** 记下线上版本号（`git rev-parse --short HEAD`），`git fetch` 后看这次带不带迁移和新环境变量：`git diff --stat HEAD origin/main -- drizzle .env.example compose.prod.yaml`。
+2. **磁盘够用**：`df -h /`，至少留出一个数据库加一套新镜像的空间。
+3. **现在备一份，并恢复到演练库**（不碰正式库，打印出每张表的行数，留着对照）：
+
+   ```bash
+   dc run --rm backup once
+   dc run --rm backup restore                      # 列出备份，取最新的文件名
+   dc run --rm backup restore <文件名> drill_check
+   ```
+
+4. **在演练库上跑新版本的迁移**：
+
+   ```bash
+   git pull && dc build                            # 只构建，网站照常运行
+   dc run --rm migrate sh -c 'DATABASE_URL="${DATABASE_URL%/panda_tably}/drill_check" node --import tsx scripts/migrate.mts'
+   ```
+
+   要看到「数据库迁移完成」。失败时整批迁移撤销，不用清理；先解决问题，不要继续升级。
+5. **对照行数**：下面的结果应和第 3 步一致（新表是 0 行，迁移记录变多）。对完删掉演练库。
+
+   ```bash
+   dc exec -T db psql -U panda -d drill_check -AtF ' ' -c "select tablename, (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from public.%I', tablename), false, true, '')))[1]::text from pg_tables where schemaname='public' order by 1"
+   dc exec -T db dropdb -U panda drill_check
+   ```
+
+6. **挑打烊后做「升级」**，做完检查：`curl` 健康接口返回 ok；员工能登录；看板、出单页能打开；扫一桌下一单、出菜、结账、关台。已经开着的点单页、看板、出单页让大家刷新一次。
+
+Windows 部署用 `deploy/windows/update.ps1`，它会停服务、备份、迁移、构建再启动；上面第 1、6 步同样适用。
+
 ### 升级
 
 ```bash
