@@ -1104,7 +1104,7 @@
     },
     "submitError": {
       "networkTitle": "连不上餐厅",
-      "networkBody": "请检查网络后再点一次发送，不会重复下单。",
+      "networkBody": "请检查网络后再点一次发送；还是发不出去就刷新页面。不会重复下单。",
       "otherTitle": "没能发送订单"
     },
     "sent": {
@@ -1133,6 +1133,7 @@
       "invalid": "这次请求出了点问题，请再试一次。",
       "network": "连不上餐厅，请再试一次。"
     },
+    "reload": "刷新页面",
     "notSeated": {
       "not_open": {
         "title": "这张桌现在还不能点菜",

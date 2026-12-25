@@ -93,6 +93,33 @@ test("服务器办了、回信丢了：自动重试不会多加一份、多下�
   }
 });
 
+test("加菜的请求一直没回应：提示里能刷新页面，刷新后照常点菜", async ({ page: staff, browser }) => {
+  test.setTimeout(90_000);
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  let hang = false;
+  try {
+    await openTable(staff, raceBranchId(), "R1");
+    // 下一个 server action 扣住不放、也不送到服务器：后面的请求都排在它后面。
+    await guest.route("**/t/**", (route) => {
+      if (!hang || !route.request().headers()["next-action"]) return route.fallback();
+      hang = false;
+    });
+    await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
+
+    hang = true;
+    await addBarley(guest).click();
+    await expect(guest.getByText(t("Guest.notice.network"), { exact: true })).toBeVisible({ timeout: 40_000 }); // 8 秒超时、重试两次
+    await guest.getByRole("button", { name: t("Guest.reload"), exact: true }).click();
+    await addBarley(guest).click();
+    await expect.poll(async () => (await inDatabase()).cart).toBe(1);
+  } finally {
+    await guest.unrouteAll({ behavior: "ignoreErrors" });
+    await phone.context.close();
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
 test("下单办成了、回信全丢了：网络恢复后自己对上账，不再让人「请再点一次发送」", async ({ page: staff, browser }) => {
   const phone = await guestPhone(browser);
   const guest = phone.page;

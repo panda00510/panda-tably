@@ -114,7 +114,8 @@ function Ordering({ token, sessionKey, branchName, tableCode, menu, initial, act
     const n = view.notice;
     if (!n || n.id === shownNotice.current) return;
     shownNotice.current = n.id;
-    toast.error(t(`notice.${n.kind}`, { seconds: n.seconds ?? 5, max: 50 }));
+    // 请求彻底卡住时，后面的 server action 会排在它后面发不出去，只有刷新能恢复（购物车在服务端，刷新不丢）。
+    toast.error(t(`notice.${n.kind}`, { seconds: n.seconds ?? 5, max: 50 }), n.kind === "network" ? { duration: 10_000, action: { label: t("reload"), onClick: () => location.reload() } } : undefined);
   }, [view.notice, t]);
 
   // 服务员处理完了：给个回音（不管弹层开没开）。
