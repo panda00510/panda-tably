@@ -45,8 +45,11 @@ export const tableSessions = pgTable(
     cartVersion: integer("cart_version").notNull().default(0),
     // 这一拨客人的点单页凭它认自己的会话（M7.4）：换了一拨客人后旧手机不能再动新购物车；关台后凭它看实收。不可猜。
     guestKey: uuid("guest_key").notNull().defaultRandom(),
+    // 员工开台请求的编号（M13）：回应丢了再发一次，认得出是同一次开台，不报「这桌已在用餐」。预订入座和历史数据为空。
+    requestKey: text("request_key"),
   },
   (t) => [
+    uniqueIndex("table_sessions_branch_request_key_uq").on(t.brandId, t.branchId, t.requestKey),
     uniqueIndex("table_sessions_one_live_per_table_uq").on(t.tableId).where(sql`${t.status} IN ('open', 'closed')`),
     index("table_sessions_table_idx").on(t.tableId, t.openedAt),
     // 经营看板按「门店 + 开台时间」数开台（M5.2）。
@@ -248,4 +251,22 @@ export const serviceRequests = pgTable(
     check("service_requests_resolution_valid", sql`${t.resolution} IS NULL OR ${t.resolution} IN ('done', 'cancelled', 'closed')`),
     check("service_requests_resolved_match", sql`(${t.resolvedAt} IS NULL) = (${t.resolution} IS NULL)`),
   ],
+);
+
+/**
+ * 叫服务员 / 撤回的顺序（M13）：每台手机（clientId）对每种请求记下办过的最大序号。
+ * 被浏览器中断的旧请求晚到时序号更小，直接忽略，不会把撤回过的呼叫又叫起来。
+ */
+export const serviceRequestMarks = pgTable(
+  "service_request_marks",
+  {
+    ...brandScope,
+    sessionId: integer("session_id")
+      .notNull()
+      .references(() => tableSessions.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<ServiceKind>().notNull(),
+    clientId: text("client_id").notNull(),
+    seq: integer("seq").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.sessionId, t.kind, t.clientId] })],
 );
