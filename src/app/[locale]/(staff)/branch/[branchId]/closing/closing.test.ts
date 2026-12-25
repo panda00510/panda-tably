@@ -8,12 +8,14 @@ import { login } from "@/modules/auth/service"; // eslint-disable-line no-restri
 import { cancelDish, closeWithoutPayment, correctPaymentMethod, generateBill, markBillPaid, seedDefaultTaxRules } from "@/modules/billing";
 import { billMethodChanges, bills, taxRules, unpaidClosures } from "@/modules/billing/schema"; // eslint-disable-line no-restricted-imports -- 测试查记录、清理数据
 import { createArea, createTable } from "@/modules/branch-tables";
+import { addToWaitlist, createReservation, getWaitlist, listReservationsOnDate } from "@/modules/reservation";
+import { reservations, waitlistEntries } from "@/modules/reservation/schema"; // eslint-disable-line no-restricted-imports -- 测试查营业日、清理数据
 import { diningTables, tableBlocks } from "@/modules/branch-tables/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createBranch, replaceWeeklyHours } from "@/modules/branches";
 import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createCategory, createItem, setItemActive, updateItem } from "@/modules/hq-menu";
 import { menuCategories, menuItems } from "@/modules/hq-menu/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
-import { addCartLine, listOrders, markLineServed, openTable, submitCart } from "@/modules/qr-ordering";
+import { addCartLine, closeSession, listOrders, markLineServed, openTable, submitCart } from "@/modules/qr-ordering";
 import { tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 
 // 日结（M8.3）：真实的登录会话、service 和数据库，只把 cookie 和跳转换成假的。测试库各文件共享：只建、只删自己的数据。
@@ -58,8 +60,8 @@ async function account(role: Staff["role"], branchId: number | null) {
 }
 
 /** 默认营业到凌晨 2 点的门店，默认税费（堂食：服务费 10%，GST 9% 含服务费）。 */
-async function newBranch(closesAt = "02:00") {
-  const b = await createBranch({ slug: `dc-${suffix}-${branchIds.length}`, name: { en: "Closing test", zh: "日结测试" } });
+async function newBranch(closesAt = "02:00", timezone?: string) {
+  const b = await createBranch({ slug: `dc-${suffix}-${branchIds.length}`, name: { en: "Closing test", zh: "日结测试" }, timezone });
   branchIds.push(b.id);
   await seedDefaultTaxRules(b.id);
   await replaceWeeklyHours(b.id, [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, opensAt: "18:00", closesAt })));
@@ -108,6 +110,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const sessions = sql`(select id from table_sessions where branch_id in (${sql.join(branchIds.map((id) => sql`${id}`), sql`, `)}))`;
+  await db.delete(reservations).where(inArray(reservations.branchId, branchIds));
   await db.delete(bills).where(inArray(bills.branchId, branchIds)); // 更正记录级联删除
   await db.execute(sql`delete from order_batches where session_id in ${sessions}`);
   await db.delete(tableSessions).where(inArray(tableSessions.branchId, branchIds)); // 核销记录级联删除
@@ -469,5 +472,75 @@ describe("random reconciliation", () => {
     expect(Object.fromEntries(m.charges.map((c) => [c.name, c.amountCents]))).toEqual(Object.fromEntries(takings.charges.map((c) => [c.name, c.amountCents])));
     expect(dash.dishes.filter((d) => dishIds.includes(d.itemId)).reduce((n, d) => n + d.revenueCents, 0)).toBe(want.subtotal);
     await db.delete(menuItems).where(inArray(menuItems.id, dishIds));
+  });
+});
+
+// 换日点前后两分钟。门店（洛杉矶）、服务器进程（UTC+14）、总部默认（新加坡）三个时区互不相同。
+// 营业 18:00–02:00：营业日 D 到次日 05:00（打烊后 3 小时）为止。
+describe("换日前后几分钟，每件事算进哪一天", () => {
+  const D = "2027-06-10";
+  const E = "2027-06-11";
+  const la = (day: string, time: string) => at(`${day}T${time}:00-07:00`); // 6 月是夏令时
+  const LAST = la(E, "04:58"); // 还算 D
+  const FIRST = la(E, "05:02"); // 已经是 E
+  const serverZone = process.env.TZ;
+  let b: B;
+
+  /** 在 when 这一刻开台；riceQty > 0 时点菜。 */
+  async function seatedAt(when: Date, riceQty: number) {
+    const t = await createTable(b.id, { areaId: b.areaId, code: `T${n++}`, capacityMax: 4 });
+    const s = await openTable(b.id, { tableId: t.id, partySize: 2 }, when);
+    if (riceQty === 0) return { sessionId: s.id, lineId: 0 };
+    const cart = await addCartLine(s.id, { itemId: rice, quantity: riceQty, clientKey: key() });
+    await submitCart(s.id, { expectedVersion: cart.version, idempotencyKey: key() });
+    return { sessionId: s.id, lineId: (await listOrders(s.id))[0]!.lines[0]!.id };
+  }
+
+  beforeAll(async () => {
+    process.env.TZ = "Pacific/Kiritimati";
+    b = await newBranch("02:00", "America/Los_Angeles");
+    await createTable(b.id, { areaId: b.areaId, code: "BOOK", capacityMax: 4 });
+    // 订座：次日 00:30 仍是 D 的营业时段；次日 18:00 开门是 E。
+    for (const [startAt, phone] of [[la(E, "00:30"), "+6583120001"], [la(E, "18:00"), "+6583120002"]] as const) {
+      const made = await createReservation({ branchId: b.id, startAt, partySize: 2, guestName: "Edge", phone, locale: "en", idempotencyKey: key() }, { now: la(D, "12:00") });
+      if (!made.ok) throw new Error(made.reason);
+    }
+    for (const when of [LAST, FIRST]) {
+      await pay(b, (await seatedAt(when, 1)).sessionId, "cash", when); // 开台、点单、收款
+      const written = await seatedAt(when, 2);
+      await cancel(b, written, 1, 2, when); // 退一份
+      await closeWithoutPayment(b.id, written.sessionId, { force: true, now: when }); // 另一份免单关台
+      await closeSession(b.id, (await seatedAt(when, 0)).sessionId, when); // 没点菜直接关台
+      await addToWaitlist(b.id, { name: "Edge", partySize: 2, phone: "", note: "", key: key() }, { now: when });
+    }
+  }, 60_000);
+  afterAll(() => {
+    if (serverZone === undefined) delete process.env.TZ;
+    else process.env.TZ = serverZone;
+  });
+
+  test.each([
+    [D, LAST, "00:30"],
+    [E, FIRST, "18:00"],
+  ])("%s：日结和看板只含这一天的事，数字一致", async (day, when, booked) => {
+    session.token = admin.token;
+    const closing = await loadClosing(b.id, day, la("2027-06-13", "12:00"));
+    expect(closing.bills.map((x) => x.paidAt)).toEqual([when.getTime()]);
+    expect(closing.cancellations.map((x) => x.at)).toEqual([when.getTime()]);
+    expect(closing.writeOffs.map((x) => x.at)).toEqual([when.getTime()]);
+    expect(closing.freeCloses).toBe(1);
+
+    const dashboard = await onDashboard(b.id, day);
+    expect(dashboard).toMatchObject({ paidBills: 1, revenueCents: closing.takings.totalCents, sessions: 3, covers: 6, bookings: 1 });
+
+    const list = await listReservationsOnDate(b.id, day);
+    expect(list.map((r) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "America/Los_Angeles" }).format(r.startAt))).toEqual([booked]);
+  });
+
+  test("候位记在登记那一刻的营业日，换日后名单里只剩新一天的", async () => {
+    const rows = await db.select({ day: waitlistEntries.businessDate }).from(waitlistEntries).where(eq(waitlistEntries.branchId, b.id)).orderBy(waitlistEntries.createdAt);
+    expect(rows.map((r) => r.day)).toEqual([D, E]);
+    expect((await getWaitlist(b.id, LAST)).entries).toHaveLength(1);
+    expect((await getWaitlist(b.id, FIRST)).entries).toHaveLength(1);
   });
 });
