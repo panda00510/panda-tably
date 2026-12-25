@@ -17,14 +17,14 @@ import {
   leaveWaitlist,
   listReservationsOnDate,
   markNoShow,
-  reservationDetailsInput,
+  reservationEditInput,
   seatFromWaitlist,
   seatReservation,
   updateReservationDetails,
   waitInput,
   type ManageActionResult,
   type ManageResult,
-  type ReservationDetails,
+  type ReservationEdit,
   type StaffBookingInput,
   type StaffBookingResult,
   type TableOption,
@@ -89,9 +89,9 @@ export async function noShowAction(branchId: number, date: string, id: number) {
 }
 
 /** 改人数 / 姓名 / 电话 / 备注（D12）。字段格式的精确校验在 service 的 zod，这里只拦明显不合规的入参并返回 invalid。 */
-export async function updateDetailsAction(branchId: number, date: string, id: number, details: ReservationDetails) {
+export async function updateDetailsAction(branchId: number, date: string, id: number, details: ReservationEdit) {
   await requireBranchAccess(branchId);
-  const ok = z.object({ id: idInput, details: reservationDetailsInput }).safeParse({ id, details });
+  const ok = z.object({ id: idInput, details: reservationEditInput }).safeParse({ id, details });
   return respond(branchId, date, ok.success ? await updateReservationDetails(branchId, ok.data.id, details) : "invalid");
 }
 

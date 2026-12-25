@@ -10,7 +10,7 @@ import type { Locale } from "@/i18n/routing";
 import { isAnonymisedPhone } from "@/lib/anonymised";
 import { zonedParts } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { isOpen, type ReservationActions, type ReservationDetails, type ReservationNotifies, type ReservationView, type TableOption } from "../manage-types";
+import { isOpen, type ReservationActions, type ReservationEdit, type ReservationNotifies, type ReservationView, type TableOption } from "../manage-types";
 import { BookingActions } from "./reservation-list";
 import { EditPanel, NewPanel, NotNotified, type Prefill } from "./reservation-forms";
 import { DatePicker } from "./slot-picker";
@@ -29,7 +29,7 @@ export type SheetState =
 export type SheetHandlers = {
   /** 代客订座成功：面板自己调了 server action，这里只收最新的当天列表。 */
   created: (rows: ReservationView[]) => void;
-  update: (r: ReservationView, details: ReservationDetails) => void;
+  update: (r: ReservationView, details: ReservationEdit) => void;
   changeTime: (r: ReservationView, startAt: number) => void;
   changeTable: (r: ReservationView, table: TableOption) => void;
   cancel: (r: ReservationView) => void;

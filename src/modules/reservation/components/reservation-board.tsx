@@ -23,7 +23,7 @@ import {
   type ManageReason,
   type ReservationActions,
   type ReservationBoardData,
-  type ReservationDetails,
+  type ReservationEdit,
   type ReservationNotifies,
   type ReservationView,
   type TableOption,
@@ -234,7 +234,7 @@ export function ReservationBoard({
       setRows(date, next);
       refresh();
     },
-    update: (r, details: ReservationDetails) => {
+    update: (r, details: ReservationEdit) => {
       setSheet(null);
       void run(r, (x) => applyDetails(x, r.id, details), () => actions.update(date, r.id, details)).then((res) => {
         if (!res) return;

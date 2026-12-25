@@ -24,6 +24,7 @@ import {
   seatReservation,
   updateTableGuarded,
   type ManageResult,
+  updateReservationDetails,
 } from "./manage";
 import { DEFAULT_BOOKING_RULES } from "./rules";
 import { reservations } from "./schema";
@@ -592,5 +593,26 @@ describe("TableInUseError stays what qr-ordering says it is", () => {
     const { branchId, tables } = await setup([2]);
     await openTable(branchId, { tableId: tables[0]!.id, durationMinutes: 30 }, at("18:00"));
     await expect(openTable(branchId, { tableId: tables[0]!.id, durationMinutes: 30 }, at("18:01"))).rejects.toBeInstanceOf(TableInUseError);
+  });
+});
+
+// 平板 A 打开编辑面板后，同事在平板 B 改过同一条预订；A 再保存时只该写自己改过的字段。
+describe("旧平板上改订座资料", () => {
+  test("只改姓名：同事刚改的人数和过敏备注不被盖掉", async () => {
+    const { branchId } = await setup([2, 4]);
+    const { reservation } = await book(branchId, "19:00");
+    const opened = { partySize: 2, guestName: "Alex Tan", phone: reservation.phone, note: "" };
+    succeeded(await updateReservationDetails(branchId, reservation.id, { ...opened, partySize: 4, note: "peanut allergy", opened }));
+    const saved = succeeded(await updateReservationDetails(branchId, reservation.id, { ...opened, guestName: "Alex Tan Jr", opened }));
+    expect(saved.reservation).toMatchObject({ guestName: "Alex Tan Jr", partySize: 4, note: "peanut allergy" });
+  });
+
+  test("两边改了同一个字段：以后保存的为准", async () => {
+    const { branchId } = await setup([2, 4]);
+    const { reservation } = await book(branchId, "19:00");
+    const opened = { partySize: 2, guestName: "Alex Tan", phone: reservation.phone, note: "" };
+    succeeded(await updateReservationDetails(branchId, reservation.id, { ...opened, note: "window", opened }));
+    const saved = succeeded(await updateReservationDetails(branchId, reservation.id, { ...opened, note: "booth", opened }));
+    expect(saved.reservation.note).toBe("booth");
   });
 });

@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { routing } from "@/i18n/routing";
 import { zonedParts } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import type { ReservationActions, ReservationDetails, ReservationView } from "../manage-types";
+import type { ReservationActions, ReservationDetails, ReservationEdit, ReservationView } from "../manage-types";
 import { normalizePhone } from "../phone";
 import { newIdempotencyKey } from "./booking-dates";
 import { DatePicker } from "./slot-picker";
@@ -136,15 +136,17 @@ export function NotNotified({ phone }: { phone: string }) {
 }
 
 /** 修改预订信息（人数 / 姓名 / 电话 / 备注）。人数变大而现在的桌坐不下时，服务端会在同一时段里重新挑桌。 */
-export function EditPanel({ r, onSave, onCancel }: { r: ReservationView; onSave: (d: ReservationDetails) => void; onCancel: () => void }) {
+export function EditPanel({ r, onSave, onCancel }: { r: ReservationView; onSave: (d: ReservationEdit) => void; onCancel: () => void }) {
   const t = useTranslations("Reservations");
   const uid = useId();
-  const [values, setValues] = useState({ guestName: r.guestName, phone: r.phone, partySize: String(r.partySize), note: r.note ?? "" });
+  // 打开面板时看到的值：轮询刷新 r 时它不变，服务端靠它分清哪些字段是这里改的。
+  const [opened] = useState<ReservationDetails>(() => ({ guestName: r.guestName, phone: r.phone, partySize: r.partySize, note: r.note ?? "" }));
+  const [values, setValues] = useState({ ...opened, partySize: String(opened.partySize) });
   const [errors, setErrors] = useState<Errors>({});
   const submit = () => {
     const c = check(values);
     setErrors(c.errors);
-    if (!c.bad) onSave(c.details);
+    if (!c.bad) onSave({ ...c.details, opened });
   };
   return (
     <form

@@ -194,6 +194,43 @@ test.describe("删区域撞上别人加桌", () => {
   });
 });
 
+test.describe("旧平板上改订座资料", () => {
+  test.use({ storageState: authFile("manager-en"), viewport: { width: 1180, height: 820 } });
+  const t = (key: string) => msg("en", key);
+
+  test("编辑面板开着时同事加了备注、改了人数：这边只改姓名，保存后两样都还在", async ({ page }) => {
+    const name = `E2E stale ${Date.now() % 100000}`;
+    await page.goto(`/branch/${branchId()}/reservations`);
+    await page.getByRole("button", { name: t("Reservations.views.timeline"), exact: true }).click();
+    const row = page.locator("[data-table]").first();
+    await row.locator("[data-gap]").last().click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByLabel(t("Reservations.form.name"), { exact: true }).fill(name);
+    await sheet.getByLabel(t("Reservations.form.phone"), { exact: true }).fill(phone());
+    await sheet.locator('button[type="submit"]:not([disabled])').click();
+    const block = row.locator("[data-booking]").filter({ hasText: name });
+    await block.click();
+    await sheet.getByRole("button", { name: t("Reservations.more"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("Reservations.editDetails"), exact: true }).click();
+    const nameBox = sheet.getByLabel(t("Reservations.form.name"), { exact: true });
+    await expect(nameBox).toHaveValue(name);
+
+    // 「同事」在另一台平板上改了同一条。
+    await query("update reservations set note = 'peanut allergy', party_size = 1 where guest_name = $1", [name]);
+    await nameBox.fill(`${name} Jr`);
+    await sheet.getByRole("button", { name: t("Reservations.edit.submit"), exact: true }).click();
+    const saved = () => query<{ note: string | null; party_size: number }>("select note, party_size from reservations where guest_name = $1", [`${name} Jr`]);
+    await expect.poll(saved).toEqual([{ note: "peanut allergy", party_size: 1 }]);
+
+    // 撤销预订，还原给后面的用例。
+    await block.click();
+    await sheet.getByRole("button", { name: t("Reservations.more"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("Reservations.cancel"), exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: t("Reservations.cancelAction"), exact: true }).click();
+    await expect(block).toHaveCount(0);
+  });
+});
+
 test.describe("权限", () => {
   test.use({ storageState: authFile("manager-en") });
 

@@ -68,6 +68,9 @@ export type TableOption = { id: number; code: string; capacityMax: number; areaN
 /** 员工填的预订信息（新建 / 修改共用）。phone 是员工输入的原样文本，服务端归一成 E.164。 */
 export type ReservationDetails = { partySize: number; guestName: string; phone: string; note: string };
 
+/** 改资料时连同打开面板时看到的值一起送上去，服务端只写改过的字段。 */
+export type ReservationEdit = ReservationDetails & { opened?: ReservationDetails };
+
 /** 员工代客订座的入参：详情 + 时间 + 通知语种 + 防连点的键（界面每次打开面板生成一个）。 */
 export type StaffBookingInput = ReservationDetails & { startAt: number; locale: string; key: string; /** 时间轴上点了某张桌的空档：就订这张。 */ tableId?: number };
 
@@ -81,7 +84,7 @@ export type ReservationActions = {
   /** 员工代客订座（电话订座，D12）。 */
   create: (date: string, input: StaffBookingInput) => Promise<StaffBookingResult>;
   /** 改人数 / 姓名 / 电话 / 备注。 */
-  update: (date: string, id: number, details: ReservationDetails) => Promise<ManageActionResult>;
+  update: (date: string, id: number, details: ReservationEdit) => Promise<ManageActionResult>;
   /** 新建面板：某天员工口径下某人数能订的起点（毫秒）。 */
   slotsForNew: (date: string, partySize: number) => Promise<number[]>;
   seat: (date: string, id: number) => Promise<ManageActionResult>;

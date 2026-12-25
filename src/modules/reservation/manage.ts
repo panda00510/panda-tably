@@ -166,6 +166,8 @@ export const reservationDetailsInput = z.object({
   phone: phoneField,
   note: noteField,
 });
+/** 员工改资料的入参：opened = 打开编辑面板时看到的值。 */
+export const reservationEditInput = reservationDetailsInput.extend({ opened: reservationDetailsInput.optional() });
 
 /**
  * 改人数 / 姓名 / 电话 / 备注（只有已确认、还没入座的预订可以改，别的状态 bad_state）。
@@ -174,15 +176,19 @@ export const reservationDetailsInput = z.object({
  *   占桌的时间不变，所以不需要重新校验营业时间和提前量。
  * - 姓名 / 电话变了：会员按新号码 upsert（同一个事务）；原来那个号码的会员记录保留（那是历史）。不发通知（改的是客人资料，不是时间）。
  * - 什么都没变 → changed = false。
+ * - 带了 opened：只写员工真改过的字段。没动过的保持现值——别的平板可能在这期间改过（比如刚加了过敏备注）。
+ *   两边改了同一个字段，以后保存的为准。
  */
 export async function updateReservationDetails(branchId: number, id: number, rawInput: unknown): Promise<ManageResult> {
-  const input = reservationDetailsInput.parse(rawInput);
+  const { opened, ...next } = reservationEditInput.parse(rawInput);
   const tables = await listTables(branchId);
   try {
     return await db.transaction(async (tx) => {
       const r = await lockReservation(tx, branchId, id);
       if (!r) return reject("not_found");
       if (r.status !== "confirmed") return reject("bad_state");
+      const pick = <K extends keyof typeof next>(k: K) => (opened && next[k] === opened[k] ? (r[k] as (typeof next)[K]) : next[k]);
+      const input = { partySize: pick("partySize"), guestName: pick("guestName"), phone: pick("phone"), note: pick("note") };
       if (r.partySize === input.partySize && r.guestName === input.guestName && r.phone === input.phone && r.note === input.note) return done(r, false);
 
       if (r.partySize !== input.partySize) {
