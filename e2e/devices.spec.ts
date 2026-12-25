@@ -46,6 +46,13 @@ async function expectReachableWithKeyboard(page: Page, ...targets: Locator[]) {
 const expectScrollLocked = (page: Page) =>
   expect.poll(() => page.evaluate(() => [document.documentElement, document.body].some((el) => getComputedStyle(el).overflowY === "hidden"))).toBe(true);
 
+/**
+ * 弹层滑入完毕。还在滑的时候点里面的东西，慢机器上这一下可能不生效
+ * （CI 的 Linux WebKit 上点「Steamed」没选上，加入购物车一直是灰的；本机复现不了）。
+ */
+const sheetSettled = (sheet: Locator) =>
+  expect.poll(() => sheet.evaluate((el) => !el.hasAttribute("data-starting-style") && el.getAnimations().length === 0)).toBe(true);
+
 /** 另开一个带员工登录态的页面（和被测设备同一个引擎）。 */
 async function staffPage(browser: Browser, origin: string) {
   const context = await browser.newContext({ storageState: authFile("manager-en"), baseURL: origin, ignoreHTTPSErrors: true });
@@ -104,8 +111,11 @@ test("@phone 扫码 → 选规格写备注 → 购物车 → 下单 → 看进�
 
     await button(page, t("Guest.add", { name: rice })).tap();
     await expectScrollLocked(page);
+    await sheetSettled(sheet);
     await sheet.getByText("Steamed", { exact: true }).tap();
+    await expect(sheet.getByRole("radio", { name: "Steamed" })).toBeChecked();
     await sheet.getByText("Braised egg", { exact: true }).tap();
+    await expect(sheet.getByRole("checkbox", { name: "Braised egg" })).toBeChecked();
     const note = sheet.getByLabel(t("Guest.noteLabel"));
     await note.fill("less chilli");
     await expectPhoneReady(page, "dish sheet");
@@ -130,6 +140,7 @@ test("@phone 扫码 → 选规格写备注 → 购物车 → 下单 → 看进�
     await expect(sheet).toBeHidden();
 
     await button(page, t("Guest.service.open")).tap();
+    await sheetSettled(sheet);
     await button(sheet, t("Guest.service.callLabel", { what: t("Guest.service.kind.water") })).tap();
     await expect(sheet.getByText(t("Guest.service.onTheWay"), { exact: true })).toBeVisible();
     await shot(page, "service");
@@ -168,6 +179,7 @@ test("@phone 返回键关掉弹层，不留没反应的返回", async ({ page, b
   const open = async (which: keyof typeof openers) => {
     await openers[which]();
     await expect(sheet).toBeVisible();
+    await sheetSettled(sheet);
   };
   try {
     await page.goto(menu);
@@ -264,6 +276,7 @@ test("@tablet 登录 → 开台 → 出单（全屏、提示音）→ 收款 →
 
   const code = await freeTableCode(page);
   await tableCard(page, code, "free").getByRole("button", { name: t("FloorBoard.open"), exact: true }).tap();
+  await sheetSettled(page.getByRole("dialog"));
   await page.getByRole("dialog").getByRole("button", { name: t("FloorBoard.openAction"), exact: true }).tap();
   await expect(tableCard(page, code, "dining")).toBeVisible();
   await shot(page, "floor");
@@ -275,6 +288,7 @@ test("@tablet 登录 → 开台 → 出单（全屏、提示音）→ 收款 →
     await phone.goto(`/t/${await qrTokenOf(branchId(), code)}`);
     await button(phone, t("Guest.add", { name: "Barley Water" })).tap();
     await phone.getByRole("button", { name: t("Guest.viewCart") }).tap();
+    await sheetSettled(phone.getByRole("dialog"));
     await button(phone.getByRole("dialog"), t("Guest.send")).tap();
     await expect(phone.getByRole("status").filter({ hasText: t("Guest.sent.title", { seq: 1 }) })).toBeVisible();
     await guest.close();
