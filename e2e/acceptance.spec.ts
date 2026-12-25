@@ -92,8 +92,8 @@ test("超长内容不撑破页面，日期和提示不被截断（长地址、�
     const uncut = (selector: string) => hq.locator(selector).evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
     await hq.setViewportSize({ width: 667, height: 375 });
     await hq.goto("/hq/members");
-    await expect(hq.locator("a[href*='/hq/members/']").first()).toBeVisible();
-    expect(await uncut("a[href*='/hq/members/'] > span.truncate"), "会员列表日期").toEqual([]);
+    await expect(hq.locator("[data-last-visit]").first()).toBeVisible();
+    expect(await uncut("[data-last-visit]"), "会员列表日期").toEqual([]);
     await hq.setViewportSize({ width: 1280, height: 800 });
     const [{ id } = { id: 0 }] = await query<{ id: number }>("select m.id from members m join reservations r on r.phone = m.phone where r.status = 'completed' limit 1");
     await hq.goto(`/hq/members/${id}`);

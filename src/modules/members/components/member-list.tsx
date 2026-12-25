@@ -68,7 +68,8 @@ export function MemberList({ rows, query }: { rows: MemberRow[]; query: string }
                 <Metric value={m.bookings} />
                 <Metric value={m.arrivals} />
                 <Metric value={m.noShows} warn />
-                <span className="hidden truncate text-sm text-muted-foreground sm:block">{last}</span>
+                {/* 放不下就换行：各系统字体宽度不同，定多宽的列都可能截掉年份。 */}
+                <span data-last-visit className="hidden text-sm text-muted-foreground sm:block">{last}</span>
                 <ChevronRight aria-hidden className="hidden size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none sm:block" />
               </Link>
             </li>
