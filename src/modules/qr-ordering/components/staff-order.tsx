@@ -125,13 +125,16 @@ export function StaffOrderPicker({
     setDraft(next);
   };
 
+  // 出错提示放顶部：宽屏默认在左下角，平板横屏上会盖住这个面板的「返回」。
+  const fail = (message: string) => toast.error(message, { position: "top-center" });
+
   const send = async () => {
     setSending(true);
     keep({ ...draft, locked: true });
     const input = { idempotencyKey: draft.key, items: picks.map(({ itemId, options, quantity, note }) => ({ itemId, options, quantity, note })) };
     const r = await retrying(() => actions.submit(sessionId, input)).catch(() => null);
     setSending(false);
-    if (!r) return void toast.error(t("errors.network"));
+    if (!r) return void fail(t("errors.network"));
     keep({ ...draft, locked: false }); // 有明确结果了
     if (r.ok) {
       drafts.delete(sessionId);
@@ -144,9 +147,9 @@ export function StaffOrderPicker({
       change((list) => list.map((p) => ({ ...p, why: why.get(p.id) })));
       setShowPicks(true);
       void loadMenu();
-      return void toast.error(t("errors.unavailable"));
+      return void fail(t("errors.unavailable"));
     }
-    toast.error(t(`errors.${r.reason}`));
+    fail(t(`errors.${r.reason}`));
   };
 
   const dish = dishId === null ? null : (dishes.get(dishId) ?? null);

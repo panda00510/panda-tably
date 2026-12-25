@@ -186,7 +186,13 @@ export function BranchForm({ mode, initial, locales, timeZones, action, cancelHr
       {mode === "create" && copySources.length > 0 && (
         <FormSection wide title={t("copyTitle")} description={t("copyHint")}>
           <FormField id="copyFrom" label={t("copyFrom")} className="max-w-sm">
-            <select id="copyFrom" name="copyFrom" defaultValue="" className={selectClass}>
+            <select
+              key={value("copyFrom", "")} // 同时区：提交出错后不能跳回「不复制」，否则重试建出的店没带上设置
+              id="copyFrom"
+              name="copyFrom"
+              defaultValue={value("copyFrom", "")}
+              className={selectClass}
+            >
               <option value="">{t("copyNone")}</option>
               {copySources.map((b) => (
                 <option key={b.id} value={b.id}>

@@ -75,6 +75,18 @@ test.describe("总部管理员", () => {
     await expect(page.getByText(msg("en", "Members.noMatchTitle", { query }))).toBeVisible();
   });
 
+  test("新建门店提交出错后，「复制自」还停在选的那家", async ({ page }) => {
+    await page.goto("/hq/branches/new");
+    const source = page.getByLabel(msg("en", "BranchForm.copyFrom"), { exact: true });
+    await source.selectOption({ index: 1 });
+    const picked = await source.inputValue();
+    await page.getByLabel("Booking link name").fill("chinatown"); // 已被占用
+    await page.getByLabel("Name in English").fill("Duplicate");
+    await page.getByRole("button", { name: msg("en", "BranchForm.create"), exact: true }).click();
+    await expect(page.getByText(msg("en", "BranchForm.errors.slugTaken"), { exact: true })).toBeVisible();
+    await expect(source).toHaveValue(picked);
+  });
+
   test("员工编辑面板：别人刚改过就不保存，填的内容留着，能载入最新内容", async ({ page }) => {
     const branchId = Number(process.env.E2E_BRANCH_ID);
     await query("insert into staff_users (email, name, password_hash, role, branch_id, locale) values ($1, $2, 'x', 'branch_manager', $3, 'en')", ["stale@e2e.test", "Stale Panel", branchId]);

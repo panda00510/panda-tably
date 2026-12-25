@@ -2,7 +2,7 @@
 
 import { ArrowLeft, ArrowRight, Clock, MapPin, Users } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useBackClose } from "@/components/use-back-close";
 import { Input } from "@/components/ui/input";
@@ -100,6 +100,23 @@ export function BookingFlow({
     return () => clearInterval(id);
   }, [retryAt]);
   const waitMs = Math.max(0, retryAt - now);
+
+  // Next 把离开的页面连同状态留在后台：订成功跳走时清掉表单，不然按返回或「再订一次」看到的是上次填的内容和一直灰着的按钮。
+  // 在页面藏起来时清（layout effect 的清理），跳转过程中不会闪回第 1 步。
+  useLayoutEffect(
+    () => () => {
+      if (!leaving.current) return;
+      leaving.current = false;
+      setBooking(null);
+      setWanted(null);
+      setName("");
+      setPhone("");
+      setNote("");
+      setNoteOpen(false);
+      setSubmitting(false);
+    },
+    [],
+  );
 
   const pick = (iso: string) => {
     setWanted(iso);

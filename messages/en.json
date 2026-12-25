@@ -1895,7 +1895,7 @@
     "loadFailed": "Couldn't load the menu.",
     "retry": "Try again",
     "errors": {
-      "network": "Couldn't send. Your picks are kept; tap again.",
+      "network": "No reply yet. Your picks are kept; send again.",
       "unavailable": "Some dishes can't be ordered right now. Nothing was sent.",
       "closed": "This table's bill is paid or the table is closed.",
       "not_found": "This table session no longer exists.",

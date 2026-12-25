@@ -269,6 +269,10 @@ test.describe("只有一张桌的门店（总部账号）", () => {
       await send.click();
       await expect(page.getByText(t("StaffOrder.errors.network"), { exact: true })).toBeVisible();
       net.on = false;
+      // 平板横屏上提示不能盖住「返回」（提示滑入要一点时间，等它停稳再量）。
+      await page.waitForTimeout(600);
+      const back = panel.getByRole("button", { name: t("StaffOrder.back"), exact: true });
+      expect(await back.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })).toBe(true);
       await expect(panel.getByText(t("StaffOrder.locked"), { exact: true })).toBeVisible();
       await expect(barley).toBeDisabled();
 

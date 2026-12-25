@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { Client } from "pg";
 import { authFile, E2E_DATABASE_URL } from "./env";
+import { guestPhone, timeButtons } from "./helpers";
 import { localeTag, msg } from "./i18n";
 
 // 订座管理（M7.5）：时间轴点空档订座、候位登记 → 入座。做完都撤销，桌态还原给后面的用例。
@@ -161,5 +162,30 @@ test.describe("权限", () => {
     await db.end();
     const response = await page.goto(`/branch/${rows[0]!.id}/reservations`);
     expect(response?.status()).toBe(403);
+  });
+});
+
+test.describe("食客订座页", () => {
+  // Next 保留离开过的页面：订成功后再回来必须是空白的第 1 步，不是上次的表单和灰着的按钮。
+  test("订成功后点「再订一次」或按返回，回到空白的第 1 步，能接着订", async ({ browser }) => {
+    const { context, page } = await guestPhone(browser);
+    const times = timeButtons(page);
+    const confirm = page.getByRole("button", { name: msg("en", "Booking.confirm"), exact: true });
+    const name = page.getByLabel(msg("en", "Booking.name"), { exact: true });
+    const book = async () => {
+      await times.nth(3).click();
+      await expect(name).toHaveValue("");
+      await name.fill("E2E again");
+      await page.getByLabel(msg("en", "Booking.phone"), { exact: true }).fill(phone());
+      await confirm.click();
+      await expect(page).toHaveURL(/\/book\/r\//);
+    };
+    await page.goto("/book/e2e-busy");
+    await book();
+    await page.getByRole("link", { name: msg("en", "Booking.success.again"), exact: true }).click();
+    await book();
+    await page.goBack();
+    await book();
+    await context.close();
   });
 });
