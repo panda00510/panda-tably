@@ -87,8 +87,8 @@ describe("PollGate", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
-  test("an action that hangs shows offline after 8 seconds, and polling stays paused", async () => {
-    const { fetch } = hangingFetch();
+  test("an action that hangs shows offline after 8 seconds and polling resumes; its return discards older polls", async () => {
+    const { fetch, calls } = hangingFetch();
     const { gate: g, report, apply } = gate();
     let finish!: (v: string) => void;
     const action = g.act(() => new Promise<string>((resolve) => (finish = resolve)));
@@ -96,9 +96,36 @@ describe("PollGate", () => {
     expect(fetch).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(POLL_TIMEOUT_MS);
     expect(report).toHaveBeenCalledWith("offline");
+
+    const during = g.poll("/x", apply);
+    calls[0]!({ n: 1 });
+    await during;
+    expect(apply).toHaveBeenCalledWith({ n: 1 }); // 挂着的时候厨房照样收得到新单
+
+    const early = g.poll("/x", apply);
     finish("late");
     expect(await action).toBe("late");
+    expect(fetch).toHaveBeenCalledTimes(3); // 回来后马上再对一次账
+    calls[1]!({ n: 2 });
+    calls[2]!({ n: 3 });
+    await early;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(apply.mock.calls).toEqual([[{ n: 1 }], [{ n: 3 }]]);
     expect(g.inflight).toBe(0);
+  });
+
+  test("a slow action is counted down once: another one still in flight keeps polling paused", async () => {
+    const { fetch } = hangingFetch();
+    const { gate: g, apply } = gate();
+    let finish!: () => void;
+    const slow = g.act(() => new Promise<void>((resolve) => (finish = resolve)));
+    await vi.advanceTimersByTimeAsync(POLL_TIMEOUT_MS);
+    void g.act(() => new Promise<void>(() => {}));
+    finish();
+    await slow;
+    expect(g.inflight).toBe(1);
+    await g.poll("/x", apply);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   test("an action that answers in time says nothing; one that throws returns null", async () => {

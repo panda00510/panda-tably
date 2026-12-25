@@ -20,6 +20,17 @@ export const timeButtons = (page: Page, locale: Locale = "en") => page.getByRole
 export const tableCard = (staff: Page, code: string, state: "free" | "dining" | "cleaning", locale: Locale = "en") =>
   staff.getByRole("article", { name: `${code}, ${msg(locale, `TableStatus.${state}`)}` });
 
+/** `on` 打开后：匹配地址上的 server action 照常送到服务器，回应扔掉（弱网下「办成了但没收到回信」）。 */
+export async function loseReplies(page: Page, pattern: string) {
+  const net = { on: false };
+  await page.route(pattern, async (route) => {
+    if (!net.on || !route.request().headers()["next-action"]) return route.fallback();
+    await route.fetch();
+    await route.abort("failed");
+  });
+  return net;
+}
+
 /** 看板上给空桌开台。 */
 export async function openTable(staff: Page, branchId: number, code: string) {
   await staff.goto(`/branch/${branchId}`);

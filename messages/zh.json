@@ -1204,7 +1204,12 @@
       "paid": "已付"
     },
     "lineCancelled": "已取消",
-    "lineCancelledSome": "已取消 {count} 份"
+    "lineCancelledSome": "已取消 {count} 份",
+    "newVisit": {
+      "title": "开始新的一餐？",
+      "body": "这台手机上次在这张桌点的那一餐已经结束，现在桌上是新的一单。只有你现在就坐在这张桌，才继续。",
+      "enter": "我就在这桌，开始点单"
+    }
   },
   "Reservations": {
     "title": "订座管理",
@@ -1895,7 +1900,8 @@
       "closed": "这桌已结账或已关台。",
       "not_found": "这桌的就餐记录不存在了。",
       "invalid": "检查一下份数和备注后再试。"
-    }
+    },
+    "locked": "还没收到回音，这一单可能已经下到厨房了。请原样再发一次，不会重复下单；发成功后才能改菜。"
   },
   "Closing": {
     "title": "日结",

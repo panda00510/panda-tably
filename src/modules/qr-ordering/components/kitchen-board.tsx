@@ -135,6 +135,15 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
     [gate, receive, t],
   );
 
+  // 同一个位置的连点只算第一下，整块板共用：版面一动，第二下会落在别的按钮（可能是别的桌）上。键盘操作不受影响。
+  const lastTap = useRef<Tap | null>(null);
+  const firstTap = (e: React.MouseEvent) => {
+    const tap: Tap = { at: e.timeStamp, x: e.clientX, y: e.clientY, detail: e.detail };
+    if (isRepeatTap(lastTap.current, tap)) return false;
+    lastTap.current = tap;
+    return true;
+  };
+
   const serve = (ticket: KitchenTicket) => run(ticket, `t${ticket.id}`, (s) => applyServed(s, ticket.id, Date.now() + offset.current), () => actions.markServed(ticket.id));
   const undo = (ticket: KitchenTicket) => run(ticket, `t${ticket.id}`, (s) => applyUndo(s, ticket.id), () => actions.undo(ticket.id));
   const toggleLine = (ticket: KitchenTicket, line: KitchenLine) => {
@@ -207,9 +216,9 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
                 ageMs={clock - ticket.createdAt}
                 busy={busy}
                 full={full}
-                onServe={() => void serve(ticket)}
-                onLine={(line) => void toggleLine(ticket, line)}
-                onAcknowledge={(line) => void acknowledge(ticket, line)}
+                onServe={(e) => firstTap(e) && void serve(ticket)}
+                onLine={(line, e) => firstTap(e) && void toggleLine(ticket, line)}
+                onAcknowledge={(line, e) => firstTap(e) && void acknowledge(ticket, line)}
               />
             </li>
           ))}
@@ -239,7 +248,7 @@ export function KitchenBoard({ initial, pollUrl, actions }: { initial: KitchenSt
               <ul className="space-y-2">
                 {state.served.map((ticket) => (
                   <li key={ticket.id}>
-                    <ServedRow ticket={ticket} ageMs={clock - (ticket.servedAt ?? clock)} busy={busy.includes(`t${ticket.id}`)} onUndo={() => void undo(ticket)} />
+                    <ServedRow ticket={ticket} ageMs={clock - (ticket.servedAt ?? clock)} busy={busy.includes(`t${ticket.id}`)} onUndo={(e) => firstTap(e) && void undo(ticket)} />
                   </li>
                 ))}
               </ul>
@@ -267,9 +276,9 @@ function TicketCard({
   ageMs: number;
   busy: string[];
   full: boolean;
-  onServe: () => void;
-  onLine: (line: KitchenLine) => void;
-  onAcknowledge: (line: KitchenLine) => void;
+  onServe: (e: React.MouseEvent) => void;
+  onLine: (line: KitchenLine, e: React.MouseEvent) => void;
+  onAcknowledge: (line: KitchenLine, e: React.MouseEvent) => void;
 }) {
   const t = useTranslations("Kitchen");
   const td = useTranslations("Duration");
@@ -281,13 +290,6 @@ function TicketCard({
   const counted = ticket.lines.filter((l) => l.quantity > 0);
   const done = counted.filter((l) => l.servedAt !== null).length;
   const pending = ticket.lines.some(toServe);
-  // 出一道后这行收矮、下面的菜上移：同一个位置紧接着的第二下是连点，忽略，免得把下一道也标成已出。
-  const lastTap = useRef<Tap | null>(null);
-  const tapLine = (line: KitchenLine, tap: Tap) => {
-    if (isRepeatTap(lastTap.current, tap)) return;
-    lastTap.current = tap;
-    onLine(line);
-  };
   return (
     <article className={cn("relative flex flex-col overflow-hidden rounded-2xl border-2 bg-card shadow-sm", style.card)}>
       <span aria-hidden className={cn("h-1.5 w-full", style.bar)} />
@@ -311,9 +313,9 @@ function TicketCard({
       <ul className="divide-y divide-border/60">
         {ticket.lines.map((line) => (
           <Fragment key={line.id}>
-            {line.unseen && <CancelNotice line={line} full={full} busy={busy.includes(`c${line.id}`)} onAcknowledge={() => onAcknowledge(line)} />}
+            {line.unseen && <CancelNotice line={line} full={full} busy={busy.includes(`c${line.id}`)} onAcknowledge={(e) => onAcknowledge(line, e)} />}
             {line.quantity > 0 ? (
-              <TicketLine line={line} full={full} busy={busy.includes(`l${line.id}`)} onToggle={(e) => tapLine(line, { at: e.timeStamp, x: e.clientX, y: e.clientY, detail: e.detail })} />
+              <TicketLine line={line} full={full} busy={busy.includes(`l${line.id}`)} onToggle={(e) => onLine(line, e)} />
             ) : (
               !line.unseen && <CancelledLine line={line} full={full} />
             )}
@@ -334,7 +336,7 @@ function TicketCard({
 }
 
 /** 刚退掉、厨房还没看到的菜：红条写清退了几份和原因，点「知道了」收起。 */
-function CancelNotice({ line, full, busy, onAcknowledge }: { line: KitchenLine; full: boolean; busy: boolean; onAcknowledge: () => void }) {
+function CancelNotice({ line, full, busy, onAcknowledge }: { line: KitchenLine; full: boolean; busy: boolean; onAcknowledge: (e: React.MouseEvent) => void }) {
   const t = useTranslations("Kitchen");
   const tr = useTranslations("CancelReason");
   const locale = useLocale() as Locale;
@@ -450,7 +452,7 @@ function LineBody({ line, big, full }: { line: KitchenLine; big?: boolean; full?
   );
 }
 
-function ServedRow({ ticket, ageMs, busy, onUndo }: { ticket: KitchenTicket; ageMs: number; busy: boolean; onUndo: () => void }) {
+function ServedRow({ ticket, ageMs, busy, onUndo }: { ticket: KitchenTicket; ageMs: number; busy: boolean; onUndo: (e: React.MouseEvent) => void }) {
   const t = useTranslations("Kitchen");
   const td = useTranslations("Duration");
   const locale = useLocale() as Locale;

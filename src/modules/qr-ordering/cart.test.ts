@@ -134,6 +134,22 @@ describe("cart", () => {
     expect((await getCart(session.id)).lines).toHaveLength(1);
   });
 
+  test("an add retried after someone else sent the cart does not put the dish back", async () => {
+    const { session } = await setup();
+    const clientKey = key();
+    const cart = await addCartLine(session.id, { itemId: tea, clientKey });
+    await submitCart(session.id, { expectedVersion: cart.version, idempotencyKey: key() });
+    expect((await addCartLine(session.id, { itemId: tea, clientKey })).lines).toEqual([]);
+  });
+
+  test("retrying the add of the 50th line succeeds instead of saying the cart is full", async () => {
+    const { session } = await setup();
+    for (let i = 0; i < 49; i++) await addCartLine(session.id, { itemId: tea, clientKey: key() });
+    const clientKey = key();
+    await addCartLine(session.id, { itemId: tea, clientKey });
+    await expect(addCartLine(session.id, { itemId: tea, clientKey })).resolves.toMatchObject({ lines: { length: 50 } });
+  });
+
   test("two phones adding at once never overwrite each other", async () => {
     const { session } = await setup();
     await Promise.all(Array.from({ length: 8 }, (_, i) => addCartLine(session.id, { itemId: tea, quantity: (i % 3) + 1, clientKey: key() })));

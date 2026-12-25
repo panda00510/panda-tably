@@ -97,7 +97,7 @@ export const cartLines = pgTable(
 );
 
 /**
- * 已执行过的「数量增减」：(session_id, change_key) 唯一。增减不是幂等操作，网络重试同一个 key 时靠它只算一次。
+ * 已执行过的购物车改动（加行的 clientKey、数量增减的 changeKey）：(session_id, change_key) 唯一，网络重试同一个 key 时只算一次。
  * 随会话级联删除；只存 key，量很小。
  */
 export const cartChanges = pgTable(

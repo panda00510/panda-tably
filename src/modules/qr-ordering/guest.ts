@@ -32,7 +32,7 @@ import type {
   GuestSetQuantityResult,
   GuestSubmitResult,
 } from "./guest-types";
-import { SERVICE_KINDS } from "./guest-types";
+import { menuShape, SERVICE_KINDS } from "./guest-types";
 import { listGuestRequests, setServiceRequest } from "./requests";
 import { tableSessions } from "./schema";
 
@@ -109,7 +109,7 @@ export async function getGuestState(sessionId: number, branchId: number): Promis
   const loading = getBranchMenu(branchId, { forGuests: true });
   const [cart, orders, menu, requests] = await Promise.all([getCart(sessionId, loading), listOrders(sessionId), loading, listGuestRequests(sessionId)]);
   const availability: GuestAvailability = menu.flatMap((c) => c.items.map((i): [number, 0 | 1, number] => [i.id, i.soldOut ? 1 : 0, i.effectivePriceCents]));
-  return { cart: toGuestCart(cart), orders: toGuestOrders(orders), availability, requests };
+  return { cart: toGuestCart(cart), orders: toGuestOrders(orders), availability, requests, menu: menuShape(menu) };
 }
 
 type Ctx = { sessionId: number; branchId: number };

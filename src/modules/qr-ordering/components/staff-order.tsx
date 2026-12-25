@@ -25,7 +25,8 @@ export type StaffOrderActions = {
 };
 
 type Pick = StaffOrderItem & { id: string; why?: "unavailable" | "soldOut" | "badOptions" };
-type Draft = { picks: Pick[]; key: string };
+/** locked：发出去了但还没拿到明确结果（可能已经下到厨房），只能原样重发。 */
+type Draft = { picks: Pick[]; key: string; locked?: boolean };
 
 // 没发出去的挑选按会话留着：面板误关了再打开还在；网络失败后重发用同一个幂等键，不会下两次。
 const drafts = new Map<number, Draft>();
@@ -67,8 +68,8 @@ export function StaffOrderPicker({
     if (picks.length > 0) drafts.set(sessionId, draft);
     else drafts.delete(sessionId);
   }, [sessionId, draft, picks.length]);
-  /** 改了内容 = 换一单，换新的幂等键。 */
-  const change = (next: (picks: Pick[]) => Pick[]) => setDraft((d) => ({ picks: next(d.picks), key: newKey() }));
+  /** 改了内容 = 换一单，换新的幂等键。锁着的时候不给改：换了键，前面那单会再下一遍。 */
+  const change = (next: (picks: Pick[]) => Pick[]) => setDraft((d) => (d.locked ? d : { picks: next(d.picks), key: newKey() }));
 
   const loadMenu = useCallback(async () => {
     const next = await actions.menu().catch(() => null);
@@ -117,12 +118,21 @@ export function StaffOrderPicker({
   };
   const setPick = (id: string, patch: Partial<Pick>) => change((list) => list.flatMap((p) => (p.id !== id ? [p] : patch.quantity === 0 ? [] : [{ ...p, ...patch }])));
 
+  const locked = !!draft.locked;
+  /** 同时记进 drafts：面板可能在发送途中关掉，再打开要看到同一个状态。 */
+  const keep = (next: Draft) => {
+    drafts.set(sessionId, next);
+    setDraft(next);
+  };
+
   const send = async () => {
     setSending(true);
+    keep({ ...draft, locked: true });
     const input = { idempotencyKey: draft.key, items: picks.map(({ itemId, options, quantity, note }) => ({ itemId, options, quantity, note })) };
     const r = await retrying(() => actions.submit(sessionId, input)).catch(() => null);
     setSending(false);
     if (!r) return void toast.error(t("errors.network"));
+    keep({ ...draft, locked: false }); // 有明确结果了
     if (r.ok) {
       drafts.delete(sessionId);
       setDraft({ picks: [], key: newKey() });
@@ -206,7 +216,7 @@ export function StaffOrderPicker({
                       <li key={d.id}>
                         <button
                           type="button"
-                          disabled={d.soldOut}
+                          disabled={d.soldOut || locked}
                           onClick={() => choose(d)}
                           className={cn(
                             "flex h-full min-h-16 w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-left shadow-xs outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 enabled:hover:border-primary/40 enabled:active:bg-brand-soft disabled:bg-muted/60 disabled:text-muted-foreground",
@@ -246,7 +256,7 @@ export function StaffOrderPicker({
             ) : (
               <ul className="space-y-2">
                 {picks.map((p) => (
-                  <PickRow key={p.id} pick={p} dish={dishes.get(p.itemId)} price={unitPrice(p) * p.quantity} onChange={(patch) => setPick(p.id, patch)} />
+                  <PickRow key={p.id} pick={p} locked={locked} dish={dishes.get(p.itemId)} price={unitPrice(p) * p.quantity} onChange={(patch) => setPick(p.id, patch)} />
                 ))}
               </ul>
             )}
@@ -255,6 +265,11 @@ export function StaffOrderPicker({
       </div>
 
       <SheetFooter className="gap-2 border-t pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {locked && !sending && (
+          <p role="status" className="text-sm font-medium text-status-dining-foreground">
+            {t("locked")}
+          </p>
+        )}
         {blocked && (
           <p role="alert" className="flex items-start gap-1.5 text-sm text-destructive">
             <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -291,7 +306,7 @@ export function StaffOrderPicker({
   );
 }
 
-function PickRow({ pick, dish, price, onChange }: { pick: Pick; dish: GuestDish | undefined; price: number; onChange: (patch: Partial<Pick>) => void }) {
+function PickRow({ pick, locked, dish, price, onChange }: { pick: Pick; locked: boolean; dish: GuestDish | undefined; price: number; onChange: (patch: Partial<Pick>) => void }) {
   const t = useTranslations("StaffOrder");
   const tg = useTranslations("Guest");
   const locale = useLocale();
@@ -310,19 +325,19 @@ function PickRow({ pick, dish, price, onChange }: { pick: Pick; dish: GuestDish 
         </div>
         <span className="shrink-0 text-sm tabular-nums">{money(price)}</span>
       </div>
-      {noting && <Input autoFocus aria-label={t("noteFor", { name })} placeholder={tg("notePlaceholder")} value={pick.note ?? ""} maxLength={NOTE_MAX} onChange={(e) => onChange({ note: e.target.value || undefined })} onKeyDown={(e) => e.key === "Enter" && setNoting(false)} className="h-11 text-base md:text-sm" />}
+      {noting && <Input autoFocus disabled={locked} aria-label={t("noteFor", { name })} placeholder={tg("notePlaceholder")} value={pick.note ?? ""} maxLength={NOTE_MAX} onChange={(e) => onChange({ note: e.target.value || undefined })} onKeyDown={(e) => e.key === "Enter" && setNoting(false)} className="h-11 text-base md:text-sm" />}
       <div className="flex items-center justify-between gap-2">
-        <Button type="button" variant="ghost" size="icon" className="size-11" aria-label={t("noteFor", { name })} aria-pressed={noting} onClick={() => setNoting((v) => !v)}>
+        <Button type="button" variant="ghost" size="icon" className="size-11" disabled={locked} aria-label={t("noteFor", { name })} aria-pressed={noting} onClick={() => setNoting((v) => !v)}>
           <MessageSquarePlus aria-hidden />
         </Button>
         <div role="group" aria-label={name} className="flex items-center rounded-lg border bg-background">
-          <Button type="button" variant="ghost" size="icon" className="size-11" aria-label={pick.quantity === 1 ? tg("removeLine", { name }) : tg("fewer", { name })} onClick={() => onChange({ quantity: pick.quantity - 1 })}>
+          <Button type="button" variant="ghost" size="icon" className="size-11" disabled={locked} aria-label={pick.quantity === 1 ? tg("removeLine", { name }) : tg("fewer", { name })} onClick={() => onChange({ quantity: pick.quantity - 1 })}>
             {pick.quantity === 1 ? <X aria-hidden className="text-destructive" /> : <Minus aria-hidden />}
           </Button>
           <span aria-live="polite" className="min-w-7 text-center text-sm font-semibold tabular-nums">
             {pick.quantity}
           </span>
-          <Button type="button" variant="ghost" size="icon" className="size-11" aria-label={tg("more", { name })} disabled={pick.quantity >= 20} onClick={() => onChange({ quantity: pick.quantity + 1 })}>
+          <Button type="button" variant="ghost" size="icon" className="size-11" aria-label={tg("more", { name })} disabled={locked || pick.quantity >= 20} onClick={() => onChange({ quantity: pick.quantity + 1 })}>
             <Plus aria-hidden />
           </Button>
         </div>

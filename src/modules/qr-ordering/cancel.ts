@@ -28,7 +28,7 @@ export type CancelLineResult = { ok: true; replayed: boolean; session: TableSess
 /**
  * 退一行里的若干份。必须在事务里调用（billing 的 cancelDish 在同一事务里重算未付账单）。
  * 先锁会话行：和另一个人退菜、厨房出菜、食客提交、结账、关台全部串行。
- * 只有还在用餐（= 没结账、没关台）的桌能退；同一个 requestKey 重试只退一次。
+ * 只有还在用餐（= 没结账、没关台）的桌能退；同一个 requestKey 重试只退一次，份数或原因和那次不一样返回 changed。
  */
 export async function cancelOrderLine(
   tx: Executor,
@@ -53,10 +53,11 @@ export async function cancelOrderLine(
     .where(and(eq(orderBatches.sessionId, session.id), eq(orderLines.id, data.lineId)));
   if (!found) return { ok: false, reason: "not_found" };
   const [prior] = await tx
-    .select({ id: orderLineCancellations.id })
+    .select({ quantity: orderLineCancellations.quantity, reason: orderLineCancellations.reason })
     .from(orderLineCancellations)
     .where(and(eq(orderLineCancellations.lineId, data.lineId), eq(orderLineCancellations.requestKey, data.requestKey)));
-  if (prior) return { ok: true, replayed: true, session };
+  // 同一个键换了内容：不是重试。按「画面过期」拒绝，免得告诉员工退了其实没退的份数。
+  if (prior) return prior.quantity === data.quantity && prior.reason === data.reason ? { ok: true, replayed: true, session } : { ok: false, reason: "changed" };
   if (session.status !== "open") return { ok: false, reason: "closed" };
 
   const [done] = await tx

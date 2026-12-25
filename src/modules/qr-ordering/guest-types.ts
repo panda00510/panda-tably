@@ -36,7 +36,7 @@ export type GuestOrder = {
   lines: { name: LocalizedText; options: OrderedOption[]; quantity: number; cancelled: number; lineTotalCents: number; note: string | null; served: boolean }[];
 };
 
-/** 每道菜现在是否售罄、现价：[菜品 id, 1 = 售罄, 价格（分）]。菜品集合变了（上下架）客户端就重新取一遍菜单。 */
+/** 每道菜现在是否售罄、现价：[菜品 id, 1 = 售罄, 价格（分）]。 */
 export type GuestAvailability = [itemId: number, soldOut: 0 | 1, priceCents: number][];
 
 /** 给厨房的备注最多几个字（D31）。 */
@@ -47,7 +47,18 @@ export type ServiceKind = FloorRequestKind;
 /** waiting：服务员还没来；done：刚处理完（只保留 2 分钟，给客人一个回音）。没有请求的种类不出现。 */
 export type GuestRequest = { kind: ServiceKind; status: "waiting" | "done" };
 
-export type GuestState = { cart: GuestCart; orders: GuestOrder[]; availability: GuestAvailability; requests: GuestRequest[] };
+/**
+ * 菜单里要重新取整页才换得掉的部分（有哪些菜、各自的选项）压成一个短串，轮询时和页面上的菜单比对。
+ * 售罄和价格不算，轮询直接换。
+ */
+export function menuShape(categories: { items: Pick<GuestDish, "id" | "optionGroups">[] }[]): string {
+  let hash = 0;
+  for (const c of JSON.stringify(categories.flatMap((x) => x.items.map((d) => [d.id, d.optionGroups])))) hash = (Math.imul(hash, 31) + c.charCodeAt(0)) | 0;
+  return hash.toString(36);
+}
+
+/** menu：menuShape 算出的串。 */
+export type GuestState = { cart: GuestCart; orders: GuestOrder[]; availability: GuestAvailability; requests: GuestRequest[]; menu: string };
 
 export type GuestRequestResult = { ok: true; requests: GuestRequest[] } | GuestFailure;
 

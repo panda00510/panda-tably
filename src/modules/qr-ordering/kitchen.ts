@@ -176,10 +176,19 @@ export function undoBatchServed(branchId: number, batchId: number): Promise<Kitc
   return withBatch(branchId, batchId, async (tx, batch, sessionOpen) => {
     if (batch.status !== "served") return UNCHANGED;
     if (!sessionOpen) return SESSION_CLOSED;
-    await tx
+    // 只在还有剩余份数的行里找最后一次出菜：最后出的那道整行退掉后，撤它不会让票回到待出。
+    const undone = await tx
       .update(orderLines)
       .set({ servedAt: null })
-      .where(and(eq(orderLines.batchId, batch.id), eq(orderLines.servedAt, sql`(select ${orderBatches.servedAt} from ${orderBatches} where ${orderBatches.id} = ${batch.id})`)));
+      .where(
+        and(
+          eq(orderLines.batchId, batch.id),
+          stillOrdered,
+          eq(orderLines.servedAt, sql`(select max(order_lines.served_at) from order_lines where order_lines.batch_id = ${batch.id} and ${stillOrdered})`),
+        ),
+      )
+      .returning({ id: orderLines.id });
+    if (undone.length === 0) return UNCHANGED; // 出过的菜全退光了，没有可撤的
     await syncBatch(tx, batch, new Date());
     return CHANGED;
   });

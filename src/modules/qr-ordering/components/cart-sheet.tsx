@@ -131,7 +131,7 @@ function CartPane({ token, view, store }: { token: string; view: GuestView; stor
         ) : (
           <ul className="space-y-2.5">
             {view.lines.map((line) => (
-              <LineRow key={line.id} line={line} store={store} />
+              <LineRow key={line.id} line={line} locked={sending} store={store} />
             ))}
           </ul>
         )}
@@ -163,7 +163,8 @@ function CartPane({ token, view, store }: { token: string; view: GuestView; stor
   );
 }
 
-function LineRow({ line, store }: { line: DisplayLine; store: GuestStore }) {
+/** locked：这一单正在发送，改了也下不出去，按钮先停用。 */
+function LineRow({ line, locked, store }: { line: DisplayLine; locked: boolean; store: GuestStore }) {
   const t = useTranslations("Guest");
   const locale = useLocale();
   const money = useMoney();
@@ -188,7 +189,7 @@ function LineRow({ line, store }: { line: DisplayLine; store: GuestStore }) {
               <TriangleAlert aria-hidden className="size-4 shrink-0" />
               {t(`problem.${problem}`)}
             </p>
-            <Button type="button" variant="outline" onClick={() => store.setLineQuantity(line.id, 0)} className="h-11 shrink-0 gap-1.5 rounded-xl px-3.5 text-sm">
+            <Button type="button" variant="outline" disabled={locked} onClick={() => store.setLineQuantity(line.id, 0)} className="h-11 shrink-0 gap-1.5 rounded-xl px-3.5 text-sm">
               <Trash2 aria-hidden />
               {t("remove")}
               <span className="sr-only"> {name}</span>
@@ -203,7 +204,7 @@ function LineRow({ line, store }: { line: DisplayLine; store: GuestStore }) {
               <button
                 type="button"
                 aria-label={line.quantity === 1 ? t("removeLine", { name }) : t("fewer", { name })}
-                disabled={line.pending}
+                disabled={line.pending || locked}
                 onClick={() => store.changeLine(line.id, -1)}
                 className="flex size-11 items-center justify-center rounded-xl transition-all outline-none hover:bg-muted active:scale-90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
               >
@@ -215,7 +216,7 @@ function LineRow({ line, store }: { line: DisplayLine; store: GuestStore }) {
               <button
                 type="button"
                 aria-label={t("more", { name })}
-                disabled={line.pending || line.quantity >= 20}
+                disabled={line.pending || locked || line.quantity >= 20}
                 onClick={() => store.changeLine(line.id, 1)}
                 className="flex size-11 items-center justify-center rounded-xl transition-all outline-none hover:bg-muted active:scale-90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
               >

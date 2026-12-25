@@ -1,4 +1,5 @@
 import type { LocalizedText } from "@/i18n/localized-text";
+import { POLL_TIMEOUT_MS } from "@/lib/use-poll";
 import type { CartLineView } from "../cart";
 import type { OrderedOption } from "../schema";
 import {
@@ -22,7 +23,7 @@ import {
 //  2. 改动串行发送。+/- 发的是「增量」（同桌多人同时点 + 会累加，不互相覆盖），连点会合并成一次增量；
 //     删除一行（setLineQuantity 0）发的是目标值。
 //  3. 轮询结果在有改动在途、或轮询发出后又有改动完成时一律丢弃，所以不会把没发完的乐观改动刷掉。
-//  4. 网络抖动自动重试 2 次：加行带 clientKey、增量带 changeKey、提交带幂等键，重试都是安全的。
+//  4. 网络抖动或 8 秒没回应自动重试 2 次：加行带 clientKey、增量带 changeKey、提交带幂等键，重试都是安全的。
 
 export type GuestActions = {
   add(token: string, input: AddLineInput): Promise<GuestAddResult>;
@@ -64,6 +65,8 @@ export type GuestView = {
   soldOut: Record<number, boolean>;
   /** 菜品 id → 现价（分），同上。 */
   price: Record<number, number>;
+  /** 最新一次同步的菜单形状（menuShape）：和页面上的菜单对不上就重新取整页。 */
+  menu: string;
   /** 叫服务员的状态（含还没确认的乐观改动）。 */
   requests: GuestRequest[];
   closed: boolean;
@@ -118,6 +121,14 @@ export function describeSelection(dish: Pick<GuestDish, "optionGroups">, selecti
   );
 }
 
+/** server action 自己没有超时，挂住的请求永远不报错：到时间按网络失败处理（请求都带幂等键，迟到了也只算一次）。 */
+function withTimeout<T>(request: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), POLL_TIMEOUT_MS);
+    request.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
 /** 网络失败时按 RETRY_DELAYS 再试（请求带幂等键，重试不会重复）。员工代点也用它。 */
 export async function retrying<T>(fn: () => Promise<T>, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<T> {
   for (let i = 0; ; i++) {
@@ -157,7 +168,7 @@ export class GuestStore {
   private offline = false;
   private notice: Notice | null = null;
   private submitPhase: SubmitPhase = { phase: "idle" };
-  private attempt: { version: number; key: string } | null = null;
+  private attempt: { version: number; key: string; input?: SubmitInput } | null = null;
   private snapshot: GuestView;
   private listeners = new Set<() => void>();
 
@@ -201,7 +212,8 @@ export class GuestStore {
       this.emit();
       return;
     }
-    const mine = this.build().lines.filter((l) => l.itemId === dish.id && !l.pending && !l.problem);
+    // 发送中：现有的行正在下单，「+」算下一单的新行，「−」不动。
+    const mine = this.sending ? [] : this.build().lines.filter((l) => l.itemId === dish.id && !l.pending && !l.problem);
     const primary = mine.findLast(isPlain) ?? (delta < 0 ? mine.at(-1) : undefined);
     if (primary) return this.changeLine(primary.id, delta);
     if (delta < 0) return;
@@ -238,7 +250,7 @@ export class GuestStore {
   /** 购物车里给某一行 +1 / -1（减到 0 即删除）。发增量，同桌多人同时点会累加。 */
   changeLine(lineId: number, delta: 1 | -1) {
     const line = this.snapshot.lines.find((l) => l.id === lineId);
-    if (!line || line.pending || this.closed) return;
+    if (!line || line.pending || this.closed || this.sending) return;
     if (clamp(line.quantity + delta) === line.quantity) return;
     this.resetSubmit();
     const entry = this.deltas.get(lineId) ?? { unsent: 0, sent: 0 };
@@ -251,7 +263,7 @@ export class GuestStore {
   /** 购物车里把某一行设成指定数量（0 = 删除）。 */
   setLineQuantity(lineId: number, quantity: number) {
     const line = this.snapshot.lines.find((l) => l.id === lineId);
-    if (!line || line.pending || this.closed) return;
+    if (!line || line.pending || this.closed || this.sending) return;
     const qty = clamp(quantity);
     if (qty === line.quantity) return;
     this.resetSubmit();
@@ -268,6 +280,7 @@ export class GuestStore {
     if (this.attempt?.version !== version) this.attempt = { version, key: this.deps.newKey() };
     const seenPrices = this.server.cart.lines.flatMap((l): [number, number][] => (this.seenPrice.has(l.id) ? [[l.id, this.seenPrice.get(l.id)!]] : []));
     const input = { expectedVersion: version, idempotencyKey: this.attempt.key, seenPrices };
+    this.attempt.input = input;
     this.submitPhase = { phase: "sending" };
     this.flagged = new Set();
     this.was = new Map();
@@ -331,12 +344,46 @@ export class GuestStore {
     } else if (r.status === "ok") {
       this.failures = 0;
       this.offline = false;
-      if (this.inflight === 0 && this.epoch === startedAt) this.server = r.state;
+      if (this.inflight === 0 && this.epoch === startedAt) {
+        this.server = r.state;
+        // 上一次发送没收到回信，购物车版本却已经变了：问一下那一单到底下没下。
+        if (this.submitPhase.phase === "error" && this.submitPhase.kind === "network" && this.attempt?.input && r.state.cart.version !== this.attempt.version)
+          void this.confirmSubmit(this.attempt.input);
+      }
     }
     this.emit();
   }
 
   // ---------- 内部 ----------
+
+  private get sending() {
+    return this.submitPhase.phase === "sending";
+  }
+
+  /**
+   * 拿原来的幂等键再问一次。版本已经不是那一次的版本，服务端绝不会因此多下一单：
+   * 下过了返回原来那批（显示「已发送」），没下过返回别的结果（撤掉「没连上」，回到普通状态）。
+   */
+  private confirmSubmit(input: SubmitInput) {
+    return this.enqueue(async () => {
+      let r: GuestSubmitResult;
+      try {
+        r = await this.retrying(() => this.deps.actions.submit(this.deps.token, input));
+      } catch {
+        return; // 下一次轮询再问
+      }
+      const waiting = this.submitPhase.phase === "error"; // 期间关过弹层就不再弹结果
+      if (r.ok) {
+        this.server = { ...this.server, cart: r.cart, orders: r.orders };
+        this.attempt = null;
+        if (waiting) this.submitPhase = { phase: "sent", seq: r.seq };
+        return;
+      }
+      if (r.reason === "closed") this.closed = true;
+      else if ("cart" in r) this.server = { ...this.server, cart: r.cart };
+      if (waiting) this.submitPhase = { phase: "idle" };
+    });
+  }
 
   private pending(dish: GuestDish, selection: Record<string, string[]>, quantity: number, simple: boolean, delta: number, note: string | null): Pending {
     return {
@@ -382,7 +429,7 @@ export class GuestStore {
   }
 
   private retrying<T>(fn: () => Promise<T>): Promise<T> {
-    return retrying(fn, this.deps.sleep);
+    return retrying(() => withTimeout(fn()), this.deps.sleep);
   }
 
   private fail(kind: NoticeKind, seconds?: number) {
@@ -528,6 +575,7 @@ export class GuestStore {
       qtyByItem,
       soldOut: Object.fromEntries(this.server.availability.map(([id, s]) => [id, s === 1])),
       price: Object.fromEntries(this.server.availability.map(([id, , cents]) => [id, cents])),
+      menu: this.server.menu,
       requests: [
         ...this.server.requests.filter((r) => !this.asking.has(r.kind)),
         ...[...this.asking].flatMap(([kind, on]): GuestRequest[] => (on ? [{ kind, status: "waiting" }] : [])),

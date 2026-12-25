@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { qrTokenOf, query } from "./db";
 import { authFile } from "./env";
-import { guestPhone, openTable, resetTable, tableCard } from "./helpers";
+import { guestPhone, loseReplies, openTable, raceBranchId, resetTable, tableCard } from "./helpers";
 import { localeTag, msg } from "./i18n";
 
 // M8.2（D34–D36）：员工在平板上代客点菜 → 客人和厨房看到 → 退没出的菜（厨房点「知道了」）→ 经理退已出的菜
@@ -197,6 +197,99 @@ test("换桌后客人页显示新桌号；未出菜确认后又下单会重新�
     await resetTable(staff, branchId(), from);
     await resetTable(staff, branchId(), to);
   }
+});
+
+const liveSession = `select s.id from table_sessions s join dining_tables d on d.id = s.table_id where d.branch_id = $1 and d.code = $2 and s.status = 'open'`;
+
+/** 直接往库里下一单：1 份薏米水。 */
+async function insertOrder(branch: number, code: string) {
+  const [s] = await query<{ id: number }>(liveSession, [branch, code]);
+  const [b] = await query<{ id: number }>(
+    `insert into order_batches (branch_id, session_id, seq, idempotency_key, subtotal_cents) values ($1, $2, 1, $3, 250) returning id`,
+    [branch, s!.id, `e2e-${code}-${s!.id}`],
+  );
+  await query(
+    `insert into order_lines (batch_id, item_id, name, unit_price_cents, quantity, line_total_cents) select $1, id, name, 250, 1, 250 from menu_items where name->>'en' = 'Barley Water'`,
+    [b!.id],
+  );
+}
+
+test("厨房：在「整单已出」上连点两下，只出一桌（下一张票正好顶到手指底下）", async ({ page }) => {
+  const codes = (await query<{ code: string }>("select code from dining_tables where branch_id = $1 and is_active order by id limit 2", [branchId()])).map((r) => r.code);
+  try {
+    for (const code of codes) {
+      await openTable(page, branchId(), code);
+      await insertOrder(branchId(), code);
+    }
+    await page.setViewportSize({ width: 375, height: 800 }); // 单列：第二张票正好顶上来
+    await page.goto(`/branch/${branchId()}/kitchen`);
+    const button = page.getByRole("button", { name: t("Kitchen.markServed"), exact: true });
+    await expect(button).toHaveCount(2);
+    // 厨房屏平时早就点过了：「点一下启用提示音」那行不在，版面不会再跳。
+    await page.getByRole("heading", { name: codes[0]!, exact: true }).click();
+    await expect(page.getByText(t("Kitchen.sound.tapToEnable"), { exact: true })).toBeHidden();
+    const box = (await button.first().boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(150);
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(2000);
+    const [row] = await query<{ served: number }>(
+      `select count(*)::int as served from order_batches where status = 'served' and session_id in (select s.id from table_sessions s where s.branch_id = $1 and s.status = 'open')`,
+      [branchId()],
+    );
+    expect(row!.served).toBe(1);
+  } finally {
+    for (const code of codes) await resetTable(page, branchId(), code);
+  }
+});
+
+test.describe("只有一张桌的门店（总部账号）", () => {
+  test.use({ storageState: authFile("admin") });
+
+  test("代点：回信丢了就锁住这份草稿、只能原样重发；拿到结果后再加菜，前面的不会下两遍", async ({ page }) => {
+    const cups = async () =>
+      (
+        await query<{ cups: number }>(
+          `select coalesce(sum(l.quantity), 0)::int as cups from order_lines l join order_batches b on b.id = l.batch_id where b.session_id in (${liveSession})`,
+          [raceBranchId(), "R1"],
+        )
+      )[0]!.cups;
+    try {
+      await openTable(page, raceBranchId(), "R1");
+      const net = await loseReplies(page, "**/branch/**");
+      const openPanel = () => page.getByRole("button", { name: t("FloorBoard.details", { code: "R1" }), exact: true }).click();
+      await openPanel();
+      const panel = page.getByRole("dialog").first();
+      await panel.getByRole("button", { name: t("FloorBoard.addDishes"), exact: true }).click();
+      const barley = panel.getByRole("button", { name: /^Barley Water / });
+      const send = panel.getByRole("button", { name: t("Guest.send") });
+      await barley.click();
+      net.on = true;
+      await send.click();
+      await expect(page.getByText(t("StaffOrder.errors.network"), { exact: true })).toBeVisible();
+      net.on = false;
+      await expect(panel.getByText(t("StaffOrder.locked"), { exact: true })).toBeVisible();
+      await expect(barley).toBeDisabled();
+
+      // 退出代点再进来，仍然锁着
+      const addDishes = panel.getByRole("button", { name: t("FloorBoard.addDishes"), exact: true });
+      await panel.getByRole("button", { name: t("StaffOrder.back"), exact: true }).click();
+      await addDishes.click();
+      await expect(barley).toBeDisabled();
+      await send.click(); // 原样重发：服务端认得是同一单
+      await expect(panel.getByText(t("TableOrders.byStaff"), { exact: true }).first()).toBeVisible();
+      expect(await cups()).toBe(1);
+
+      await addDishes.click(); // 客人又要了一杯
+      await barley.click();
+      await send.click();
+      await expect.poll(cups).toBe(2);
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await resetTable(page, raceBranchId(), "R1");
+    }
+  });
 });
 
 /** 亮色全规则、暗色再查对比度；不许有 serious / critical。 */

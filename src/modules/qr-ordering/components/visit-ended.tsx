@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowRightLeft, Check } from "lucide-react";
+import { Armchair, ArrowRightLeft, Check } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { GuestQuote } from "../guest-types";
 import { Totals } from "./totals";
@@ -19,8 +20,9 @@ export function rememberVisit(token: string, sessionKey: string) {
 }
 
 const never = () => () => {};
-export const useRememberedVisit = (token: string | undefined) =>
-  useSyncExternalStore(
+/** undefined = 还不知道（服务端渲染和水合时）；null = 没记过，或读不到 localStorage。 */
+export const useRememberedVisit = (token: string | undefined): string | null | undefined =>
+  useSyncExternalStore<string | null | undefined>(
     never,
     () => {
       try {
@@ -29,8 +31,25 @@ export const useRememberedVisit = (token: string | undefined) =>
         return null;
       }
     },
-    () => null,
+    () => undefined,
   );
+
+/** 这台手机记得的是这张桌上一拨的用餐（D46）：点一下确认才进点单页，免得回收后重载的旧标签页直接点到别人桌上。 */
+export function NewVisit({ onEnter }: { onEnter: () => void }) {
+  const t = useTranslations("Guest.newVisit");
+  return (
+    <div className="mx-auto flex max-w-sm flex-col items-center px-6 py-14 text-center">
+      <div className="flex size-16 items-center justify-center rounded-full bg-brand-soft text-brand">
+        <Armchair aria-hidden className="size-8" />
+      </div>
+      <h1 className="mt-6 font-display text-2xl font-semibold tracking-tight text-balance">{t("title")}</h1>
+      <p className="mt-2 text-muted-foreground text-pretty">{t("body")}</p>
+      <Button type="button" size="lg" onClick={onEnter} className="mt-7 h-auto min-h-12 max-w-full rounded-xl px-5 py-2 text-base whitespace-normal">
+        {t("enter")}
+      </Button>
+    </div>
+  );
+}
 
 /**
  * 这一餐结束了：感谢 + 实收。换了桌（D41）则只说换到哪桌、请扫那桌的码。

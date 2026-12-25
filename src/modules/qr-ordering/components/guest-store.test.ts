@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { POLL_TIMEOUT_MS } from "@/lib/use-poll";
 import type { CartLineView } from "../cart";
 import type { GuestCart, GuestDish, GuestRequest, GuestState } from "../guest-types";
 import { GuestStore, type GuestActions, type PollResult } from "./guest-store";
@@ -41,7 +42,7 @@ class FakeServer {
     lines: this.lines.map((l) => ({ ...l })),
     subtotalCents: this.lines.reduce((n, l) => n + (l.unitPriceCents ?? 0) * l.quantity, 0),
   });
-  state = (): GuestState => ({ cart: this.cart(), orders: [], availability: dishes.map((d) => [d.id, d.soldOut ? 1 : 0, d.priceCents]), requests: [...this.requests] });
+  state = (): GuestState => ({ cart: this.cart(), orders: [], availability: dishes.map((d) => [d.id, d.soldOut ? 1 : 0, d.priceCents]), requests: [...this.requests], menu: "" });
   requests: GuestRequest[] = [];
 
   private async enter(name: string) {
@@ -428,5 +429,77 @@ describe("GuestStore", () => {
     expect(store.getSnapshot().requests).toEqual([]);
     await settle();
     expect(store.getSnapshot()).toMatchObject({ notice: { kind: "network" } });
+  });
+
+  test("submit reached the server but every reply was lost: the next poll turns the error into 'sent', one batch", async () => {
+    const server = new FakeServer();
+    const { store } = make(server);
+    store.bumpSimple(tea, 1);
+    await settle();
+    const real = server.actions.submit;
+    let lost = 3;
+    server.actions.submit = async (...args) => {
+      const r = await real(...args);
+      if (lost-- > 0) throw new Error("lost response");
+      return r;
+    };
+    await store.submit();
+    expect(store.getSnapshot().submit).toEqual({ phase: "error", kind: "network" });
+    await store.poll();
+    await settle();
+    expect(server.batches).toBe(1);
+    expect(store.getSnapshot()).toMatchObject({ lines: [], submit: { phase: "sent", seq: 1 } });
+  });
+
+  test("submit never arrived and the cart has since changed: the poll drops the error without claiming 'sent'", async () => {
+    const server = new FakeServer();
+    const { store } = make(server);
+    store.bumpSimple(tea, 1);
+    await settle();
+    server.failNext = 3;
+    await store.submit();
+    server.lines[0]!.quantity = 4; // 同桌另一台手机改了购物车
+    server.version++;
+    await store.poll();
+    await settle();
+    expect(server.batches).toBe(0);
+    expect(store.getSnapshot()).toMatchObject({ count: 4, submit: { phase: "idle" } });
+  });
+
+  test("while sending, − and remove do nothing instead of being silently thrown away", async () => {
+    const server = new FakeServer();
+    const { store } = make(server);
+    store.bumpSimple(tea, 1);
+    store.bumpSimple(tea, 1);
+    await settle();
+    server.pause();
+    const sending = store.submit();
+    await settle();
+    store.changeLine(1, -1);
+    store.bumpSimple(tea, -1);
+    store.setLineQuantity(1, 0);
+    expect(store.getSnapshot().count).toBe(2);
+    server.release();
+    await sending;
+    await settle();
+    expect(server.calls).toEqual(["add:1x2", "submit:v1"]);
+  });
+
+  test("a change that never returns times out like a network failure, so polls get through again", async () => {
+    vi.useFakeTimers();
+    try {
+      const server = new FakeServer();
+      const { store } = make(server);
+      server.pause(); // 不放行 = 弱网下挂住的 server action
+      store.bumpSimple(tea, 1);
+      await vi.advanceTimersByTimeAsync(POLL_TIMEOUT_MS * 3);
+      expect(store.getSnapshot()).toMatchObject({ busy: false, notice: { kind: "network" } });
+      server.lines.push({ id: 99, itemId: 2, name: rice.name, options: [], quantity: 1, note: null, unitPriceCents: 680, problem: null }); // 同桌另一台手机加的
+      server.version++;
+      await store.poll();
+      expect(store.getSnapshot().lines.map((l) => l.id)).toEqual([99]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

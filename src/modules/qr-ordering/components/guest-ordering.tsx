@@ -9,7 +9,7 @@ import { useBackClose } from "@/components/use-back-close";
 import { localize } from "@/i18n/localized-text";
 import { POLL_MS, POLL_TIMEOUT_MS } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
-import type { GuestCategory, GuestDish, GuestRequest, GuestState } from "../guest-types";
+import { menuShape, type GuestCategory, type GuestDish, type GuestRequest, type GuestState } from "../guest-types";
 import { CartSheet, type SheetTab } from "./cart-sheet";
 import { DishCard } from "./dish-card";
 import { DishSheet } from "./dish-sheet";
@@ -19,7 +19,8 @@ import { askStaff, filterCount, NO_FILTERS, visibleMenu, type MenuFilters } from
 import { newKey } from "./new-key";
 import { ServiceSheet } from "./service-sheet";
 import { useMoney } from "./use-money";
-import { rememberVisit, VisitEnded } from "./visit-ended";
+import { GuestSkeleton } from "./guest-skeleton";
+import { NewVisit, rememberVisit, useRememberedVisit, VisitEnded } from "./visit-ended";
 
 export async function fetchState(token: string, sessionKey: string): Promise<PollResult> {
   // 超时抛错，GuestStore 按一次失败算；不设上限的话挂起的请求会让轮询一直停着。
@@ -30,21 +31,7 @@ export async function fetchState(token: string, sessionKey: string): Promise<Pol
   return { status: "ok", state: ((await res.json()) as { state: GuestState }).state };
 }
 
-/**
- * 食客扫码点单（免登录）：窄页头（门店、桌号、叫服务员）→ 吸顶的搜索 / 筛选 / 分类 → 菜单 → 底部悬浮购物车。
- * 菜品详情、购物车与账单、叫服务员、筛选各是一个底部弹层。
- * 状态都在 GuestStore 里（乐观更新、串行提交、轮询同步）；这里只负责展示和把点按转成意图。
- * 菜名等多语言内容整份传过来，在浏览器里按本机语种选字，同桌不同手机可以各用各的语种。
- */
-export function GuestOrdering({
-  token,
-  sessionKey,
-  branchName,
-  tableCode,
-  menu,
-  initial,
-  actions,
-}: {
+type Props = {
   token: string;
   /** 这一拨客人的会话凭据：轮询带上它，换了一拨客人后这个页面就结束。 */
   sessionKey: string;
@@ -53,7 +40,36 @@ export function GuestOrdering({
   menu: GuestCategory[];
   initial: GuestState;
   actions: GuestActions;
-}) {
+};
+
+/**
+ * 进点单页之前先看这台手机记得的是哪一次用餐：没记过或就是这一次，直接进；是上一拨的，先确认（D46）。
+ * 读到本机记录之前只放骨架，新客人的购物车和已点不会先闪出来。进去之后不再重判。
+ */
+export function GuestOrdering(props: Props) {
+  const { token, sessionKey } = props;
+  const visit = useRememberedVisit(token);
+  const [entered, setEntered] = useState(false);
+  if (!entered && (visit === null || visit === sessionKey)) setEntered(true);
+  if (entered) return <Ordering {...props} />;
+  if (visit === undefined) return <GuestSkeleton />;
+  return (
+    <NewVisit
+      onEnter={() => {
+        rememberVisit(token, sessionKey);
+        setEntered(true);
+      }}
+    />
+  );
+}
+
+/**
+ * 食客扫码点单（免登录）：窄页头（门店、桌号、叫服务员）→ 吸顶的搜索 / 筛选 / 分类 → 菜单 → 底部悬浮购物车。
+ * 菜品详情、购物车与账单、叫服务员、筛选各是一个底部弹层。
+ * 状态都在 GuestStore 里（乐观更新、串行提交、轮询同步）；这里只负责展示和把点按转成意图。
+ * 菜名等多语言内容整份传过来，在浏览器里按本机语种选字，同桌不同手机可以各用各的语种。
+ */
+function Ordering({ token, sessionKey, branchName, tableCode, menu, initial, actions }: Props) {
   const t = useTranslations("Guest");
   const locale = useLocale();
   const router = useRouter();
@@ -83,15 +99,14 @@ export function GuestOrdering({
     };
   }, [store]);
 
-  // 菜品集合变了（总部 / 分店上下架）：让服务端重新渲染菜单。同一组 id 只刷新一次。
-  const menuIds = useMemo(() => menu.flatMap((c) => c.items.map((i) => i.id)).sort((a, b) => a - b).join(","), [menu]);
-  const liveIds = Object.keys(view.soldOut).map(Number).sort((a, b) => a - b).join(",");
+  // 上下架或选项改了：让服务端重新渲染菜单。同一份菜单只刷新一次。
+  const shape = useMemo(() => menuShape(menu), [menu]);
   const refreshedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (liveIds === menuIds || refreshedFor.current === liveIds) return;
-    refreshedFor.current = liveIds;
+    if (view.menu === shape || refreshedFor.current === view.menu) return;
+    refreshedFor.current = view.menu;
     router.refresh();
-  }, [liveIds, menuIds, router]);
+  }, [view.menu, shape, router]);
 
   // 提示：同一条只弹一次。
   const shownNotice = useRef(0);

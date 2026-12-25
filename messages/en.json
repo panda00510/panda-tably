@@ -1204,7 +1204,12 @@
       "paid": "Paid"
     },
     "lineCancelled": "Cancelled",
-    "lineCancelledSome": "{count} cancelled"
+    "lineCancelledSome": "{count} cancelled",
+    "newVisit": {
+      "title": "Start a new meal?",
+      "body": "The meal this phone last ordered at this table has ended. There's a new order on the table now. Only continue if you're sitting at this table.",
+      "enter": "I'm at this table — order"
+    }
   },
   "Reservations": {
     "title": "Reservations",
@@ -1895,7 +1900,8 @@
       "closed": "This table's bill is paid or the table is closed.",
       "not_found": "This table session no longer exists.",
       "invalid": "Check the quantities and notes, then try again."
-    }
+    },
+    "locked": "No reply yet, so this order may already be in the kitchen. Tap Send again — it won't be ordered twice. You can edit once it goes through."
   },
   "Closing": {
     "title": "Daily closing",

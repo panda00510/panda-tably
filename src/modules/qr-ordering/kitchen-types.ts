@@ -111,7 +111,8 @@ export function applyServed(state: KitchenState, id: number, at: number): Kitche
 export function applyUndo(state: KitchenState, id: number): KitchenState {
   const ticket = state.served.find((t) => t.id === id);
   if (!ticket) return state;
-  return place(state, { ...ticket, lines: ticket.lines.map((l) => (l.servedAt === ticket.servedAt ? { ...l, servedAt: null } : l)) }, 0);
+  const last = Math.max(...ticket.lines.filter((l) => l.quantity > 0).map((l) => l.servedAt ?? 0));
+  return place(state, { ...ticket, lines: ticket.lines.map((l) => (l.quantity > 0 && l.servedAt === last ? { ...l, servedAt: null } : l)) }, 0);
 }
 
 /** 乐观更新：出一道 / 撤销一道（D32）。 */

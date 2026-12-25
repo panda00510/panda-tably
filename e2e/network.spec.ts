@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { qrTokenOf, query, whileLocked } from "./db";
 import { authFile } from "./env";
-import { guestPhone, openTable, raceBranchId, resetTable } from "./helpers";
+import { guestPhone, loseReplies, openTable, raceBranchId, resetTable } from "./helpers";
 import { msg } from "./i18n";
 
 // 食客页在断网和慢网下：购物车不丢、重试不重复下单、慢的时候显示骨架屏。
@@ -88,6 +88,77 @@ test("服务器办了、回信丢了：自动重试不会多加一份、多下�
     expect(await inDatabase()).toEqual({ cart: 0, batches: 1, ordered: 1 });
     expect(dropped).toBe(2);
   } finally {
+    await phone.context.close();
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
+test("下单办成了、回信全丢了：网络恢复后自己对上账，不再让人「请再点一次发送」", async ({ page: staff, browser }) => {
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  try {
+    await openTable(staff, raceBranchId(), "R1");
+    const net = await loseReplies(guest, "**/t/**");
+    await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
+    await addBarley(guest).click();
+    await viewCart(guest).click();
+    const sheet = guest.getByRole("dialog");
+    await expect(sheet.getByRole("button", { name: t("Guest.send") })).toBeEnabled();
+    net.on = true;
+    await sheet.getByRole("button", { name: t("Guest.send") }).click();
+    await expect(sheet.getByText(t("Guest.submitError.networkTitle"), { exact: true })).toBeVisible();
+    net.on = false;
+    await expect(guest.getByRole("status").filter({ hasText: t("Guest.sent.title", { seq: 1 }) })).toBeVisible({ timeout: 10_000 }); // 下一轮轮询
+    expect(await inDatabase()).toEqual({ cart: 0, batches: 1, ordered: 1 });
+  } finally {
+    await phone.context.close();
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
+test("换了一拨客人后，上一拨的手机刷新：先确认是新的一桌，才看得到、点得了（D46）", async ({ page: staff, browser }) => {
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  const heading = guest.getByRole("heading", { name: t("Guest.newVisit.title"), exact: true });
+  try {
+    await openTable(staff, raceBranchId(), "R1");
+    await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
+    await expect(addBarley(guest)).toBeVisible();
+    await guest.reload(); // 同一拨客人：直接进，不多一步
+    await expect(addBarley(guest)).toBeVisible();
+    await resetTable(staff, raceBranchId(), "R1");
+    await openTable(staff, raceBranchId(), "R1");
+    await guest.reload(); // iOS Safari 切回被回收的标签页就是这样
+    await expect(heading).toBeVisible();
+    await expect(addBarley(guest)).toBeHidden();
+    await guest.getByRole("button", { name: t("Guest.newVisit.enter"), exact: true }).click();
+    await expect(addBarley(guest)).toBeVisible();
+    await guest.reload();
+    await expect(addBarley(guest)).toBeVisible(); // 确认过就不再问
+  } finally {
+    await phone.context.close();
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
+test("页面开着时菜品加了必选项：提示「请重新选择」后真的能选到", async ({ page: staff, browser }) => {
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  const [before] = await query<{ groups: unknown }>(`select option_groups as groups from menu_items where name->>'en' = 'Barley Water'`);
+  const setGroups = (groups: unknown) => query(`update menu_items set option_groups = $1::jsonb where name->>'en' = 'Barley Water'`, [JSON.stringify(groups)]);
+  try {
+    await openTable(staff, raceBranchId(), "R1");
+    await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
+    await expect(addBarley(guest)).toBeVisible();
+    await setGroups([{ id: "temp", name: { en: "Temperature" }, minSelect: 1, maxSelect: 1, options: [{ id: "iced", name: { en: "Iced" }, priceDeltaCents: 0 }] }]);
+    await addBarley(guest).click();
+    await expect(guest.getByText(t("Guest.notice.bad_options"), { exact: true })).toBeVisible();
+    await expect(async () => {
+      await addBarley(guest).click({ timeout: 1_000 });
+      await expect(guest.getByRole("dialog").getByText("Temperature", { exact: true })).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
+  } finally {
+    await setGroups(before!.groups);
     await phone.context.close();
     await resetTable(staff, raceBranchId(), "R1");
   }

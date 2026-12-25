@@ -206,13 +206,17 @@ export async function getCart(sessionId: number, loaded?: ReturnType<typeof getB
 
 /**
  * 加一行。加的那一刻就校验：菜在本店菜单上、没售罄、选项合规则。
- * 幂等：同一个 clientKey 重试不会加出第二行（直接返回当前购物车）。
+ * 幂等：同一个 clientKey 只算一次（记在 cart_changes），那一行后来发送或删掉了也一样；重试直接返回当前购物车。
  */
 export async function addCartLine(sessionId: number, input: z.input<typeof addLineInput>): Promise<Cart> {
   const data = addLineInput.parse(input);
   try {
     await db.transaction(async (tx) => {
       const session = await lockOpenSession(tx, sessionId);
+      // 先记下 clientKey 再校验：这一行可能早就加上、随后被发送或删掉了，重试不能再放回购物车，也不能报「已满」「售罄」。
+      // 校验不通过时事务回滚，这条记录也一起撤掉。
+      const fresh = await tx.insert(cartChanges).values({ sessionId, changeKey: data.clientKey }).onConflictDoNothing().returning({ key: cartChanges.changeKey });
+      if (fresh.length === 0) return;
       const priced = priceLine(await menuIndex(session.branchId, tx), data.itemId, data.options);
       if (priced.problem) throw new ItemUnavailableError(data.itemId, priced.problem);
       const [counted] = await tx

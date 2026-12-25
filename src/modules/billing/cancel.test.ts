@@ -150,6 +150,16 @@ describe("cancelDish", () => {
     expect(await records(s.riceLine)).toHaveLength(1);
   });
 
+  test("the same request key with another quantity or reason is not a replay: 'changed'", async () => {
+    const s = await setup();
+    const first = input(s.riceLine, 1, 3);
+    await cancelDish(s.branchId, s.sessionId, first, staff);
+    for (const edited of [{ ...first, quantity: 2 }, { ...first, reason: "sold_out" as const }]) {
+      expect(await cancelDish(s.branchId, s.sessionId, edited, staff)).toEqual({ ok: false, reason: "changed" });
+    }
+    expect(await records(s.riceLine)).toHaveLength(1);
+  });
+
   test("two staff cancelling the same line from the same screen: exactly one wins", async () => {
     const s = await setup();
     const results = await Promise.all([1, 2, 3, 4].map(() => cancelDish(s.branchId, s.sessionId, input(s.riceLine, 1, 3), staff)));
@@ -252,6 +262,15 @@ describe("cancelled dishes everywhere else", () => {
     expect((await listKitchenTickets(s.branchId)).served).toHaveLength(1);
     await undoBatchServed(s.branchId, s.batchId);
     expect((await ticketOf(s.branchId))!.lines[1]!.servedAt).toBeNull();
+  });
+
+  test("the last dish served is then cancelled: undo still brings the other one back", async () => {
+    const s = await setup();
+    await markLineServed(s.branchId, s.riceLine, new Date(Date.now() - 2000)); // 误点
+    await markLineServed(s.branchId, s.teaLine, new Date(Date.now() - 1000));
+    await cancelDish(s.branchId, s.sessionId, input(s.teaLine, 2, 2), manager);
+    expect(await undoBatchServed(s.branchId, s.batchId)).toEqual({ ok: true, changed: true });
+    expect((await ticketOf(s.branchId))!.lines[0]!.servedAt).toBeNull();
   });
 
   test("everything cancelled: nothing owed, the batch is gone once seen, guests see 'cancelled', an empty $0 bill", async () => {

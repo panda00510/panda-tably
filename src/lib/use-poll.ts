@@ -28,12 +28,14 @@ export class PollGate {
   inflight = 0;
   private epoch = 0; // 每次操作开始 / 结束都加一：轮询发出时记下它，回来时不一致就丢弃
   private pending: object | null = null; // 还没回来的那次轮询
+  private again: (() => Promise<void>) | null = null; // 重发最近一次轮询
 
   constructor(private readonly report: (problem: PollProblem | null) => void) {}
 
   async poll<T>(url: string, apply: (data: T) => void) {
     // 上一拍没回来就跳过：叠着发的话，迟到的旧数据会盖掉新的。
     if (this.pending || this.inflight > 0) return;
+    this.again = () => this.poll(url, apply);
     const mine = (this.pending = {});
     const sent = this.epoch;
     const r = await pollOnce<T>(url);
@@ -46,6 +48,7 @@ export class PollGate {
   /** 页面卸载或换了地址：丢掉还没回来的那次，下一次可以马上发。 */
   stop() {
     this.pending = null;
+    this.again = null;
   }
 
   /** 别处已经换了更新的数据：之前发出的轮询结果作废。 */
@@ -53,16 +56,26 @@ export class PollGate {
     this.epoch++;
   }
 
-  /** 执行一个操作，期间轮询暂停。抛错返回 null。 */
+  /** 执行一个操作，期间轮询暂停（最多 POLL_TIMEOUT_MS）。抛错返回 null。 */
   async act<R>(call: () => Promise<R>): Promise<R | null> {
     this.inflight++;
     this.epoch++;
-    // 轮询停着，操作再挂住的话没有别的东西能发现断线。
-    const slow = setTimeout(() => this.report("offline"), POLL_TIMEOUT_MS);
+    // 挂住的操作不能一直停着轮询（厨房会收不到新单）：到时间报断线、放开轮询，结果照样等着。
+    let released = false;
+    const slow = setTimeout(() => {
+      released = true;
+      this.inflight--;
+      this.report("offline");
+    }, POLL_TIMEOUT_MS);
     const result = await call().catch(() => null);
     clearTimeout(slow);
-    this.inflight--;
+    if (!released) this.inflight--;
     this.epoch++;
+    // 挂过的操作回来了：调用方可能退回操作前的旧画面，马上再对一次账。
+    if (released && this.again) {
+      this.pending = null;
+      void this.again();
+    }
     return result;
   }
 }
