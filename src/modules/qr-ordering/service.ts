@@ -6,6 +6,7 @@ import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { isUniqueViolation } from "@/lib/db/errors";
 import {
   createBlock,
+  lockTable,
   deriveFloor,
   EXTEND_MINUTES,
   extendBlockEnd,
@@ -162,6 +163,8 @@ export async function openTable(
   const end = new Date(now.getTime() + data.durationMinutes * 60_000);
   try {
     return await exec.transaction(async (tx) => {
+      // 加锁顺序和换桌一致：先锁桌台行、再写会话。反过来两边会互相等，数据库挑一个当死锁牺牲品（并发压测抓到过）。
+      if (!(await lockTable(tx, data.tableId))) throw new TableNotFoundError(data.tableId);
       // 采用预订占用：先确认它确实是这张桌上有效的预订占用（来源是 reservation 模块，这里只认 branch-tables 的数据）。
       if (data.blockId !== undefined) {
         const block = await getBlock(branchId, data.blockId, tx);

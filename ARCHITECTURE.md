@@ -997,6 +997,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 
 ### 顺手修的两个并发 / 测试问题（M3.5 联调时发现）
 - **占桌死锁**：`createBlock` 原来只对桌台行加共享锁。两个事务同时往排他约束里塞重叠的占用时，各自都看到对方未提交的那一行、互相等待，Postgres 挑一个报 `40P01` 死锁（要等 1 秒的死锁检测，整套测试在负载下 20 并发订座那条会超时）。现在改成 `FOR NO KEY UPDATE`：同一张桌上的占用排队，后到的等前一个提交后直接得到 `23P01`（`slot_taken`）。它仍和 `setTableActive` 的 `FOR UPDATE` 互斥（归档和占用不会同时漏过），和外键检查的 `FOR KEY SHARE` 兼容。`errors.ts` 新增 `isDeadlock`，`createBlock` 把 `40P01` 也当作「时段被占」（兜底，牺牲品所在的保存点可以回滚）。
+- **开台和换桌的死锁**（M16）：开台原来先写会话、到 `createBlock` 才锁桌台行，换桌是先锁新桌、再改会话上的桌号，两者抢同一张空桌时顺序相反，互相等。现在 `openTable` 事务一开始就 `lockTable`：往 `table_sessions.table_id` 写的地方一律先锁桌台行。
 - **通知测试串号**：`notifications/service.test.ts` 的收件号码原来和订座 action 的测试相同（后者按收件号清理发件箱），并行时会互相删行；改成自己的号码。
 - 已知仍会误伤的测试卫生问题（不属于 M3.5，没改）：`auth/service.test.ts` 的 afterAll 不清 `wrong-*` / `deactivate-*` 的登录失败记录，短时间内连跑很多遍会触发 15 分钟窗口的限流；`create.test.ts` 在超时失败时 afterAll 清不掉，会留下 `crt-*` 门店和预订，让同一手机号撞 `phone_limit`。测试库里这类残留要手动清。
 

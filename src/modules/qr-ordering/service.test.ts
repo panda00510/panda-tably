@@ -527,3 +527,44 @@ describe("setTableActiveGuarded (D10: no archiving a table with a live session)"
     if (opened) expect(row!.isActive).toBe(true);
   });
 });
+
+// 并发压测抓到过：开台先写会话、后锁桌台行，换桌先锁桌台行、后改会话，两边顺序相反就死锁，换桌的人看到数据库原始错误。
+describe("换桌和散客开台抢同一张空桌", () => {
+  const blockedBy = async (pid: number) => {
+    let found = 0;
+    await expect
+      .poll(async () => (found = (await pool.query("select pid from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", [pid])).rows[0]?.pid ?? 0))
+      .toBeGreaterThan(0);
+    return found;
+  };
+  const failure = (p: Promise<unknown>) =>
+    p.then(
+      () => null,
+      (e: unknown) => e,
+    );
+
+  test("换桌成功，开台得到「桌上有客人」，没有死锁", async () => {
+    const { branchId, t1, t2 } = await setup();
+    const now = new Date();
+    const party = await openTable(branchId, { tableId: t1.id, partySize: 2 }, now);
+    // 「别人」占着 T2 这个时段但还没提交：换桌会在锁住 T2 之后停在写占用上，开台这时进来。
+    const other = await pool.connect();
+    try {
+      await other.query("begin");
+      await other.query(
+        "insert into table_blocks (brand_id, table_id, during, source, ref_id) values (1, $1, tstzrange(now() - interval '1 hour', now() + interval '3 hours'), 'walk_in', 1)",
+        [t2.id],
+      );
+      const me = (await other.query("select pg_backend_pid() as pid")).rows[0].pid as number;
+      const moving = failure(moveSession(branchId, party.id, t2.id, now));
+      const movingPid = await blockedBy(me);
+      const opening = failure(openTable(branchId, { tableId: t2.id, partySize: 2 }, now));
+      await blockedBy(movingPid);
+      await other.query("rollback");
+      expect(await moving).toBeNull();
+      expect(await opening).toBeInstanceOf(TableInUseError);
+    } finally {
+      other.release(true);
+    }
+  });
+});
