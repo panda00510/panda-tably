@@ -2,7 +2,7 @@ import { and, count, eq, gte, inArray, lt, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { addDays, zonedParts, zonedToUtc } from "@/lib/time";
-import { getBranch } from "@/modules/branches";
+import { getBranch, isStillOpen } from "@/modules/branches";
 import { nearestSlots } from "./availability";
 import { ACTIVE, LIMITS, type Reservation } from "./create";
 import { cancelReservation, moveReservation, NoTableLeft } from "./manage";
@@ -51,7 +51,7 @@ export async function getGuestChangeSlots(code: string, date: string, now = new 
   if (!r || locked(r, now) || r.guestChanges >= MAX_GUEST_CHANGES) return { slots: [], nextDates: [] };
   const all = await getBranchAvailability(r.branchId, date, r.partySize, now, { ignoreReservationId: r.id });
   const slots = all.filter((s) => s.getTime() !== r.startAt.getTime());
-  const nextDates = slots.length === 0 ? await getNextAvailableDates(r.branchId, date, r.partySize, { now }) : [];
+  const nextDates = slots.length === 0 ? await getNextAvailableDates(r.branchId, date, r.partySize, { now, moving: r }) : [];
   return { slots, nextDates };
 }
 
@@ -80,11 +80,13 @@ export async function changeTimeByGuest(code: string, newStartAt: Date, opts: { 
 
   try {
     return await db.transaction(async (tx): Promise<GuestResult> => {
-      await lockPhone(tx, r0.phone); // 和新订座同一把锁、同样的顺序：先手机号，再预订行
+      await lockPhone(tx, r0.phone); // 和新订座同一把锁、同样的顺序：先手机号，再预订行，再门店行
       const [r] = await tx.select().from(reservations).where(eq(reservations.id, r0.id)).for("update");
       if (!r) return no("not_found");
       const late = settled(r);
       if (late) return late;
+      const endAt = new Date(newStartAt.getTime() + ctx.rules.durationMinutes * 60_000);
+      if (!(await isStillOpen(tx, r.branchId, date, { start: newStartAt, end: endAt }))) return no("slot_unavailable");
 
       // 挪到另一天时，那天的「每号每店上限」和新订座一样算。
       const day = localDate(newStartAt);

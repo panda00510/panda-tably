@@ -39,7 +39,7 @@ export function HoursEditor({
 }: {
   initial: WeeklyPeriod[];
   timeZone: string;
-  action: (periods: WeeklyPeriod[], confirmed?: number) => Promise<SaveHoursResult>;
+  action: (periods: WeeklyPeriod[], confirmed?: number[]) => Promise<SaveHoursResult>;
 }) {
   const t = useTranslations("HoursEditor");
   const locale = useLocale();
@@ -98,7 +98,7 @@ export function HoursEditor({
       return WEEKDAYS.flatMap((d) => (d === weekday ? source : source.map((r) => withKey({ ...r, weekday: d }))));
     });
 
-  const save = (confirmed?: number) =>
+  const save = (confirmed?: number[]) =>
     startTransition(async () => {
       const periods = plain(rows);
       try {
@@ -201,7 +201,7 @@ export function HoursEditor({
 
       </FormSection>
 
-      {impact && <AffectedBookingsNotice affected={impact.affected} pending={pending} onBack={() => setImpact(null)} onConfirm={() => save(impact.affected.count)} />}
+      {impact && <AffectedBookingsNotice affected={impact.affected} pending={pending} onBack={() => setImpact(null)} onConfirm={() => save(impact.affected.ids)} />}
 
       <SaveBar
         dirty={dirty}

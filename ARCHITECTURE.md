@@ -583,7 +583,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 | A1 | 时段起点以**每个营业区间的开门时刻**为锚、每 `slotMinutes` 一格（11:30 开门步长 30 → 11:30、12:00…；17:45 开门 → 17:45、18:15…），不是整点网格 |
 | A2 | 必须在打烊前吃完（`起点 + 用餐时长 ≤ 打烊`），没有「最后入座」例外 |
 | A3 | 桌台容量取 `capacity_max`；`capacity_min` 暂不参与，4 人座桌来 1 个人也允许 |
-| A4 | `maxDaysAhead = 0` 表示只能订门店本地的今天；`date` 为过去直接返回空 |
+| A4 | `maxDaysAhead = 0` 表示只能订门店本地的今天；比昨天更早的 `date` 直接返回空。昨天要算：跨午夜的营业过了 0 点还没打烊，已过去的起点由提前量过滤掉 |
 | A5 | 提前量按「起点 ≥ now + minLeadMinutes」，刚好等于也可订 |
 | A6 | 所有桌台独立可订，不拼桌、不分区域 |
 | A7 | 用餐时长固定，不按人数分档 |
@@ -698,10 +698,10 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 步骤：
 1. **幂等**：同一个键 → 返回原预订（`replayed: true`），不重复创建，也不计入限流。同一个键内容不同（门店 / 时间 / 人数 / 手机号 / 姓名任一不同）→ `idempotency_conflict`，**不返回别人的预订**。同键并发请求：事务里先拿手机号锁、再查一次键，所以 6 个同键请求同时到达也只产生 1 条预订。
 2. **限流**（见下表）。
-3. **规则校验**：和 `getBranchAvailability` 用同一份数据（抽出 `loadBookingContext`：营业区间含特殊日期、订座规则、在用桌台）和同一个纯函数 `getAvailableSlots`，但**占用传空**：这一步只回答「这个时间本来能不能订」（营业时间、休息日、提前量、最远天数、人数范围、有没有够坐的桌、是否正好落在时段格上），不看有没有被订走。不合规则 → `slot_unavailable`。起点所属的营业日先按门店本地日期，再试前一天（周五 18:00–02:00 的 00:30 属于周五）。
+3. **规则校验**：和 `getBranchAvailability` 用同一份数据（抽出 `loadBookingContext`：营业区间含特殊日期、订座规则、在用桌台）和同一个纯函数 `getAvailableSlots`，但**占用传空**：这一步只回答「这个时间本来能不能订」（营业时间、休息日、提前量、最远天数、人数范围、有没有够坐的桌、是否正好落在时段格上），不看有没有被订走。不合规则 → `slot_unavailable`。起点所属的营业日先按门店本地日期，再试前一天（周五 18:00–02:00 的 00:30 属于周五；按日历减一天，夏令时切换日不是 24 小时）。
    - 这样偏离了「用 `getBranchAvailability` 校验」的字面写法，原因：`getBranchAvailability` 把「被订走」和「本来不可订」都表现为「列表里没有」，读时快照又可能已过期；创建时若用它，晚到的请求会被误报成「不可订」而不是「刚被订走」。占用的裁决只交给数据库的排他约束。
 4. **选桌**：候选 = 容量够的在用桌（容量取 `capacity_max`，**容量最小优先**，同容量按 id），先用一次占用快照剔除已被占的桌。
-5. **一个事务内**：手机号的事务级咨询锁（`pg_advisory_xact_lock`，同一手机号的请求排队，上限检查和写入之间没有空档）→ 再查幂等键 → 手机号上限 → 插入预订 → 依次 `createBlock(input, tx)`（占桌长度 = 用餐时长 + 清台缓冲，`source = reservation`，`ref_id` = 预订 id），撞排他约束（`TableSlotTakenError`，或桌台刚被归档 `TableNotFoundError`）就换下一张 → 都占不到则抛错，**整个事务回滚**（预订行、占桌、通知一个都不留）→ 返回 `slot_taken` 和最多 3 个离原时间最近的仍可订起点（`alternatives`，给 M3.4 做「推荐相邻时段」）→ 同事务 `enqueueNotification` 写 WhatsApp 确认（`reservation_confirmed`，语种取预订的 `locale`，门店名按该语种取）。
+5. **一个事务内**：手机号的事务级咨询锁（`pg_advisory_xact_lock`，同一手机号的请求排队，上限检查和写入之间没有空档）→ 再查幂等键 → 门店行共享锁并复核「仍营业、整段在营业区间里」（`isStillOpen`，不符合返回 `slot_unavailable`）→ 手机号上限 → 插入预订 → 依次 `createBlock(input, tx)`（占桌长度 = 用餐时长 + 清台缓冲，`source = reservation`，`ref_id` = 预订 id），撞排他约束（`TableSlotTakenError`，或桌台刚被归档 `TableNotFoundError`）就换下一张 → 都占不到则抛错，**整个事务回滚**（预订行、占桌、通知一个都不留）→ 返回 `slot_taken` 和最多 3 个离原时间最近的仍可订起点（`alternatives`，给 M3.4 做「推荐相邻时段」）→ 同事务 `enqueueNotification` 写 WhatsApp 确认（`reservation_confirmed`，语种取预订的 `locale`，门店名按该语种取）。
 6. 事务内只用 `tx`，不再向连接池取别的连接（20 个请求同时到达、池里只有 10 个连接时也不会互相等死）。
 
 **返回的 `reason`**：`slot_taken`（刚被订走或已满，带 `alternatives`）、`slot_unavailable`、`phone_limit`、`rate_limited`（带 `retryAfterSeconds`）、`idempotency_conflict`。成功返回 `{ ok: true, replayed, reservation, tableId }`。
@@ -802,10 +802,10 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 |---|---|
 | `src/app/[locale]/book/layout.tsx`、`page.tsx` | 食客外壳（品牌 + 语言切换，没有任何员工入口）与门店列表；动态数据放 `<Suspense>`，先出骨架 |
 | `src/app/[locale]/book/[slug]/page.tsx` | 取门店、订座规则、门店本地「今天」，渲染 `BookingFlow`；`await connection()` 保证不被预渲染成构建时快照 |
-| `GET /api/book/<slug>/slots?date=YYYY-MM-DD&party=N` | 返回 `{ slots: ISO[], nextDates: "YYYY-MM-DD"[] }`。只读、`no-store`、按 IP 每分钟 120 次（进程内存，尽力而为）；当天没有时段时才附带后面 14 天里最多 3 个有空位的日期（`getNextAvailableDates`，固定最多 6 条查询，和天数无关；人数不合规则时不往后找，M9.4）。不返回桌号 |
+| `GET /api/book/<slug>/slots?date=YYYY-MM-DD&party=N` | 返回 `{ slots: ISO[], nextDates: "YYYY-MM-DD"[] }`。只读、`no-store`、按 IP 每分钟 120 次（进程内存，尽力而为）；当天没有时段时才附带后面 14 天里最多 3 个有空位的日期（`getNextAvailableDates`，固定最多 6 条查询，和天数无关；人数不合规则时不往后找，M9.4）。不返回桌号。过了 0 点，食客页日期条从新的一天开始，选不到当晚（前一营业日）剩下的时段；员工端可以订 |
 | `submitBookingAction`（`book/[slug]/actions.ts`，server action） | 把表单交给 `createReservation`，客户端 IP（`src/lib/client-ip.ts`，取 `x-forwarded-for` 最后一段，取不到就不按 IP 限流）作为 `clientKey`。入参当不可信数据；返回值是可序列化的 `BookingResult`（时刻为 ISO 字符串），不返回预订 id |
 | `src/modules/reservation/components/` | `BookingFlow`（客户端）、`BookingSuccess`、`booking-dates.ts`（日期条、午晚市分组、幂等键）、`booking-types.ts`；客户端组件只用相对路径导入模块内部文件，不经 `@/modules/reservation`（避免把 db 打进前端包） |
-| `reservation` 新增导出 | `getNextAvailableDates(branchId, fromDate, partySize, {limit, scanDays, now})`（`next-dates.ts`）；`src/lib/time.ts` 新增 `addDays` |
+| `reservation` 新增导出 | `getNextAvailableDates(branchId, fromDate, partySize, {limit, scanDays, now, moving})`（`next-dates.ts`）；`src/lib/time.ts` 新增 `addDays` |
 
 **交互**（一屏渐进式，不分步翻页）：人数（− / +，受 `minParty`–`maxParty` 限制，到上限提示大团请打电话）→ 日期条（今天起最多 14 天，不超过 `maxDaysAhead`；规则允许更远时多一个原生日期框）→ 时段网格（午市 / 晚市分组，≥44px 的点按目标）→ 姓名 + 手机号 → 确认。手机上选完时段自动聚焦姓名框，确认按钮固定在底部；桌面端（≥768px）右侧是粘性的「联系方式」卡片。成功页是一张「预订票」：大号时间、日期、人数、门店和地址，点电话链接可直接拨号。
 
@@ -949,7 +949,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 | `cancelReservation` | 释放占用（时段马上能再订）；同事务入队 `reservation_cancelled`（en / zh 模板，语种取预订的 `locale`，`dedupe_key = reservation:<id>:cancelled`）。预订开始时间已过的取消不发通知。已入座 / 已完成 / 已未到店不能取消 |
 | `markNoShow` | 开始时间之前 → `not_started`（要取消请用取消）；之后任何时候可以。释放占用，不发通知 |
 | `changeReservationTable` | 新桌必须在用、本店、`capacityMax ≥ 人数`（不开例外，系统没有拼桌）。**先在新桌占住同样的时段，再放旧桌**；新桌被别的预订占着 → `table_taken`，整体回滚，旧桌原样。换到当前桌是空操作 |
-| `changeReservationTime` | 新起点用和线上订座同一套规则校验（`findBookableSlot`，从 `create.ts` 抽出，两边共用），但是**员工口径**：不受最短提前量 / 最远天数 / 在线可订人数限制，起点仍不能早于现在。候选桌：先原桌，再其他坐得下的（小桌优先）。原桌的新旧时段常常互相重叠（往后挪 30 分钟），所以对原桌是「放旧占用 + 占新时段」放在**一个保存点**里，新时段被占就退回原样；换桌的候选是「先占新、成功后再放旧」。都占不到 → 整个事务回滚、`slot_taken` + 最多 3 个附近仍可订的起点（把这条预订自己的占用当作空的）。用餐时长沿用预订原来的，占桌另加现在的清台缓冲。同事务入队 `reservation_rescheduled`（新时间，`dedupe_key` 带新占用的 id，每次真的挪动各发一条，来回改到同一时间也会发，M9.4） |
+| `changeReservationTime` | 新起点用和线上订座同一套规则校验（`findBookableSlot`，从 `create.ts` 抽出，两边共用），但是**员工口径**：不受最短提前量 / 最远天数 / 在线可订人数限制，起点仍不能早于现在。候选桌：先原桌，再其他坐得下的（小桌优先）。原桌的新旧时段常常互相重叠（往后挪 30 分钟），所以对原桌是「放旧占用 + 占新时段」放在**一个保存点**里，新时段被占就退回原样；换桌的候选是「先占新、成功后再放旧」。都占不到 → 整个事务回滚、`slot_taken` + 最多 3 个附近仍可订的起点（把这条预订自己的占用当作空的）。用餐时长沿用预订原来的（时间格和校验也用它），占桌另加现在的清台缓冲。事务里和新订座一样拿门店共享锁复核营业时间。同事务入队 `reservation_rescheduled`（新时间，`dedupe_key` 带新占用的 id，每次真的挪动各发一条，来回改到同一时间也会发，M9.4） |
 | `seatReservation` | 见下 |
 
 ### 入座的时间规则（默认假设，老板没拍板前按这些来；数字在 `manage-types.ts`）
@@ -1546,7 +1546,7 @@ M5.3 是一轮全站打磨，没有改版。这一节记下以后新增页面要
 - **首页和 `/book`** 共用一套门店卡片：营业中 / 休息中、今天营业时间、2 位最早可订时间（单独 Suspense）。员工登录只在页脚。
 - **「你的订座」**：这台设备订过座就显示。localStorage 只存公开编号（最多 5 个），展示时由服务端核对，结束或取消后自动移除。不提供按手机号查询（会泄露别人的预订）。
 - **两步订座**（`booking-flow.tsx`、`slot-picker.tsx`）：① 人数、日期、时间同屏，点时间即进入 ② 姓名、手机号、选填备注。换人数或日期时保留还订得到的时间；时间被抢时退回 ①，给附近时间，填过的内容还在。第 ② 步占一条浏览器历史，手机返回键回到 ① 而不是离开页面。日期全部本地化，不用原生日期框。
-- **自助取消 / 改时间**（`reservation/guest.ts`）：凭公开编号，仅 `confirmed` 且未到开始时间。取消与员工取消同一条路，「开始前」在行锁里判断。改时间按新订座规则（营业时间、提前量、可订范围、在线人数、每号每日上限），锁顺序为手机号咨询锁 → 预订行锁，占桌由排他约束裁决，新时间没桌时原预订不变；最多 3 次（`reservations.guest_changes`，迁移 `0019`）。员工改时间不计次。门店停用后只能取消。
+- **自助取消 / 改时间**（`reservation/guest.ts`）：凭公开编号，仅 `confirmed` 且未到开始时间。取消与员工取消同一条路，「开始前」在行锁里判断。改时间按新订座规则（营业时间、提前量、可订范围、在线人数、每号每日上限），锁顺序为手机号咨询锁 → 预订行锁 → 门店行共享锁（复核营业时间），占桌由排他约束裁决，新时间没桌时原预订不变；最多 3 次（`reservations.guest_changes`，迁移 `0019`）。员工改时间不计次。门店停用后只能取消。
 - **限流**：确认页和它的 server action 共用一个按 IP 的桶，每分钟 60 次。
 - **日历**：`/api/book/r/<code>/calendar?lang=`，只对 `confirmed` 提供，UTC 时间，文本按 RFC 5545 转义。
 - **通知文案**：跟随 `canSendWhatsApp(类型)`（notifications 导出，读网页进程的环境变量，部署时要和 worker 用同一份）。没配置时食客端提示保存页面或加日历，员工改时间 / 取消时提示要自己打电话。
@@ -1723,14 +1723,14 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 1. **员工页面的轮询只用 `usePoll`**（`src/lib/use-poll.ts`）：默认每 4 秒一次（订座管理页 20 秒）、请求 8 秒超时、上一次没回来就跳过、标签页在后台暂停。操作放进 `gate.act(...)`：期间轮询暂停，回来时丢弃操作前发出的结果；操作自己卡住 8 秒也提示断线。返回的 `problem` 分两种：`offline`（连不上、超时、5xx）和 `expired`（401 / 403，显示 `SessionExpired` 和重新登录入口，登录后回到原页面）。客人页另有 `GuestStore`，只共用间隔和超时常量。
 2. **轮询走 `GET` 接口，不走 server action，读的时候不锁会话行**。「已点的菜」面板改用 `GET /api/branch/<id>/orders?session=<会话>`；别店的会话返回空列表。
 3. **登录续期**：`/api` 不经过 proxy，所以 `getCurrentStaff` 续了数据库会话就同时写 cookie。服务端组件渲染时不能写 cookie，会抛错并被接住，那种请求 proxy 已经写过。
-4. **改营业时间前先看预订**（D40）：`findBookingsToConfirm`（`reservation/hours-impact.ts`）算出「按现在的时间放得下、按新的放不下」的已确认预订，停业则算全部还没开始的。每周营业时间、特殊日期、停业三个 action 有受影响的就不保存、返回名单；界面带着看过的数量再提交一次才保存，期间又变多会再问。以后加新的「会让预订扑空」的设置，也走它。已知限制：检查和保存不在同一个事务里，这一瞬间新订的会漏掉；只比数量，一条取消加一条新增不会再问；改门店时区、改桌台容量还没有这个检查。
+4. **改营业时间前先看预订**（D40）：`saveUnlessBookingsLost`（`reservation/hours-impact.ts`）在一个事务里先锁门店行，算出「按现在的时间放得下、按新的放不下」的已确认预订（停业和改门店时区算全部还没开始的），有要问的就什么都不改、返回名单，否则当场保存。界面带着看过的预订 id 再提交一次（服务端校验并限长 10000）；名单里出现没看过的就再问。每周营业时间、特殊日期、停业、改时区四个 action 都走它，以后加新的「会让预订扑空」的设置也走它。订座、客人改约、员工改约在事务里拿同一行的共享锁复核营业时间（`branches` 的 `isStillOpen`）。加锁顺序全站固定：手机号咨询锁 → 预订行 → 门店行 → 桌台行；保存方拿到门店行后不再锁预订行或桌台行。已知限制：确认过的预订在两次提交之间被改到另一个同样放不下的时间，不会再问；改桌台容量还没有这个检查。
 5. **换桌后的旧页面**（D41）：`getEndedVisit` 凭会话凭据加同一门店查，还在用餐就只返回新桌号（`movedTo`），绝不返回新桌的 token；已结账照旧显示实收。
 6. **账单一变，「还有没出的菜」的确认就作废**：付款返回 `stale` 或重新读到账单都要清掉，下一次付款由服务端重新检查。
 7. **往后找可订日期**（`getNextAvailableDates`）固定最多 6 条查询。公开接口不要按天、按人数循环查库：连接池只有 10 个。逐日计算和单日查询共用 `daySlots`，`next-dates.test.ts` 里留着逐日查的旧写法做对照。
 8. **主题**：判断规则只有 `src/components/theme.ts` 一份，首屏内联脚本由它转成字符串。换语种时根布局整个重建，由 `ThemeKeeper` 补回暗色。
 9. **菜品编辑器**也用 `SaveBar`：出错弹提示并跳到第一处，没保存就离开会先问。没有输入框的错误处加 `data-invalid` 和 `tabIndex={-1}`，`focusFirstInvalid` 才找得到。
 
-已知但没动：客人自己改时间时，「其他有空位的日子」把他这条预订的占用也算进去，可能漏掉一天。（原来记的「编辑菜品时点归档，没保存的内容可能丢」已证实并修掉，见 §14。）
+已知但没动：过了 0 点，食客页选不到当晚剩下的时段（见第 23 节）。（原来记的「编辑菜品时点归档，没保存的内容可能丢」已证实并修掉，见 §14。）
 
 ## 58. 审查收尾（M10 已落地，D43、D44）
 

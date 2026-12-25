@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AffectedBookings } from "./components/affected-bookings";
 import { SlugTakenError } from "./service";
 
 // 门店表单（新建 / 编辑）的提交结果，在 server action 和表单组件之间传递。
@@ -10,6 +11,7 @@ export type BranchFormState = {
   fieldErrors?: Partial<Record<BranchField, BranchFieldError>>;
   values?: Record<string, string>; // 出错时回填，免得重填
   savedAt?: number; // 保存成功的时间戳，表单据此弹提示
+  affected?: AffectedBookings; // 改时区前要先给人看的预订；有它就还没保存
 };
 
 /** 表单字段 → service 入参。多语言字段命名为 name.en、address.zh … */

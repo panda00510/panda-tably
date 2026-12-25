@@ -6,7 +6,7 @@ import type { Waitlist } from "./waitlist-types";
 
 /** 提前多久可以让客人入座（再早请改约或换桌）。默认假设，见 ARCHITECTURE 第 26 节。 */
 export const EARLY_SEAT_MINUTES = 60;
-/** 过了预订开始时间多久算「迟到」（界面标红提示，并开放「未到店」）。入座不受它限制，直到预订的用餐时段结束。 */
+/** 过了预订开始时间多久算「迟到」（时间轴上标红）。「未到店」从开始时间起就能点；入座也不受它限制，直到预订的用餐时段结束。 */
 export const LATE_AFTER_MINUTES = 15;
 
 /** 员工看到的一行预订。时间一律是毫秒时间戳，能直接走 JSON 和 server action。 */

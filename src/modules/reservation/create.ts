@@ -9,7 +9,7 @@ import { isUniqueViolation } from "@/lib/db/errors";
 import { getEnv } from "@/lib/env";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { addDays, zonedParts, zonedToUtc } from "@/lib/time";
-import { getBranch } from "@/modules/branches";
+import { getBranch, isStillOpen } from "@/modules/branches";
 import { createBlock, listBlocks, TableNotFoundError, TableSlotTakenError, type Executor } from "@/modules/branch-tables";
 import { upsertMember } from "@/modules/members";
 import { enqueueNotification } from "@/modules/notifications";
@@ -118,7 +118,7 @@ async function replay(row: Reservation, input: Input): Promise<CreateReservation
  * 2. 限流（手机号、调用方传入的 clientKey 通常是 IP）。
  * 3. 用 getBranchAvailability 同一套规则校验这个起点（营业时间、特殊日期、提前量、人数、有没有够坐的桌），
  *    但**不看占用**：占用只由数据库说了算，避免读时快照误判成「不可订」。可订时段只是展示，不能信任客户端。
- * 4. 一个事务内：手机号咨询锁 → 手机号上限 → upsert 会员 → 写预订 → 按「容量从小到大」依次 createBlock（占桌长度 = 用餐 + 清台缓冲），
+ * 4. 一个事务内：手机号咨询锁 → 门店共享锁并复核营业时间（isStillOpen，和保存营业时间互斥）→ 手机号上限 → upsert 会员 → 写预订 → 按「容量从小到大」依次 createBlock（占桌长度 = 用餐 + 清台缓冲），
  *    撞排他约束就换下一张 → 都占不到则整个事务回滚 → 写 WhatsApp 确认通知到 outbox（同一事务）。
  * 事务里只用 tx，不再取连接池里的别的连接，避免高并发时互相等连接。
  */
@@ -175,6 +175,8 @@ export async function createReservation(
 
       const again = await findByKey(input.idempotencyKey, tx); // 排队期间同键的另一个请求可能已经提交
       if (again) throw new AlreadyExists(again);
+      // 上面的校验在事务外：拿门店共享锁再确认一次，免得和「改营业时间 / 停业」同时发生时订进打烊时间。
+      if (!(await isStillOpen(tx, input.branchId, date, { start: startAt, end: endAt }))) return { ok: false, reason: "slot_unavailable" };
 
       const brandPhone = and(eq(reservations.brandId, CURRENT_BRAND_ID), eq(reservations.phone, input.phone));
       const [perDay] = await tx

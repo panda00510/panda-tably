@@ -18,7 +18,7 @@ import {
   type Floor,
   type FloorReservation,
 } from "@/modules/branch-tables";
-import { getBranch, type Branch } from "@/modules/branches";
+import { getBranch, isStillOpen, type Branch } from "@/modules/branches";
 import { upsertMember } from "@/modules/members";
 import { enqueueNotification } from "@/modules/notifications";
 import { BlockNotUsableError, getFloor, openTable, TableInUseError } from "@/modules/qr-ordering";
@@ -414,8 +414,11 @@ export async function getRescheduleSlots(branchId: number, id: number, date: str
     .from(reservations)
     .where(and(inBranch(branchId), eq(reservations.id, id)));
   if (!r || r.status !== "confirmed") return [];
-  return staffSlotsOnLocalDay(branchId, date, r.partySize, now, { ignoreReservationId: id });
+  return staffSlotsOnLocalDay(branchId, date, r.partySize, now, { ignoreReservationId: id, durationMinutes: minutesOf(r) });
 }
+
+/** 这条预订的用餐时长（分钟）。改时间沿用它。 */
+const minutesOf = (r: { startAt: Date; endAt: Date }) => (r.endAt.getTime() - r.startAt.getTime()) / 60_000;
 
 /**
  * 员工口径下，门店本地自然日 date 里某人数能订的起点（取当天和前一个营业日两份，只留落在这个自然日里的；见 getRescheduleSlots）。
@@ -425,7 +428,13 @@ export async function getStaffBookingSlots(branchId: number, date: string, party
   return staffSlotsOnLocalDay(branchId, date, partySize, now);
 }
 
-async function staffSlotsOnLocalDay(branchId: number, date: string, partySize: number, now: Date, extra: { ignoreReservationId?: number } = {}): Promise<Date[]> {
+async function staffSlotsOnLocalDay(
+  branchId: number,
+  date: string,
+  partySize: number,
+  now: Date,
+  extra: { ignoreReservationId?: number; durationMinutes?: number } = {},
+): Promise<Date[]> {
   const branch = await getBranch(branchId);
   if (!branch || !ISO_DATE.test(date)) return [];
   const opts = { staff: true, ...extra };
@@ -459,7 +468,8 @@ export async function changeReservationTime(branchId: number, id: number, newSta
   if (r0.status !== "confirmed") return reject("bad_state");
   if (r0.startAt.getTime() === newStartAt.getTime()) return done(r0, false);
 
-  const found = await findBookableSlot(branchId, branch.timezone, newStartAt, r0.partySize, now, { staff: true });
+  const durationMinutes = minutesOf(r0);
+  const found = await findBookableSlot(branchId, branch.timezone, newStartAt, r0.partySize, now, { staff: true, durationMinutes });
   if (!found) return reject("slot_unavailable");
   const { date, ctx } = found;
   const turnoverMs = ctx.rules.turnoverMinutes * 60_000;
@@ -470,6 +480,9 @@ export async function changeReservationTime(branchId: number, id: number, newSta
       if (!r) return reject("not_found");
       if (r.status !== "confirmed") return reject("bad_state");
       if (r.startAt.getTime() === newStartAt.getTime()) return done(r, false); // 排队期间另一位员工已经改成了这个时间
+
+      const endAt = new Date(newStartAt.getTime() + (r.endAt.getTime() - r.startAt.getTime()));
+      if (!(await isStillOpen(tx, branchId, date, { start: newStartAt, end: endAt }))) return reject("slot_unavailable");
 
       return done(
         await moveReservation(tx, r, {
@@ -483,7 +496,7 @@ export async function changeReservationTime(branchId: number, id: number, newSta
     });
   } catch (e) {
     if (!(e instanceof NoTableLeft)) throw e;
-    const next = await getBranchAvailability(branchId, date, r0.partySize, now, { staff: true, ignoreReservationId: id });
+    const next = await getBranchAvailability(branchId, date, r0.partySize, now, { staff: true, ignoreReservationId: id, durationMinutes });
     return { ok: false, reason: "slot_taken", alternatives: nearestSlots(next, newStartAt) };
   }
 }

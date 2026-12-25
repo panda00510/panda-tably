@@ -152,6 +152,19 @@ describe("changeTimeByGuest", () => {
   });
 });
 
+describe("getGuestChangeSlots: other days", () => {
+  test("a day held only by this booking is offered; a day whose only slot is the current time is not", async () => {
+    const branchId = await setup([2]);
+    await replaceWeeklyHours(branchId, [{ weekday: 5, opensAt: "18:00", closesAt: "19:00" }]); // 每周只有周五 18:00 这一格
+    const mine = await book(branchId, at("18:00", "2026-12-25"));
+    await book(branchId, at("18:00"));
+    const nextDates = async () => (await getGuestChangeSlots(mine.publicCode, "2026-12-18", NOW)).nextDates;
+    expect(await nextDates()).not.toContain("2026-12-25");
+    await replaceWeeklyHours(branchId, [{ weekday: 5, opensAt: "18:00", closesAt: "19:30" }]); // 多出 18:30，和自己的占用重叠
+    expect(await nextDates()).toContain("2026-12-25");
+  });
+});
+
 describe("cancelByGuest", () => {
   test("releases the table, queues the message, and member stats count one cancellation and nothing upcoming", async () => {
     const branchId = await setup([2]);

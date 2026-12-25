@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { dateInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
-import { zonedParts } from "@/lib/time";
+import { addDays, zonedParts } from "@/lib/time";
 import { listBlocks, listTables } from "@/modules/branch-tables";
 import { getBranch, getOpenIntervals, type OpenInterval } from "@/modules/branches";
 import { getAvailableSlots, type BookingRules } from "./availability";
@@ -52,7 +52,7 @@ export async function getBranchAvailability(
   const ctx = await loadBookingContext(branchId, date);
   if (!ctx) return [];
   const { branch, intervals, tables } = ctx;
-  const rules = opts.staff ? staffRules(ctx.rules) : ctx.rules;
+  const rules = slotRules(ctx.rules, opts);
 
   const blocks = await listBlocks(branchId, blockWindow(intervals, rules));
 
@@ -105,16 +105,24 @@ const staffRules = (r: Required<BookingRules>): Required<BookingRules> => ({
   maxParty: 100,
 });
 
+const slotRules = (rules: Required<BookingRules>, { staff, durationMinutes }: Pick<AvailabilityOpts, "staff" | "durationMinutes">) => ({
+  ...(staff ? staffRules(rules) : rules),
+  ...(durationMinutes && { durationMinutes }),
+});
+
 type AvailabilityOpts = {
   /** 员工口径（见 staffRules）。 */
   staff?: boolean;
   /** 改约时把这条预订自己的占用当作空的，否则「往后挪 30 分钟」会和自己撞上。 */
   ignoreReservationId?: number;
+  /** 员工改约沿用预订原来的用餐时长（规则之后改过也一样）；不给就按现在的规则。 */
+  durationMinutes?: number;
 };
 
 /**
  * 这个起点是否是个合规的可订起点（不看占用，占用交给数据库的排他约束）：营业时间、特殊日期、提前量、人数、有没有够坐的桌、是否正好落在时段格上。
- * 起点属于哪个营业日：通常是本地日期；跨午夜的营业区间（周五 18:00–02:00）里的 00:30 属于前一天，所以再试前一天。
+ * 起点属于哪个营业日：通常是本地日期；跨午夜的营业区间（周五 18:00–02:00）里的 00:30 属于前一天，所以再试前一天
+ * （按日历减一天：夏令时切换日不是 24 小时）。
  * 创建预订和员工改约共用。不合规返回 null。
  */
 export async function findBookableSlot(
@@ -123,9 +131,10 @@ export async function findBookableSlot(
   startAt: Date,
   partySize: number,
   now: Date,
-  opts: Pick<AvailabilityOpts, "staff"> = {},
+  opts: Pick<AvailabilityOpts, "staff" | "durationMinutes"> = {},
 ) {
-  for (const date of [zonedParts(startAt, timeZone).date, zonedParts(new Date(startAt.getTime() - 86_400_000), timeZone).date]) {
+  const local = zonedParts(startAt, timeZone).date;
+  for (const date of [local, addDays(local, -1)]) {
     const ctx = await loadBookingContext(branchId, date);
     if (!ctx) continue;
     const slots = getAvailableSlots({
@@ -133,7 +142,7 @@ export async function findBookableSlot(
       partySize,
       timeZone,
       now,
-      rules: opts.staff ? staffRules(ctx.rules) : ctx.rules,
+      rules: slotRules(ctx.rules, opts),
       intervals: ctx.intervals,
       tables: ctx.tables.map((t) => ({ id: t.id, capacity: t.capacityMax })),
       blocks: [], // 占用交给数据库的排他约束裁决

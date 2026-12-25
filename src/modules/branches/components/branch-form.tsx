@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FormField, FormSection } from "@/components/form-section";
 import { SaveBar } from "@/components/save-bar";
@@ -12,6 +12,7 @@ import { Link } from "@/i18n/navigation";
 import { languageName, type LocalizedText } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
 import type { BranchField, BranchFormState } from "../form-state";
+import { AffectedBookingsNotice, type AffectedBookings } from "./affected-bookings";
 
 export type BranchFormInitial = {
   slug: string;
@@ -67,6 +68,15 @@ export function BranchForm({ mode, initial, locales, timeZones, action, cancelHr
       if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.value = v;
     }
     setTyped(null);
+  };
+
+  // 改时区且还有没到的预订：先给经理看名单，确认时把看过的预订 id 随表单带回去。
+  const [dismissed, setDismissed] = useState<AffectedBookings>();
+  const affected = state.affected === dismissed ? undefined : state.affected;
+  const confirmAffected = () => {
+    const data = new FormData(form.current!);
+    for (const id of affected!.ids) data.append("confirmed", String(id));
+    startTransition(() => formAction(data));
   };
 
   const value = (key: string, fallback: string | null | undefined) => state.values?.[key] ?? fallback ?? "";
@@ -157,6 +167,7 @@ export function BranchForm({ mode, initial, locales, timeZones, action, cancelHr
       <FormSection wide title={t("location")} description={t("locationHint")}>
         <FormField id="timezone" label={t("timezone")} hint={t("timezoneHint")} error={errorText("timezone")} className="max-w-xs">
           <select
+            key={value("timezone", initial.timezone)} // 提交后 React 会把表单重置回默认值：让默认值跟着刚提交的走
             id="timezone"
             name="timezone"
             defaultValue={value("timezone", initial.timezone)}
@@ -186,6 +197,8 @@ export function BranchForm({ mode, initial, locales, timeZones, action, cancelHr
           </FormField>
         </FormSection>
       )}
+
+      {affected && <AffectedBookingsNotice affected={affected} pending={pending} onBack={() => setDismissed(affected)} onConfirm={confirmAffected} />}
 
       {mode === "create" ? (
         <SaveBar

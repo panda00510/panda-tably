@@ -7,8 +7,8 @@ import { Link } from "@/i18n/navigation";
 
 /** 改营业时间 / 特殊日期 / 停业后，营业时间里放不下的已确认预订（D40）。date 是它现在所属的营业日。 */
 export type AffectedBooking = { id: number; date: string; startAt: Date; guestName: string; partySize: number };
-/** count 是总数，items 只带界面要列出来的前几条。 */
-export type AffectedBookings = { branchId: number; timeZone: string; count: number; items: AffectedBooking[] };
+/** count 是总数，items 只带界面要列出来的前几条；ids 是全部受影响的预订，确认保存时原样带回。 */
+export type AffectedBookings = { branchId: number; timeZone: string; count: number; ids: number[]; items: AffectedBooking[] };
 
 /** 保存前的就地确认：列出受影响的预订，让人选返回修改还是仍然保存。预订不会被自动取消。 */
 export function AffectedBookingsNotice({

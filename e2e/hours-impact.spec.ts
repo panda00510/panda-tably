@@ -41,3 +41,39 @@ test("把有预订的那天设为休息：先列出名单，仍然保存才生�
     await query("delete from reservations where branch_id = $1 and guest_name = $2", [branchId, name]);
   }
 });
+
+test.describe("总部改门店时区", () => {
+  test.use({ storageState: authFile("admin") });
+
+  test("有预订的门店：先列出名单，仍然保存才改，下拉框停在新时区", async ({ page }) => {
+    // 单独建一家店：改主门店的时区会影响别的用例。
+    const slug = `e2e-tz-${Date.now() % 100000}`;
+    const [{ id } = { id: 0 }] = await query<{ id: number }>("insert into branches (slug, name) values ($1, '{\"en\":\"E2E zone\"}') returning id", [slug]);
+    const timezone = async () => (await query<{ timezone: string }>("select timezone from branches where id = $1", [id]))[0]!.timezone;
+    try {
+      await query(
+        `insert into reservations (branch_id, guest_name, phone, party_size, start_at, end_at, locale, idempotency_key)
+         values ($1, $2, '+6591234567', 2, now() + interval '20 days', now() + interval '20 days 1 hour', 'en', $2)`,
+        [id, slug],
+      );
+      await page.goto(`/hq/branches/${id}`);
+      const select = page.getByLabel(t("BranchForm.timezone"), { exact: true });
+      await select.selectOption("Asia/Tokyo");
+      await page.getByRole("button", { name: t("BranchForm.save"), exact: true }).click();
+
+      const notice = page.getByRole("alert").filter({ hasText: t("AffectedBookings.body") });
+      await expect(notice.getByText(slug, { exact: true })).toBeVisible();
+      await expect(select).toHaveValue("Asia/Tokyo");
+      expect(await timezone()).toBe("Asia/Singapore");
+
+      await notice.getByRole("button", { name: t("AffectedBookings.confirm"), exact: true }).click();
+      await expect(page.getByText(t("BranchForm.saved"), { exact: true })).toBeVisible();
+      await expect(notice).toHaveCount(0);
+      await expect(select).toHaveValue("Asia/Tokyo");
+      expect(await timezone()).toBe("Asia/Tokyo");
+    } finally {
+      await query("delete from reservations where branch_id = $1", [id]);
+      await query("delete from branches where id = $1", [id]);
+    }
+  });
+});

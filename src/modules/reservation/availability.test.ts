@@ -115,6 +115,12 @@ describe("getAvailableSlots", () => {
     expect(run({ date: "2026-12-15", intervals: [{ start: at("2026-12-15T18:00:00+08:00"), end: at("2026-12-15T22:00:00+08:00") }] })).toEqual([]);
   });
 
+  test("after midnight, yesterday's overnight interval still offers the slots that have not passed", () => {
+    const night = { date: "2026-12-15", intervals: [{ start: at("2026-12-15T18:00:00+08:00"), end: at("2026-12-16T03:00:00+08:00") }] };
+    expect(hhmm(run({ ...night, now: at("2026-12-16T00:00:00+08:00") }))).toEqual(["01:00", "01:30"]);
+    expect(run({ ...night, now: at("2026-12-17T00:00:00+08:00") })).toEqual([]);
+  });
+
   test("max days ahead: the last allowed day is bookable, the day after is not", () => {
     const day = (date: string) => ({ date, intervals: [{ start: at(`${date}T18:00:00+08:00`), end: at(`${date}T22:00:00+08:00`) }] });
     const r = { ...rules, maxDaysAhead: 2 };

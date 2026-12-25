@@ -8,6 +8,8 @@ import { createBranch, replaceWeeklyHours, setBranchActive } from "@/modules/bra
 import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { notificationOutbox } from "@/modules/notifications/schema"; // eslint-disable-line no-restricted-imports -- 测试清理与断言：通知确实在同一事务里入队
 import { createReservation, LIMITS, type CreateReservationResult } from "./create";
+import { changeTimeByGuest } from "./guest";
+import { changeReservationTime } from "./manage";
 import { DEFAULT_BOOKING_RULES } from "./rules";
 import { reservations } from "./schema";
 import { updateBookingRules } from "./service";
@@ -194,6 +196,35 @@ describe("createReservation: concurrency (acceptance)", () => {
     expect(won).toHaveLength(2);
     expect(new Set(won.map((r) => (r.ok ? r.tableId : null)))).toEqual(new Set(tables.map((t) => t.id)));
     expect(results.filter((r) => !r.ok && r.reason === "slot_taken")).toHaveLength(18);
+  });
+});
+
+describe("saving new hours while bookings are in flight", () => {
+  test("booking and both reschedules wait for the save and are checked against the new hours", async () => {
+    const { branchId } = await setup([2, 2, 2]);
+    const guest = okOf(await book(branchId)).reservation;
+    const staff = okOf(await book(branchId)).reservation;
+    const late = at("2026-12-18T21:00:00+08:00"); // 旧时间里可订，新时间（20:00 打烊）放不下
+    const gate = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    // 和保存营业时间一样：拿着门店行的排他锁改时段，先不提交。
+    const saving = db.transaction(async (tx) => {
+      await tx.select().from(branches).where(eq(branches.id, branchId)).for("no key update");
+      await replaceWeeklyHours(branchId, [{ ...FRIDAY, closesAt: "20:00" }], tx);
+      held.resolve();
+      await gate.promise;
+    });
+    await held.promise;
+    const pending = Promise.all([
+      book(branchId, { startAt: late }),
+      changeTimeByGuest(guest.publicCode, late, { now: NOW }),
+      changeReservationTime(branchId, staff.id, late, { now: NOW }),
+    ]);
+    await new Promise((r) => setTimeout(r, 300)); // 让三条都走到事务里等锁
+    gate.resolve();
+    await saving;
+    const no = { ok: false, reason: "slot_unavailable" };
+    expect(await pending).toEqual([no, no, no]);
   });
 });
 

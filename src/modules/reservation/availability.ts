@@ -59,7 +59,8 @@ export function getAvailableSlots(input: AvailabilityInput): Date[] {
   if (!Number.isInteger(partySize) || partySize < rules.minParty || partySize > rules.maxParty) return [];
 
   const ahead = daysAhead(date, now, timeZone);
-  if (!(ahead >= 0 && ahead <= rules.maxDaysAhead)) return []; // 含 NaN
+  // 昨天这个营业日也要算：跨午夜的区间过了 0 点还没打烊，已经过去的起点由下面的提前量过滤掉。
+  if (!(ahead >= -1 && ahead <= rules.maxDaysAhead)) return []; // 含 NaN
 
   const earliest = now.getTime() + rules.minLeadMinutes * MINUTE;
   const dining = rules.durationMinutes * MINUTE;

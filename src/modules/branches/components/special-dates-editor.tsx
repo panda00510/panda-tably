@@ -50,7 +50,7 @@ export function SpecialDatesEditor({
   weekly: WeeklyPeriod[];
   today: string;
   timeZone: string;
-  action: (entries: SpecialDate[], confirmed?: number) => Promise<SaveSpecialDatesResult>;
+  action: (entries: SpecialDate[], confirmed?: number[]) => Promise<SaveSpecialDatesResult>;
 }) {
   const t = useTranslations("SpecialDates");
   const locale = useLocale();
@@ -129,7 +129,7 @@ export function SpecialDatesEditor({
     patch(r.key, { periods: [...r.periods, { key: nextKey++, opensAt: hhmm(close + 60), closesAt: hhmm(close + 240) }] });
   };
 
-  const save = (confirmed?: number) =>
+  const save = (confirmed?: number[]) =>
     startTransition(async () => {
       const entries = toEntries(rows);
       try {
@@ -276,7 +276,7 @@ export function SpecialDatesEditor({
         </FormSection>
       )}
 
-      {impact && <AffectedBookingsNotice affected={impact.affected} pending={pending} onBack={() => setImpact(null)} onConfirm={() => save(impact.affected.count)} />}
+      {impact && <AffectedBookingsNotice affected={impact.affected} pending={pending} onBack={() => setImpact(null)} onConfirm={() => save(impact.affected.ids)} />}
 
       {/* 一个日期都没有、也没删过什么时，只留上面的空状态。 */}
       {(rows.length > 0 || dirty) && (

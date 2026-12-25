@@ -14,14 +14,14 @@ export function BranchActiveToggle({
 }: {
   isActive: boolean;
   /** 返回名单 = 还有预订没确认过，没有改。 */
-  action: (isActive: boolean, confirmed?: number) => Promise<AffectedBookings | null>;
+  action: (isActive: boolean, confirmed?: number[]) => Promise<AffectedBookings | null>;
 }) {
   const t = useTranslations("BranchActive");
   const [confirming, setConfirming] = useState(false);
   const [affected, setAffected] = useState<AffectedBookings | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const apply = (next: boolean, confirmed?: number) =>
+  const apply = (next: boolean, confirmed?: number[]) =>
     startTransition(async () => {
       try {
         const unconfirmed = await action(next, confirmed);
@@ -69,7 +69,7 @@ export function BranchActiveToggle({
             setAffected(null);
             setConfirming(false);
           }}
-          onConfirm={() => apply(false, affected.count)}
+          onConfirm={() => apply(false, affected.ids)}
         />
       )}
     </FormSection>

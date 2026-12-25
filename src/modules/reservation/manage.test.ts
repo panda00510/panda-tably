@@ -9,13 +9,14 @@ import { notificationOutbox } from "@/modules/notifications/schema"; // eslint-d
 import { renderMessage } from "@/modules/notifications";
 import { BlockNotUsableError, clearSession, closeSession, moveSession, openTable, TableBookedError, TableInUseError } from "@/modules/qr-ordering";
 import { tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试直接查会话、清理数据
-import { createReservation, type CreateReservationResult } from "./create";
+import { createReservation, createReservationByStaff, type CreateReservationResult } from "./create";
 import {
   cancelReservation,
   changeReservationTable,
   changeReservationTime,
   completeReservationForSession,
   getRescheduleSlots,
+  getStaffBookingSlots,
   getStaffFloor,
   getTableOptions,
   listReservationsOnDate,
@@ -291,6 +292,26 @@ describe("changeReservationTime", () => {
     succeeded(await changeReservationTime(branchId, r.reservation.id, at("00:30", "2026-12-19"), { now: NOW }));
     // 列表按营业日：周五晚的 00:30 仍在周五那页
     expect((await listReservationsOnDate(branchId, "2026-12-18")).map((x) => x.id)).toEqual([r.reservation.id]);
+  });
+
+  test("after midnight, staff can still book and move to tonight's remaining slots", async () => {
+    const { branchId } = await setup([2, 4], {}, { weekday: 5, opensAt: "18:00", closesAt: "03:00" });
+    const r = await book(branchId, "19:00");
+    const now = { now: at("00:10", "2026-12-19") }; // 周六凌晨，营业日仍是周五
+    expect(await getStaffBookingSlots(branchId, "2026-12-19", 2, now.now)).toContainEqual(at("01:00", "2026-12-19"));
+    const staff = { branchId, startAt: at("01:00", "2026-12-19"), partySize: 2, guestName: "Walk Late", phone: nextPhone(), locale: "en", idempotencyKey: nextKey() };
+    expect(await createReservationByStaff(staff, now)).toMatchObject({ ok: true });
+    succeeded(await changeReservationTime(branchId, r.reservation.id, at("01:30", "2026-12-19"), now));
+  });
+
+  test("an old booking keeps its own dining time: slots and checks use it, not today's rule", async () => {
+    const { branchId } = await setup([2], { durationMinutes: 90 });
+    const r = await book(branchId, "18:00");
+    await updateBookingRules(branchId, { ...DEFAULT_BOOKING_RULES, turnoverMinutes: 0, durationMinutes: 60, minLeadMinutes: 0 });
+    const slots = await getRescheduleSlots(branchId, r.reservation.id, DAY, NOW);
+    expect(slots.at(-1)).toEqual(at("20:30")); // 90 分钟要在 22:00 前吃完
+    expect(reasonOf(await changeReservationTime(branchId, r.reservation.id, at("21:00"), { now: NOW }))).toBe("slot_unavailable");
+    succeeded(await changeReservationTime(branchId, r.reservation.id, at("20:30"), { now: NOW }));
   });
 
   test("only confirmed bookings can be rescheduled; reschedule slots ignore the booking's own hold", async () => {

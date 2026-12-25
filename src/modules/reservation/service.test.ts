@@ -8,7 +8,7 @@ import { createBranch, replaceSpecialDates, replaceWeeklyHours, setBranchActive 
 import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { DEFAULT_BOOKING_RULES, RULE_FIELDS, RULE_LIMITS, type RuleField } from "./rules";
 import { reservationRules } from "./schema";
-import { getBookingRules, getBranchAvailability, updateBookingRules } from "./service";
+import { findBookableSlot, getBookingRules, getBranchAvailability, updateBookingRules } from "./service";
 
 // 测试库在各测试文件间共享：slug 加随机后缀，只清理自己建的数据。
 const suffix = Math.random().toString(36).slice(2, 8);
@@ -198,6 +198,18 @@ describe("getBranchAvailability", () => {
     // 00:00、00:30、01:00 起的 60 分钟都压到占用；23:30–00:30 与占用首尾相接，可订。
     expect(hhmm(await getBranchAvailability(branchId, "2026-12-18", 2, NOW))).toEqual(["22:00", "22:30", "23:00", "23:30"]);
     expect(await getBranchAvailability(branchId, "2026-12-19", 2, NOW)).toEqual([]); // 周六不另开
+  });
+
+  // 夏令时切换日只有 23 小时：「前一个营业日」要按日历减一天，不能减 24 小时。
+  test.each([
+    ["America/New_York", "2027-03-14", "2027-03-15T00:30:00-04:00", "2027-03-14T19:00:00-04:00"],
+    ["Europe/London", "2027-03-28", "2027-03-29T00:30:00+01:00", "2027-03-28T19:00:00+01:00"],
+  ])("%s: a listed 00:30 slot of the DST switch day is accepted", async (timezone, sunday, startAt, now) => {
+    const { branchId } = await setup();
+    await db.update(branches).set({ timezone }).where(eq(branches.id, branchId));
+    await replaceWeeklyHours(branchId, [{ weekday: 7, opensAt: "18:00", closesAt: "02:00" }]);
+    expect(await getBranchAvailability(branchId, sunday, 2, at(now))).toContainEqual(at(startAt));
+    expect(await findBookableSlot(branchId, timezone, at(startAt), 2, at(now))).toMatchObject({ date: sunday });
   });
 
   test("closed, missing or malformed requests give an empty list, never an error", async () => {
