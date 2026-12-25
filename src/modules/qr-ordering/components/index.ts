@@ -7,4 +7,4 @@ export { KitchenSkeleton } from "./kitchen-skeleton";
 export type { KitchenActions } from "../kitchen-types";
 export { TableOrders, type TableOrdersActions } from "./table-orders";
 export { StaffOrderPicker, type StaffOrderActions } from "./staff-order";
-export { newKey } from "./new-key";
+export { retrying } from "./guest-store";

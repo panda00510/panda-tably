@@ -4,11 +4,13 @@ import { Banknote, CreditCard, RefreshCw, Wallet, type LucideIcon } from "lucide
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { SessionExpired } from "@/components/session-expired";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
+import { isSignedOut } from "@/lib/post-json";
 import { cn } from "@/lib/utils";
 import type { Floor, UnservedBatch } from "@/modules/branch-tables";
 import type { BillActions, BillError, BillPayResult, BillView } from "../bill-types";
@@ -37,6 +39,7 @@ export function BillPanel({
   onDismiss: () => void;
 }) {
   const t = useTranslations("Billing");
+  const te = useTranslations("SessionExpired");
   const locale = useLocale() as Locale;
   const format = useFormatter();
   const money = (cents: number) => format.number(cents / 100, "price");
@@ -49,13 +52,18 @@ export function BillPanel({
   const [stale, setStale] = useState(false);
   // 厨房还有没出的单（D16）：服务端拒绝付款并给出列表；员工看过后点「仍然付款」才带 confirmUnserved 再付一次。
   const [unserved, setUnserved] = useState<UnservedBatch[] | null>(null);
+  // 请求收到 401 / 403：不是网络问题，给重新登录的入口（和代点面板一致）。
+  const [expired, setExpired] = useState(false);
 
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
     actions
       .load(sessionId)
-      .catch(() => null)
+      .catch((e) => {
+        if (alive && isSignedOut(e)) setExpired(true);
+        return null;
+      })
       .then((r) => {
         if (!alive) return;
         if (!r) setError("failed");
@@ -70,6 +78,7 @@ export function BillPanel({
     };
   }, [actions, sessionId, attempt]);
   const retry = () => {
+    setExpired(false);
     setError(null);
     setAttempt((a) => a + 1);
   };
@@ -82,11 +91,24 @@ export function BillPanel({
     };
   }, []);
 
-  const closeFree = async () => {
+  /** 发一次付款 / 关台。拿不到结果返回 null，并说清楚是登录失效还是连不上。 */
+  const send = async <T,>(call: () => Promise<T>): Promise<T | null> => {
     setPaying(true);
-    const r = await actions.close(sessionId, false, unserved !== null).catch(() => null);
-    setPaying(false);
-    if (!r) return void toast.error(t("failed"));
+    setExpired(false);
+    try {
+      return await call();
+    } catch (e) {
+      setExpired(isSignedOut(e));
+      toast.error(isSignedOut(e) ? te("body") : t("failed"));
+      return null;
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const closeFree = async () => {
+    const r = await send(() => actions.close(sessionId, false, unserved !== null));
+    if (!r) return;
     onFloor(r.floor);
     // 和付款一样：面板在途中被关掉（返回键、关闭按钮），没关成不能悄无声息，也不能关掉后来打开的面板。
     if (!mounted.current) {
@@ -115,10 +137,8 @@ export function BillPanel({
 
   const pay = async () => {
     if (!bill || !method) return;
-    setPaying(true);
-    const r = await actions.pay(sessionId, method, bill.totalCents, unserved !== null).catch(() => null);
-    setPaying(false);
-    if (!r) return void toast.error(t("failed"));
+    const r = await send(() => actions.pay(sessionId, method, bill.totalCents, unserved !== null));
+    if (!r) return;
     onFloor(r.floor);
     // 面板在付款途中被关掉（返回键、关闭按钮）：没收成款不能悄无声息。
     // 这时也不调 onDismiss，免得关掉员工后来打开的另一张桌的面板。
@@ -153,6 +173,7 @@ export function BillPanel({
       </SheetHeader>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-2">
+        {expired && <SessionExpired />}
         {error && (
           <div role="alert" className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
             <p>{t(`errors.${error}`)}</p>

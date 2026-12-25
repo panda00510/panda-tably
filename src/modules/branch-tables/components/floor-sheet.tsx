@@ -50,6 +50,7 @@ export type SheetHandlers = {
 export function FloorSheet({
   sheet,
   floor,
+  busy,
   defaultDurationMinutes,
   handlers,
   renderBill,
@@ -61,6 +62,8 @@ export function FloorSheet({
 }: {
   sheet: SheetState | null;
   floor: Floor;
+  /** 有操作在途的桌：面板里这张桌的操作按钮先禁用。 */
+  busy: number[];
   defaultDurationMinutes: number;
   handlers: SheetHandlers;
   renderBill?: RenderPanel;
@@ -92,7 +95,7 @@ export function FloorSheet({
         {view && table && (
           // key：换了桌、换了操作或换了一拨客人就重新挂载，表单草稿和选过的付款方式不会带到下一次。
           <div key={`${view.kind}-${table.id}-${"sessionId" in view ? view.sessionId : ""}`} className="flex min-h-0 flex-1 flex-col">
-            {view.kind === "table" && <TableDetails table={table} now={floor.now} handlers={handlers} canBill={renderBill !== undefined} canSeeOrders={renderOrders !== undefined} canAdd={renderAdd !== undefined} />}
+            {view.kind === "table" && <TableDetails table={table} now={floor.now} busy={busy.includes(table.id)} handlers={handlers} canBill={renderBill !== undefined} canSeeOrders={renderOrders !== undefined} canAdd={renderAdd !== undefined} />}
             {view.kind === "open" && (
               <OpenForm table={table} now={floor.now} booked={view.booked} defaultDurationMinutes={defaultDurationMinutes} onSubmit={(input) => handlers.open(table, input)} onCancel={onDismiss} />
             )}
@@ -122,7 +125,7 @@ export function FloorSheet({
 }
 
 /** 桌台详情：这桌现在的情况和全部操作。桌卡上只放一个主操作，其余都在这里。 */
-function TableDetails({ table, now, handlers, canBill, canSeeOrders, canAdd }: { table: FloorTable; now: number; handlers: SheetHandlers; canBill: boolean; canSeeOrders: boolean; canAdd: boolean }) {
+function TableDetails({ table, now, busy, handlers, canBill, canSeeOrders, canAdd }: { table: FloorTable; now: number; busy: boolean; handlers: SheetHandlers; canBill: boolean; canSeeOrders: boolean; canAdd: boolean }) {
   const t = useTranslations("FloorBoard");
   const td = useTranslations("Duration");
   const format = useFormatter();
@@ -132,8 +135,8 @@ function TableDetails({ table, now, handlers, canBill, canSeeOrders, canAdd }: {
   const ago = (ms: number) => formatDuration(td, (now - ms) / 60_000);
   const booking = table.reservation;
   const note = state === "dining" ? table.seated?.note : booking?.note;
-  // 临时的乐观会话还没有真实 id：等服务端回来再让点。
-  const pending = session !== null && session.id < 0;
+  // 这张桌有操作在途，或临时的乐观会话还没有真实 id：等服务端回来再让点。
+  const pending = busy || (session !== null && session.id < 0);
 
   const rows: [string, string][] = [];
   if (state === "dining" && session) {
@@ -241,13 +244,13 @@ function TableDetails({ table, now, handlers, canBill, canSeeOrders, canAdd }: {
           </Button>
         )}
         {state === "reserved" && booking && (
-          <Button type="button" className={action} onClick={() => handlers.show({ kind: "seat", tableId: table.id })}>
+          <Button type="button" className={action} disabled={pending} onClick={() => handlers.show({ kind: "seat", tableId: table.id })}>
             <UserCheck aria-hidden />
             {t("seat")}
           </Button>
         )}
         {(state === "free" || state === "reserved") && (
-          <Button type="button" variant={state === "reserved" && booking ? "outline" : "default"} className={action} onClick={() => handlers.walkIn(table)}>
+          <Button type="button" variant={state === "reserved" && booking ? "outline" : "default"} className={action} disabled={pending} onClick={() => handlers.walkIn(table)}>
             <Play aria-hidden />
             {t(state === "reserved" ? "walkIn" : "open")}
           </Button>

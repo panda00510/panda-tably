@@ -90,6 +90,8 @@ export const openTableInput = z.object({
   // walk-in 开台占桌多久；和预订共用同一个排他约束，所以和后面的预订冲突时会被拒绝。
   durationMinutes: z.int().min(15).max(480).default(90),
   openedBy: dbId.nullable().default(null),
+  // 员工开台的请求编号（M13）：同一个编号重发不会开第二次，也不会报「这桌已在用餐」。
+  requestKey: z.string().regex(/^[\w-]{8,64}$/).optional(),
 });
 
 /** 撞了占用约束：查出最早冲突的那条占用的开始时间。只是给界面看的提示，查不到就是 null。 */
@@ -122,6 +124,16 @@ async function mapOccupyError(e: unknown, branchId: number, tableId: number, sta
 }
 
 /**
+ * 这个开台编号已经开过的会话；没开过返回 undefined。还在用餐、桌号一致 = 同一次开台又发了一遍；
+ * 会话已结束或已换到别的桌 = 这次开台早就过去了，按「状态变了」报。
+ */
+async function replayOpen(branchId: number, requestKey: string, tableId: number, exec: Executor) {
+  const [s] = await exec.select().from(tableSessions).where(and(inBranch(branchId), eq(tableSessions.requestKey, requestKey)));
+  if (s && (s.status !== "open" || s.tableId !== tableId)) throw new SessionStateError(s.id, s.status);
+  return s;
+}
+
+/**
  * 给散客开台：建会话，并占住这张桌 [now, now + 时长)（walk-in 占用）。
  *
  * 并发：两个服务员同时开同一张桌，先插入会话；后到的撞「每桌最多一个活会话」的唯一索引，
@@ -129,6 +141,8 @@ async function mapOccupyError(e: unknown, branchId: number, tableId: number, sta
  * 和占用的关系：这个时段内桌上已有 active 占用（预订等）→ 抛 TableBookedError，带上冲突占用的开始时间，
  * 界面据此提示「几点有订座」并让人缩短时长或换桌；开台不会挤掉别人的预订。
   * 桌台不存在、已归档、不属于本店抛 TableNotFoundError。
+ *
+ * 带 requestKey 时同一个编号重发原样返回第一次开的会话（见 replayOpen）。
  *
  * 预订入座：传 blockId（预订已有的占用），采用它而不新建 walk-in 占用；占用不可用抛 BlockNotUsableError。
  * 传 exec（外层事务）时，会话和预订状态可以在同一个事务里一起提交 / 回滚（reservation 模块的 seatReservation 用）。
@@ -140,6 +154,9 @@ export async function openTable(
   exec: Executor = db,
 ): Promise<TableSession> {
   const data = openTableInput.parse(input);
+  const replay = () => (data.requestKey ? replayOpen(branchId, data.requestKey, data.tableId, exec) : undefined);
+  const before = await replay();
+  if (before) return before;
   const table = await getTable(branchId, data.tableId, exec);
   if (!table?.isActive) throw new TableNotFoundError(data.tableId);
   const end = new Date(now.getTime() + data.durationMinutes * 60_000);
@@ -152,14 +169,15 @@ export async function openTable(
       }
       const [created] = await tx
         .insert(tableSessions)
-        .values({ brandId: CURRENT_BRAND_ID, branchId, tableId: data.tableId, partySize: data.partySize, openedBy: data.openedBy, openedAt: now })
+        .values({ brandId: CURRENT_BRAND_ID, branchId, tableId: data.tableId, partySize: data.partySize, openedBy: data.openedBy, openedAt: now, requestKey: data.requestKey })
         .returning();
       const blockId = data.blockId ?? (await createBlock({ tableId: data.tableId, start: now, end, source: "walk_in", refId: created!.id }, tx)).id;
       const [row] = await tx.update(tableSessions).set({ blockId }).where(eq(tableSessions.id, created!.id)).returning();
       return row!;
     });
   } catch (e) {
-    return mapOccupyError(e, branchId, data.tableId, now, end, exec);
+    // 同一个请求并发进来两次：后到的撞唯一索引，这时认得出是自己那次。
+    return (await replay()) ?? mapOccupyError(e, branchId, data.tableId, now, end, exec);
   }
 }
 
@@ -178,8 +196,9 @@ export async function lockSession(tx: Executor, branchId: number, id: number): P
  * 换桌：把用餐中的会话挪到另一张空桌。新桌占 [现在, max(原占用结束, 现在 + 30 分钟))，旧桌的占用释放。
  * 新桌有活会话（用餐或待清台）抛 TableInUseError；新桌时段被订走抛 TableBookedError；会话不在用餐中抛 SessionStateError。
  * 全程一个事务：任何一步失败，旧桌和会话都原样不动。挪到当前所在的桌是空操作。
+ * fromTableId：员工看到的原桌。会话既不在目标桌、也不在原桌（同事刚换过）→ SessionStateError，不动。
  */
-export async function moveSession(branchId: number, sessionId: number, toTableId: number, now = new Date()): Promise<TableSession> {
+export async function moveSession(branchId: number, sessionId: number, toTableId: number, now = new Date(), fromTableId?: number): Promise<TableSession> {
   const target = await getTable(branchId, toTableId);
   if (!target?.isActive) throw new TableNotFoundError(toTableId);
   let end = now;
@@ -188,6 +207,7 @@ export async function moveSession(branchId: number, sessionId: number, toTableId
       const s = await lockSession(tx, branchId, sessionId);
       if (s.status !== "open") throw new SessionStateError(s.id, s.status);
       if (s.tableId === toTableId) return s;
+      if (fromTableId !== undefined && s.tableId !== fromTableId) throw new SessionStateError(s.id, s.status);
       // ponytail: 没有 getBlock 接口，用「前后各 24 小时」的区间查（占用最长 24 小时，一定覆盖得到）；占用多了再给 branch-tables 加按 id 查询。
       const old =
         s.blockId === null
@@ -211,8 +231,9 @@ export async function moveSession(branchId: number, sessionId: number, toTableId
  * 后面有预订（或别的占用）挡着 → 抛 TableBookedError(startsAt)，占用不变；不自动延长，每次都由员工点。
  * 延长后从开台算起超过 MAX_BLOCK_MS → 抛 StayTooLongError，占用不变。
  * 会话不在用餐中抛 SessionStateError；会话没有可延长的占用（已释放 / 查不到）抛 BlockNotUsableError。同会话的操作先锁会话行，串行。
+ * expectedEndAt：员工看到的结束时间（毫秒）。对不上（这次已经延过了、或同事刚延过）就不再延长，原样返回现在的结束时间。
  */
-export async function extendSession(branchId: number, sessionId: number, now = new Date(), minutes = EXTEND_MINUTES): Promise<{ session: TableSession; endsAt: Date }> {
+export async function extendSession(branchId: number, sessionId: number, now = new Date(), minutes = EXTEND_MINUTES, expectedEndAt?: number): Promise<{ session: TableSession; endsAt: Date }> {
   let tableId = 0;
   let from = now;
   let to = now;
@@ -223,6 +244,7 @@ export async function extendSession(branchId: number, sessionId: number, now = n
       tableId = s.tableId;
       const block = s.blockId === null ? null : await getBlock(branchId, s.blockId, tx);
       if (!block?.active) throw new BlockNotUsableError(s.blockId ?? 0);
+      if (expectedEndAt !== undefined && block.during.end.getTime() !== expectedEndAt) return { session: s, endsAt: block.during.end };
       from = block.during.end;
       to = new Date(Math.max(block.during.end.getTime(), now.getTime()) + minutes * 60_000);
       if (to.getTime() - block.during.start.getTime() > MAX_BLOCK_MS) throw new StayTooLongError(tableId);

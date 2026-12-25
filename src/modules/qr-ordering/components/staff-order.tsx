@@ -18,7 +18,7 @@ import type { StaffOrderItem, StaffOrderResult } from "../staff-order-types";
 import { DishSheet } from "./dish-sheet";
 import { retrying } from "./guest-store";
 import { NO_FILTERS, visibleMenu } from "./menu-filter";
-import { newKey } from "./new-key";
+import { newKey } from "@/lib/new-key";
 import { useMoney } from "./use-money";
 
 export type StaffOrderActions = {

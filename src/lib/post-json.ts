@@ -8,3 +8,6 @@ export async function postJson<T>(url: string, body: unknown, timeoutMs = 8000):
   if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
   return (await res.json()) as T;
 }
+
+/** postJson 抛的错是不是登录失效（401 / 403）：重试没用，界面提示重新登录。 */
+export const isSignedOut = (e: unknown) => [401, 403].includes((e as { status?: number } | null)?.status ?? 0);

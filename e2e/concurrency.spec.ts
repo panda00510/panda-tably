@@ -177,10 +177,9 @@ test("员工收款的同时手机又发一单：要么账单更新后重收，�
 test("付款途中关掉账单面板：收没收成都有提示", async ({ page: staff, browser }) => {
   const phone = await guestPhone(browser);
   const guest = phone.page;
-  // 扣住员工的下一个 server action，等面板关掉了再放行。
+  // 扣住员工的下一个付款请求，等面板关掉了再放行。
   let hold: Promise<void> | undefined;
-  await staff.route("**/branch/**", async (route) => {
-    if (!route.request().headers()["next-action"]) return route.fallback();
+  await staff.route("**/api/branch/*/floor/pay", async (route) => {
     const wait = hold;
     hold = undefined;
     await wait;
@@ -295,7 +294,8 @@ test("同事已经收过现金：另一台选刷卡再点，提示实际记的�
     await expect(tableCard(first, "R1", "cleaning")).toBeVisible();
 
     await second.bringToFront();
-    await pay(second, "card");
+    // 已经收过款：点一下就直接告知，不再问「菜还没出，仍然付款」。
+    await second.getByRole("dialog").getByRole("button", { name: starts("Billing.markPaid") }).click();
     await expect(second.getByText(pattern("en", "Billing.alreadyPaidToast", ["code", "amount", "method"]))).toContainText(t("Billing.methods.cash"));
     const [row] = await query<{ payment_method: string }>("select payment_method from bills where session_id = $1", [sessionId]);
     expect(row!.payment_method).toBe("cash");

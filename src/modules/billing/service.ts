@@ -154,7 +154,8 @@ export async function hasUnpaidOrders(branchId: number, sessionId: number, exec:
 
 /**
  * 不结账关台。锁住会话行后再查一次有没有未付的单，和食客提交串行：查完到关台之间插不进新单。
- * 返回 false = 有未付的单，没有关。force = 经理强制关台：照关，欠着钱的话同一事务里记一笔核销（unpaid_closures）。
+ * 返回 false = 有未付的单，没有关。已经不在用餐的会话返回 true（重发、同事先关了都算关成，不会再记一笔核销）。
+ * force = 经理强制关台：照关，欠着钱的话同一事务里记一笔核销（unpaid_closures）。
  * 会话不在本店抛 SessionNotFoundError。
  */
 export async function closeWithoutPayment(
@@ -164,9 +165,10 @@ export async function closeWithoutPayment(
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     const s = await lockSession(tx, branchId, sessionId);
+    if (s.status !== "open") return true;
     const owed = await hasUnpaidOrders(branchId, sessionId, tx);
     if (!force && owed) return false;
-    if (owed && s.status === "open") await recordUnpaidClosure(tx, s, closedBy, now);
+    if (owed) await recordUnpaidClosure(tx, s, closedBy, now);
     await closeSession(branchId, sessionId, now, tx);
     return true;
   });

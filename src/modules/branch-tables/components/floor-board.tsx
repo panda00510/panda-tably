@@ -13,6 +13,8 @@ import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
 import { useChime } from "@/lib/alert-sound";
 import { useDevicePref } from "@/lib/device-pref";
+import { newKey } from "@/lib/new-key";
+import { isSignedOut } from "@/lib/post-json";
 import { usePoll } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 import { floorAttention, isUrgent, tableAttention } from "../attention";
@@ -46,6 +48,7 @@ type Filter = "all" | TableState;
  * - 每 4 秒轮询 pollUrl（见 usePoll）；连不上时保留最后的桌态并提示，登录失效时提示重新登录。
  * - 点按钮立刻在界面上改（乐观更新），服务端返回的真实桌态再覆盖；请求失败、断网则整体退回，并弹出提示。
  * - 有操作在进行时丢弃轮询结果，避免旧数据把刚改的状态闪回去。
+ * - 操作是可中断的请求（见 app 层的 floor-api）：某张桌卡住只禁用这张桌，别的照常点。
  */
 export function FloorBoard({
   initial,
@@ -75,6 +78,7 @@ export function FloorBoard({
   canCloseUnpaid?: boolean;
 }) {
   const t = useTranslations("FloorBoard");
+  const te = useTranslations("SessionExpired");
   const ts = useTranslations("TableStatus");
   const locale = useLocale() as Locale;
   const format = useFormatter();
@@ -111,7 +115,14 @@ export function FloorBoard({
     latest.current = floor;
   }, [floor]);
 
-  const { problem, gate } = usePoll(pollUrl, setFloor);
+  const { problem, gate, poll } = usePoll(pollUrl, setFloor);
+
+  // 开台请求编号（M13）：同一张桌、同样的人数和时长沿用同一个，回应丢了再点，服务端认得出是同一次开台。
+  // 拿到明确结果、或看到这桌真的有人了（乐观的临时会话号是负数，不算）就丢掉。
+  const openKeys = useRef(new Map<number, { input: string; key: string }>());
+  useEffect(() => {
+    for (const x of floor.tables) if (x.session && x.session.id > 0) openKeys.current.delete(x.id);
+  }, [floor]);
 
   // ---------- 操作：乐观更新 + 回滚 ----------
   const run = useCallback(
@@ -119,15 +130,25 @@ export function FloorBoard({
       const before = latest.current;
       setBusy((b) => [...b, table.id]);
       setFloor(optimistic(before));
-      // 断网或服务器出错时 action 会直接抛错：act 接住它返回 null，下面退回操作前的桌态。
-      const result = await gate.act(call);
+      // 断网、超时、服务器出错时请求抛错：act 接住它返回 null，下面退回操作前的桌态。
+      let signedOut = false;
+      const result = await gate.act(() =>
+        call().catch((e) => {
+          signedOut = isSignedOut(e);
+          throw e;
+        }),
+      );
       setBusy((b) => b.filter((_, i) => i !== b.indexOf(table.id))); // 同一张桌可能有两个请求在途，只摘掉一个
       // 还有别的操作在进行时先不覆盖，等最后一个回来（或下一次轮询）再对齐，免得把另一张桌的乐观状态闪回去。
       if (gate.inflight === 0) setFloor(result ? result.floor : before);
-      if (!result) toast.error(t("failed", { code: table.code }));
+      if (!result) {
+        toast.error(signedOut ? te("body") : t("failed", { code: table.code }));
+        // 没收到回应的操作可能已经办成了，马上对一次账；登录失效时这一次轮询会亮出重新登录的提示。
+        void poll();
+      }
       return result;
     },
-    [gate, t],
+    [gate, poll, t, te],
   );
 
   const explain = (table: FloorTable, r: Extract<FloorActionResult, { ok: false }>) => {
@@ -169,7 +190,12 @@ export function FloorBoard({
     },
     open: (table, input) => {
       setSheet(null);
-      void run(table, (f) => applyOpen(f, table.id, input.partySize, input.durationMinutes), () => actions.open(table.id, input)).then((r) => {
+      const signature = `${input.partySize}/${input.durationMinutes}`;
+      const last = openKeys.current.get(table.id);
+      const key = last?.input === signature ? last.key : newKey();
+      openKeys.current.set(table.id, { input: signature, key });
+      void run(table, (f) => applyOpen(f, table.id, input.partySize, input.durationMinutes), () => actions.open(table.id, input, key)).then((r) => {
+        if (r) openKeys.current.delete(table.id);
         if (!r || r.ok) return;
         // 和订座冲突：回到开台面板，说明几点有订座，让人缩短时长（或回头换桌）。
         if (r.error === "booked") setSheet({ kind: "open", tableId: table.id, booked: { startsAt: r.startsAt ?? null } });
@@ -191,7 +217,7 @@ export function FloorBoard({
       setSheet(null);
       const target = latest.current.tables.find((x) => x.id === toId);
       if (!target) return;
-      void run(table, (f) => applyMove(f, table.id, toId), () => actions.move(sessionId, toId)).then((r) => {
+      void run(table, (f) => applyMove(f, table.id, toId), () => actions.move(sessionId, toId, table.id)).then((r) => {
         if (!r) return;
         if (r.ok) return void toast.success(t("moved", { from: table.code, to: target.code }));
         if (r.error === "booked") toast.error(t("errors.targetBooked", { code: target.code }), { id: `floor-${table.id}` });
@@ -213,8 +239,9 @@ export function FloorBoard({
     extend: (table) => {
       setSheet(null);
       const sessionId = table.session?.id;
-      if (sessionId === undefined) return;
-      void run(table, (f) => applyExtend(f, table.id), () => actions.extend(sessionId)).then((r) => {
+      const endsAt = table.session?.expectedEndAt;
+      if (sessionId === undefined || endsAt == null) return;
+      void run(table, (f) => applyExtend(f, table.id), () => actions.extend(sessionId, endsAt)).then((r) => {
         if (!r) return;
         if (r.ok) return void toast.success(t("extended", { code: table.code, minutes: EXTEND_MINUTES }));
         // 后面有订座挡着：不延长，说明几点有订座。
@@ -413,6 +440,7 @@ export function FloorBoard({
       <FloorSheet
         sheet={sheet}
         floor={floor}
+        busy={busy}
         defaultDurationMinutes={defaultDurationMinutes}
         handlers={handlers}
         renderBill={renderBill}

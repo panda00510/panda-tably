@@ -1,28 +1,30 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { ComponentProps } from "react";
+import { useMemo, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import { FloorBoard } from "@/modules/branch-tables/components";
 import { BillPanel } from "@/modules/billing/components";
-import type { BillActions } from "@/modules/billing";
 import { StaffOrderPicker, TableOrders, type StaffOrderActions, type TableOrdersActions } from "@/modules/qr-ordering/components";
+import { floorApi } from "./floor-api";
 
 /**
  * 桌态看板 + 结账面板 + 已点的菜。branch-tables 不认识 billing 和 qr-ordering（它们依赖 branch-tables，不能反过来），
  * 所以由 app 层把面板作为渲染函数注入看板。
  */
 export function BranchFloor({
-  billActions,
   ordersUrl,
   orderActions,
   addActions,
   ...props
-}: Omit<ComponentProps<typeof FloorBoard>, "renderBill" | "renderOrders" | "renderAdd"> & { billActions: BillActions; ordersUrl: string; orderActions: TableOrdersActions; addActions: StaffOrderActions }) {
+}: Omit<ComponentProps<typeof FloorBoard>, "actions" | "renderBill" | "renderOrders" | "renderAdd"> & { ordersUrl: string; orderActions: TableOrdersActions; addActions: StaffOrderActions }) {
   const t = useTranslations("FloorBoard");
+  // 结账面板按 actions 的引用决定要不要重读账单，所以不能每次渲染都新造。
+  const { actions, billActions } = useMemo(() => floorApi(props.pollUrl), [props.pollUrl]);
   return (
     <FloorBoard
       {...props}
+      actions={actions}
       renderBill={({ table, sessionId, onFloor, onDismiss }) => (
         <BillPanel sessionId={sessionId} tableCode={table.code} actions={billActions} onFloor={onFloor} onDismiss={onDismiss} />
       )}

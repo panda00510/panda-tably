@@ -13,7 +13,7 @@ import { localize } from "@/i18n/localized-text";
 import { usePoll } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 import { CANCEL_NOTE_MAX, CANCEL_REASONS, type CancelDishResult, type CancelInput, type CancelReason, type StaffOrderLine, type StaffOrdersView } from "../cancel-types";
-import { newKey } from "./new-key";
+import { newKey } from "@/lib/new-key";
 
 export type TableOrdersActions = {
   cancel: (sessionId: number, input: CancelInput) => Promise<CancelDishResult>;

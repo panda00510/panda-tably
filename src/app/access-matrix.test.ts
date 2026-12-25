@@ -62,10 +62,12 @@ const json = (body: unknown) => req("/x", { method: "POST", headers: { "content-
 /** 食客写接口的一次合法请求。 */
 const guestOp = (op: string, body: (f: Fixtures) => object): Call => (f) => [json({ sessionKey: f.a.guestKey, ...body(f) }), at({ token: f.a.token, op })];
 
+/** 看板操作接口的一次请求（本店地址，请求体里的对象 id 可以换成外店的）。 */
+const floorOp = (op: string, body: (f: Fixtures) => object): Call => (f) => [json(body(f)), at({ branchId: String(f.a.id), op })];
+
 const BRANCH = "app/[locale]/(staff)/branch/[branchId]";
 const HQ = "app/[locale]/(staff)/hq";
 
-const bSession = (rest: unknown[] = []) => (f: Fixtures) => [f.a.id, f.b.sessionId, ...rest];
 const bId = (pick: (b: Side) => number, rest: unknown[] = []) => (f: Fixtures) => [f.a.id, pick(f.b), ...rest];
 /** 预订类 action 的第二个参数是当前日期（界面要带回那天的列表）。 */
 const bResv = (rest: (f: Fixtures) => unknown[] = () => []) => (f: Fixtures) => [f.a.id, f.date, f.b.reservationId, ...rest(f)];
@@ -135,6 +137,28 @@ const ENTRIES: Record<string, Entry> = {
   "GET /api/branch/[branchId]/kitchen":       { level: "branch", args: (f) => [req("/x"), at({ branchId: String(f.a.id) })] },
   "GET /api/branch/[branchId]/reservations":  { level: "branch", args: (f) => [req(`/x?date=${f.date}`), at({ branchId: String(f.a.id) })] },
   "GET /api/branch/[branchId]/orders":        { level: "branch", args: (f) => [req(`/x?session=${f.a.sessionId}`), at({ branchId: String(f.a.id) })], foreign: [(f) => [req(`/x?session=${f.b.sessionId}`), at({ branchId: String(f.a.id) })]] },
+  "POST /api/branch/[branchId]/floor/[op]":   { level: "branch", args: floorOp("open", (f) => ({ tableId: f.a.spare, partySize: 2, durationMinutes: 60, requestKey: `mx-open-${f.suffix}` })), more: [
+    floorOp("seat", (f) => ({ reservationId: f.a.reservationId })),
+    floorOp("move", (f) => ({ sessionId: f.a.sessionId, toTableId: f.a.spare, fromTableId: f.a.spare })),
+    floorOp("close", (f) => ({ sessionId: f.a.sessionId })),
+    floorOp("extend", (f) => ({ sessionId: f.a.sessionId, expectedEndAt: 0 })),
+    floorOp("clear", (f) => ({ sessionId: f.a.sessionId })),
+    floorOp("resolve", (f) => ({ requestId: f.a.requestId })),
+    floorOp("bill", (f) => ({ sessionId: f.a.sessionId })),
+    floorOp("pay", (f) => ({ sessionId: f.a.sessionId, method: "cash", expectedTotalCents: 0, confirmUnserved: true })),
+  ], foreign: [
+    floorOp("open", (f) => ({ tableId: f.b.spare, partySize: 2, durationMinutes: 60, requestKey: `mx-foreign-${f.suffix}` })),
+    floorOp("seat", (f) => ({ reservationId: f.b.reservationId })),
+    floorOp("move", (f) => ({ sessionId: f.b.sessionId, toTableId: 1, fromTableId: 1 })),
+    floorOp("move", (f) => ({ sessionId: f.a.sessionId, toTableId: f.b.spare, fromTableId: f.a.spare })),
+    floorOp("close", (f) => ({ sessionId: f.b.sessionId, force: true, confirmUnserved: true })),
+    floorOp("extend", (f) => ({ sessionId: f.b.sessionId, expectedEndAt: 0 })),
+    floorOp("clear", (f) => ({ sessionId: f.b.sessionId })),
+    floorOp("resolve", (f) => ({ requestId: f.b.requestId })),
+    floorOp("bill", (f) => ({ sessionId: f.b.sessionId })),
+    floorOp("pay", (f) => ({ sessionId: f.b.sessionId, method: "cash", expectedTotalCents: 0, confirmUnserved: true })),
+    floorOp("pay", (f) => ({ sessionId: f.b.sessionId, method: "cash", expectedTotalCents: 0, confirmUnserved: false })),
+  ] },
   "POST /api/branch/[branchId]/orders":       { level: "branch", args: (f) => [json({ sessionId: f.a.sessionId, ...staffOrder(f) }), at({ branchId: String(f.a.id) })], foreign: [(f) => [json({ sessionId: f.b.sessionId, items: [{ itemId: f.itemId, options: {}, quantity: 1 }], idempotencyKey: "mx-foreign-order" }), at({ branchId: String(f.a.id) })]] },
   "GET /(staff)/hq/export":                   { level: "hq", args: () => [req("/x?kind=daily"), at({ locale: "en" })] },
   "GET /(staff)/branch/[branchId]/closing/export": { level: "branchManager", args: (f) => [req("/x?date=2026-01-02"), at({ locale: "en", branchId: String(f.a.id) })] },
@@ -148,15 +172,6 @@ const ENTRIES: Record<string, Entry> = {
   "app/[locale]/book/r/[code]/actions#changeSlotsAction":    { level: "public", args: (f) => [f.a.code, f.date] },
 
   // ----- 现场 -----
-  [`${BRANCH}/actions#openTableAction`]:        { level: "branch", args: (f) => [f.a.id, f.a.spare, { partySize: 2, durationMinutes: 60 }], foreign: [bId((b) => b.spare, [{ partySize: 2, durationMinutes: 60 }])] },
-  [`${BRANCH}/actions#seatReservationAction`]:  { level: "branch", args: (f) => [f.a.id, f.a.reservationId], foreign: [bId((b) => b.reservationId)] },
-  [`${BRANCH}/actions#moveSessionAction`]:      { level: "branch", args: (f) => [f.a.id, f.a.sessionId, f.a.spare], foreign: [bSession([1]), (f) => [f.a.id, f.a.sessionId, f.b.spare]] },
-  [`${BRANCH}/actions#closeSessionAction`]:     { level: "branch", args: (f) => [f.a.id, f.a.sessionId], foreign: [bSession([true, true])] },
-  [`${BRANCH}/actions#extendSessionAction`]:    { level: "branch", args: (f) => [f.a.id, f.a.sessionId], foreign: [bSession()] },
-  [`${BRANCH}/actions#loadBillAction`]:         { level: "branch", args: (f) => [f.a.id, f.a.sessionId], foreign: [bSession()] },
-  [`${BRANCH}/actions#payBillAction`]:          { level: "branch", args: (f) => [f.a.id, f.a.sessionId, "cash", 0, true], foreign: [bSession(["cash", 0, true]), bSession(["cash", 0, false])] },
-  [`${BRANCH}/actions#clearSessionAction`]:     { level: "branch", args: (f) => [f.a.id, f.a.sessionId], foreign: [bSession()] },
-  [`${BRANCH}/actions#resolveRequestAction`]:   { level: "branch", args: (f) => [f.a.id, f.a.requestId], foreign: [bId((b) => b.requestId)] },
   // 已出的菜普通员工退不了（要经理）：和「谁进得去」无关，在 orders-actions.test.ts 测。
   [`${BRANCH}/actions#cancelDishAction`]:       { level: "branch", args: (f) => [f.a.id, f.a.sessionId, cancel(f, f.a)], foreign: [(f) => [f.a.id, f.b.sessionId, cancel(f, f.b)], (f) => [f.a.id, f.a.sessionId, cancel(f, f.b)]] },
   [`${BRANCH}/actions#loadStaffMenuAction`]:    { level: "branch", args: (f) => [f.a.id] },

@@ -770,18 +770,18 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - 地址：`/branch/<id>`（分店工作台首页，侧栏「桌态」）；本店所有员工、总部管理员可看可操作。
 - 布局：桌态筛选（带数量）+ 按区域分组的桌卡网格（`grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]`：1024 宽 4 列，375 宽 2 列）。**没有照平面图画**：平面图一张桌 2×2 格（58px），放不下状态和按钮，整张图 640px 宽。区域内顺序沿用平面图位置（先行后列），没摆上图的排最后。
 - 桌卡：桌号、容量、桌态徽章、一两行补充信息（几点到店 / 几位客人用餐多久 / 离座多久 / 下一个订座）、一个主操作按钮，其余操作（换桌、关台、账单、已点的菜……）在点开桌卡后的右侧面板里（≤ 640px 全宽），清台直接生效。
-- 数据流：服务端渲染首屏 → 客户端每 4 秒请求 `/api/branch/<id>/floor`。标签页在后台暂停，切回立即补一次；失败或 8 秒没回应都保留旧桌态并提示，登录失效单独提示（`usePoll`，见 §57）。操作：乐观更新 → server action → 用返回的真实桌态覆盖；失败（含断网）回滚。操作进行中丢弃轮询结果，操作前发出的轮询也作废。
+- 数据流：服务端渲染首屏 → 客户端每 4 秒请求 `/api/branch/<id>/floor`。标签页在后台暂停，切回立即补一次；失败或 8 秒没回应都保留旧桌态并提示，登录失效单独提示（`usePoll`，见 §57）。操作：乐观更新 → `POST /api/branch/<id>/floor/<op>`（§59 第 7 条）→ 用返回的真实桌态覆盖；失败（含断网）回滚并马上轮询一次。操作进行中丢弃轮询结果，操作前发出的轮询也作废。
 - 骨架屏 `FloorSkeleton`、空状态（没有桌台；经理有跳转按钮）、筛选无结果、错误提示都有。
 - 组件（`@/modules/branch-tables/components`）：`FloorBoard`、`FloorSkeleton`、`TableCard`、`TableStatusBadge`；`/dev/tokens` 用的就是这些正式组件。
 
 ### 权限
-- 页面、server action（`openTableAction` 等）、轮询接口各自检查：未登录 401（页面跳登录），不是本店员工 403。action 把登录员工的 id 写进 `opened_by`，不信任传来的值。
+- 页面、操作接口（`floor/<op>`）、轮询接口各自检查：未登录 401（页面跳登录），不是本店员工 403。接口把登录员工的 id 写进 `opened_by`，不信任传来的值。
 - 轮询接口在 `/api` 下，不经过 proxy 的路径拦截，所以自己查（`getCurrentStaff` + `canAccessBranch`）。
 
 ### 尚未覆盖 / 待拍板
 - ~~**超时不走**~~：D9 已做：看板「超时 N 分钟」徽章 + 「延长 30 分钟」按钮，撞上后面的预订就提示、不改（§31）。仍不自动延长。
 - ~~到店入座（用预订已有的占用开台）~~：M3.5 已解决（第 26 节）。看板上已订的桌卡现在是「入座」，用预订自己的占用开台；「改按散客开台」仍会和这条预订的占用冲突并提示，这是对的。
-- 关台目前手动；M4.6 结账完成时调同一个 `closeSession`，**并且要调 `completeReservationForSession`**（把入座的预订标为已完成，见第 26 节；现在由 app 层的 `closeSessionAction` 手工接线）。
+- 关台目前手动；M4.6 结账完成时调同一个 `closeSession`，**并且要调 `completeReservationForSession`**（把入座的预订标为已完成，见第 26 节；现在由 `floor/close` 接口手工接线）。
 - ~~归档桌台只检查没结束的占用，待清台的桌也能被归档~~：D10 已堵上，有活会话（用餐中 / 待清台）的桌归档被拒（§31）。
 - 食客扫码页（M4.4）需要 `getOpenSession(tableId)`，现在还没有。
 - 门店时区：看板时间用全局默认时区（Asia/Singapore）格式化，没有按门店时区单独换算（本期门店都在新加坡）。
@@ -939,8 +939,8 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 `reservation → qr-ordering → branch-tables`。
 - **qr-ordering 不认识预订**：`openTable(branchId, { tableId, blockId, … }, now, exec?)` 多了一个可选的 `blockId`：给了它，就**采用这条占用**（不再新建 walk-in 占用），并校验它是本店这张桌上仍有效的预订占用（来源 `reservation`、`active`、桌号一致，否则 `BlockNotUsableError`）。校验只用 branch-tables 的新接口 `getBlock`。不给 `blockId` 时走原来的散客路径，行为没动。`exec` 让会话和预订状态能在 reservation 的事务里一起提交 / 回滚。
 - **reservation 调 qr-ordering**：`seatReservation` 在一个事务里「锁预订行 → 校验 → `openTable(…blockId…, tx)` → 预订改 seated、写 `session_id`」。
-- **看板上要显示预订的客人**：`getStaffFloor(branchId)`（reservation 导出）= qr-ordering 的 `getFloor` + 按 `FloorTable.reservationId` 补客人姓名和人数（`FloorTable.reservation`）。看板页、轮询接口、所有看板 server action 都改用它；`runFloorAction` 多了第三个参数 `load`。
-- **关台要把预订标为已完成**：qr-ordering 的 `closeSession` 不能反过来调 reservation，所以由 app 层的 `closeSessionAction` 先关台（M8.1 起走 billing 的 `closeWithoutPayment`，见 §51）再 `completeReservationForSession(branchId, sessionId)`（按 `reservations.session_id` 找，不是 seated 或没有对应预订就什么也不做）。**M4.6 结账完成时也要调同一个函数**，别漏。这一步在付款 / 关台的事务之外：失败只记日志，不影响付款或关台的结果，清台（`clearSessionAction`）时会再补一次（M10.2）。换桌（`moveSession`）会换占用，所以链接放在会话上而不是占用上。
+- **看板上要显示预订的客人**：`getStaffFloor(branchId)`（reservation 导出）= qr-ordering 的 `getFloor` + 按 `FloorTable.reservationId` 补客人姓名和人数（`FloorTable.reservation`）。看板页、轮询接口、所有看板操作接口都改用它；`runFloorAction` 多了第三个参数 `load`。
+- **关台要把预订标为已完成**：qr-ordering 的 `closeSession` 不能反过来调 reservation，所以由 app 层的 `floor/close` 接口先关台（M8.1 起走 billing 的 `closeWithoutPayment`，见 §51）再 `completeReservationForSession(branchId, sessionId)`（按 `reservations.session_id` 找，不是 seated 或没有对应预订就什么也不做）。**M4.6 结账完成时也要调同一个函数**，别漏。这一步在付款 / 关台的事务之外：失败只记日志，不影响付款或关台的结果，清台（`floor/clear`）时会再补一次（M10.2）。换桌（`moveSession`）会换占用，所以链接放在会话上而不是占用上。
 
 ### 状态机
 `confirmed →（入座）seated →（关台）completed`；`confirmed →（取消）cancelled`；`confirmed →（未到店）no_show`。其余转换一律 `bad_state`。重复同一个操作（取消已取消的、入座已入座的、未到店已未到店的）原样成功，`changed = false`，不重复发通知。没有单独的「已到店、等位」状态：到了就入座（`schema` 的状态集没改）。
@@ -1053,8 +1053,8 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 
 - 一个会话一张（`session_id` 唯一）。行和费用都是快照（jsonb），价格来自订单行快照，税费来自当时的门店规则（`calculateBill`）。
 - 付款前每次打开都按当前全部批次重算，新加的菜会进来；付款后冻结。
-- `markBillPaid` 一个事务：锁会话行 → 重算 → 合计和员工看到的 `expectedTotalCents` 对不上就返回 `stale`（账单已刷新、不付款）→ 冻结为已付（记付款方式：现金 / 刷卡 / 其他，没有真实支付）→ 关台（释放占用）。多个员工同时点只改一次，其余拿到同一张已付账单；`payBillAction` 带回 `alreadyPaid`，记下的付款方式和这次选的不一样时，界面说明实际记的方式（M11）。
-- 关台之后由 app 层调 `completeReservationForSession`（预订标为已完成）。关台只有一条路径（`closeSessionAction` 和 `payBillAction` 共用这一步）；这一步失败时由清台补上（§26）。
+- `markBillPaid` 一个事务：锁会话行 → 重算 → 合计和员工看到的 `expectedTotalCents` 对不上就返回 `stale`（账单已刷新、不付款）→ 冻结为已付（记付款方式：现金 / 刷卡 / 其他，没有真实支付）→ 关台（释放占用）。多个员工同时点只改一次，其余拿到同一张已付账单；`floor/pay` 接口带回 `alreadyPaid`，记下的付款方式和这次选的不一样时，界面说明实际记的方式（M11）。
+- 关台之后由 app 层调 `completeReservationForSession`（预订标为已完成）。关台只有一条路径（`floor/close` 和 `floor/pay` 接口共用这一步）；这一步失败时由清台补上（§26）。
 - 下过单却没付款时，普通「关台」被拦截，提示先结账；只有分店经理及以上可以「不收款关台」（免单、客人跑单）。没点过菜的桌可以直接关。
 - 没有接支付通道，`markBillPaid` 只记店员选的付款方式。原来的 `PaymentProvider` 占位接口没有实现也没有调用方，M10.2 已删；真接通道时按它的回调模型设计，异步确认大概率要多一个 pending 状态。
 
@@ -1178,8 +1178,8 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 
 ### D16 关台 / 结账前确认未出的单
 - `listUnservedBatches(branchId, sessionId)`（`qr-ordering/kitchen.ts`）：这桌 `submitted`（厨房还没标已出）的批次，按下单先后，带行（多语言菜名快照、数量）。
-- `closeSessionAction(..., confirmUnserved)`：先检查未付款（原有规则不变），再在没带确认时检查未出单；有 → 返回 `unserved` 和列表，不关台。看板关台面板显示列表（每次下单的序号、时间、菜名 × 数量），「仍然关台」才真关。**普通员工关台时账一定已付清，所以这条路径实际上主要由经理强制关台（免单）触发。**
-- `payBillAction(..., confirmUnserved)`：同样先返回列表；结账面板里显示警告块和「收款并关台」按钮，确认后才付款。服务端强制（不信任界面），**检查在冻结账单之前**，未确认时账单保持未付。
+- `floor/close`（带 `confirmUnserved`）：先检查未付款（原有规则不变），再在没带确认时检查未出单；有 → 返回 `unserved` 和列表，不关台。看板关台面板显示列表（每次下单的序号、时间、菜名 × 数量），「仍然关台」才真关。**普通员工关台时账一定已付清，所以这条路径实际上主要由经理强制关台（免单）触发。**
+- `floor/pay`（带 `confirmUnserved`）：同样先返回列表（已经收过款的不再问，直接按已收款回）；结账面板里显示警告块和「收款并关台」按钮，确认后才付款。服务端强制（不信任界面），**检查在冻结账单之前**，未确认时账单保持未付。
 - 没做：「已出」标记后又撤销时的竞态提示；批量标已出。
 
 ### D17 新单提示音
@@ -1197,7 +1197,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 ### 测试
 - `reservation/m50.test.ts`（25 个，连库）：D1 默认值（代码 / 数据库列 / 无规则门店占桌长度 / 已存值不被覆盖）、D8（去空白、超长、数据库 check、幂等对比、列表和看板可见）、D12（绕过各类限制、仍需合规时间、选桌、幂等连点、20 个员工 / 食客并发抢最后一桌恰好 1 个成功、改信息各分支含并发）、D19（唯一性、通知载荷与 `APP_URL`、查询只暴露允许的字段、格式非法不查库、唯一索引）。
 - `qr-ordering/service.test.ts`：`extendSession`（延长、超时后从现在算、被订座挡住不变、状态 / 跨店、并发）、`setTableActiveGuarded`（用餐 / 待清台被拒、清台后可归档、和开台竞争）、超时用餐在看板上仍有预计结束。
-- `branch/[branchId]/actions.test.ts`：D16（关台 / 结账返回列表、确认后才执行、空桌 / 已出不拦、跨店不泄露）。`qr-ordering/kitchen-types.test.ts`：`takeNewTickets`、`parseSoundPref`。通知模板 / webhook / 订座页 action 测试对应更新。
+- `api/branch/[branchId]/floor/[op]/route.test.ts`：D16（关台 / 结账返回列表、确认后才执行、空桌 / 已出不拦、跨店不泄露）。`qr-ordering/kitchen-types.test.ts`：`takeNewTickets`、`parseSoundPref`。通知模板 / webhook / 订座页 action 测试对应更新。
 
 ## 32. UI 约定与走查清单（M5.3 已落地）
 
@@ -1759,8 +1759,8 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 3. **员工面板绑定打开时的会话**：结账、关台、换桌、代点一律带那个 `sessionId`；这桌换了一拨客人，面板自己关掉。
 4. **幂等键跟着内容走**：原样重试沿用，改了内容换新键；服务端对同一个键带不同内容的处理不一样：订座返回 `idempotency_conflict`；下单和代点直接返回原来那一批，所以结果不明的代点草稿锁住，只能原样重发。
 5. **某家门店页面里的钟点按门店时区**：包一层 `<BranchTimeZone>`，不在每个调用处传时区。跨门店的数据（员工末次登录、会员到店日期、总部日期范围）用默认时区。
-6. **server action 在浏览器端排队、一次只发一个，本身没有超时**：加超时只能让界面报错，重试仍排在卡住的请求后面。所以会被人反复点、丢不起的写请求不用 server action（第 7 条）。
-7. **客人端和员工代点的写请求走可中断的接口（M12）**（`/api/book/…`、`POST /api/t/<token>/<op>`、`POST /api/branch/<id>/orders`）：浏览器用 `postJson`（`src/lib/post-json.ts`，超时中断请求），route handler 用 `jsonPost`（`src/lib/json-route.ts`）补回 server action 自带的防护：只收 `application/json`（415）、跨站校验同 Next（403）、请求体 ≤ 1MB（413）、`no-store`。业务结果（含限流、校验失败）一律 200。超时只代表没等到回应，所以每个写接口重试都要能认出同一次操作（加菜 `clientKey`、增减 `changeKey`、下单和代点幂等键；删一行本来就幂等）。`/api` 不经过 proxy，员工接口自己查登录和门店。写接口的请求体在权限矩阵的恶意输入测试里逐项换坏值。
+6. **server action 在浏览器端排队、一次只发一个，本身没有超时**：加超时只能让界面报错，重试仍排在卡住的请求后面。所以会被人反复点、丢不起的写请求不用 server action（第 7 条）。桌态看板和结账面板只剩退菜、代点菜单两个还是 server action。
+7. **客人端、员工代点和看板操作的写请求走可中断的接口（M12、M13）**（`/api/book/…`、`POST /api/t/<token>/<op>`、`POST /api/branch/<id>/orders`、`POST /api/branch/<id>/floor/<op>`，op = open / seat / move / close / extend / clear / resolve / bill / pay）：浏览器用 `postJson`（`src/lib/post-json.ts`，超时中断请求），route handler 用 `jsonPost`（`src/lib/json-route.ts`）补回 server action 自带的防护：只收 `application/json`（415）、跨站校验同 Next（403）、请求体 ≤ 1MB（413）、`no-store`。业务结果（含限流、校验失败）一律 200。超时只代表没等到回应，所以每个写接口重试都要能认出同一次操作（加菜 `clientKey`、增减 `changeKey`、下单和代点幂等键；删一行本来就幂等）。看板操作：开台带 `requestKey`（存 `table_sessions.request_key`，同键且还在用餐、桌号一致 = 成功，否则 `badState`；浏览器对同一张桌同样的人数时长沿用同一个键，拿到结果或看到桌上有人就丢掉）；换桌带 `fromTableId`（会话已不在那张桌就不动）；延长带 `expectedEndAt`（对不上就不再延长，按成功返回）；关台对已经不在用餐的会话直接算成功、不再记核销；收款对已付账单回 `alreadyPaid`；入座、清台、「已处理」本身幂等。浏览器 8 秒超时，超时和断网自动重发两次，401 / 403 不重发、提示重新登录。`/api` 不经过 proxy，员工接口自己查登录和门店。写接口的请求体在权限矩阵的恶意输入测试里逐项换坏值。
 
 高峰与断线演练（本机，同机有其他任务，数字有噪声）：约 50 / 100 / 200 请求每秒三档无死锁、无 500；最高档下单 p95 0.21 秒、收款 0.29 秒。同一时段并发订座 20 / 50 / 100 / 200 笔，提交 p95 约 0.35 / 0.66 / 1.1 / 2.7 秒。停库、挂起库、重启和强杀应用与通知 worker 后，下单、加菜、收款金额与数据库一致，通知各发一次。
 
@@ -1768,7 +1768,9 @@ M7 之后自查的结论：界面和主流程齐了，但真开门营业会马�
 
 - 订座：第一次请求超时后还卡在服务端没提交时，客人**改了内容**再提交，回查查不到，之后两条都可能订上（受每号每店每天 2 个的上限约束）。原样重试不受影响。数据库锁等待上限 8 秒、短于页面的 10 秒，正常情况下卡住的请求会先报错。
 - 被浏览器中断的请求仍可能晚到服务端执行。带编号的认得出重复，叫服务员和撤回按序号忽略旧的（§47）。`sessionStorage` 用不了的手机刷新后换新身份，刷新前发出去的呼叫晚到仍可能生效（下一次轮询按服务端实际状态显示）。用浏览器「复制标签页」开出的两页共用一个身份，可能有一次点按被当成旧请求忽略，页面按实际状态显示，再点一次即可。
-- 桌台看板的开台、结账等员工操作仍是 server action，仍受第 6 条影响。
+- 看板操作现在并行发出（原来 server action 是一个个发的）：两个操作的回应倒着回来时，桌态可能短暂显示旧的，下一次轮询（4 秒内）对齐。有操作在途的桌，它的按钮先禁用。
+- 换桌成功但回应丢了、重发前同事又把这桌挪走或结了账：重发会提示「这桌在别处改过」，以刷新后的桌态为准。
+- 经理「不收款关台」之后，别的平板上还开着的账单仍能点收款：收了之后日结按已付算，那笔未付记录不再列出（沿用原行为）。要不要禁止，待定。
 - 看板换桌和散客开台不核对桌台容量（员工现场判断）；只有候位入座会拒绝坐不下的桌（开台后在桌台行锁下再核一次，M11.6）。要不要让换桌也拦，待定。
 - 手机横屏下桌台面板可滚动区域很小；新建订座的日期格里「Tomorrow」超出 4px。
 

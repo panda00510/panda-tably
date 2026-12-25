@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { qrTokenOf, query, whileLocked } from "./db";
 import { authFile } from "./env";
-import { guestPhone, loseReplies, openTable, raceBranchId, resetTable } from "./helpers";
-import { msg } from "./i18n";
+import { guestPhone, loseReplies, openTable, raceBranchId, resetTable, tableCard } from "./helpers";
+import { msg, pattern } from "./i18n";
 
 // 食客页在断网和慢网下：购物车不丢、重试不重复下单、慢的时候显示骨架屏。
 const t = (key: string, vars?: Record<string, string | number>) => msg("en", key, vars);
@@ -274,6 +274,131 @@ test("响应慢的时候先出骨架屏（订座页、点单页）", async ({ pa
     await expect(guest.getByRole("group", { name: t("Booking.time"), exact: true })).toBeVisible();
   } finally {
     await phone.context.close();
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
+// ---------- 员工的开台和结账（M13） ----------
+
+/** R1 最近一拨客人：开了几个会话、付过几张账单。 */
+const staffSide = async () =>
+  (
+    await query<{ live: number; status: string; paid: number }>(
+      `select (select count(*)::int from table_sessions x where x.table_id = s.table_id and x.status <> 'cleared') as live, s.status,
+              (select count(*)::int from bills where session_id = s.id and status = 'paid') as paid
+         from table_sessions s join dining_tables d on d.id = s.table_id
+        where d.branch_id = $1 order by s.id desc limit 1`,
+      [raceBranchId()],
+    )
+  )[0]!;
+
+/** 这个地址的下一个请求：照常送到服务器，回应扔掉。返回扔掉了几个。 */
+async function loseNextReply(page: Page, url: string) {
+  const lost = { n: 0 };
+  await page.route(url, async (route: Route) => {
+    if (lost.n > 0) return route.fallback();
+    lost.n++;
+    await route.fetch();
+    await route.abort("failed");
+  });
+  return lost;
+}
+
+/** R1 开台、代点一份，停在结账面板的「仍然付款」上（菜还没出）。 */
+async function readyToPay(staff: Page) {
+  await openTable(staff, raceBranchId(), "R1");
+  const panel = staff.getByRole("dialog");
+  const inPanel = (name: string) => panel.getByRole("button", { name, exact: true });
+  await staff.getByRole("button", { name: t("FloorBoard.details", { code: "R1" }), exact: true }).click();
+  await inPanel(t("FloorBoard.addDishes")).click();
+  await panel.getByRole("button", { name: /^Barley Water / }).click();
+  await panel.getByRole("button", { name: t("Guest.send") }).click();
+  await expect(panel.getByText(t("TableOrders.byStaff"), { exact: true })).toBeVisible();
+  await staff.keyboard.press("Escape");
+  await tableCard(staff, "R1", "dining").getByRole("button", { name: t("FloorBoard.bill"), exact: true }).click();
+  await panel.getByRole("radio", { name: t("Billing.methods.cash") }).click();
+  await panel.getByRole("button", { name: /^Mark paid/ }).click();
+  const pay = panel.getByRole("button", { name: /^Pay .* and close anyway$/ });
+  await expect(pay).toBeEnabled();
+  return pay;
+}
+
+const paidToast = (staff: Page) => staff.getByText(pattern("en", "Billing.paidToast", ["code", "amount"]));
+
+test("开台的回信丢了：自动重发，只开一次，不报「这桌刚被别人开了」", async ({ page: staff }) => {
+  try {
+    await resetTable(staff, raceBranchId(), "R1");
+    const lost = await loseNextReply(staff, "**/api/branch/*/floor/open");
+    await openTable(staff, raceBranchId(), "R1");
+    await expect.poll(() => lost.n).toBe(1);
+    // 重发回来了才能接着点（「结账」在请求期间是禁用的）。
+    await expect(tableCard(staff, "R1", "dining").getByRole("button", { name: t("FloorBoard.bill"), exact: true })).toBeEnabled();
+    await expect(staff.getByText(t("FloorBoard.errors.inUseDining", { code: "R1" }))).toBeHidden();
+    expect(await staffSide()).toEqual({ live: 1, status: "open", paid: 0 });
+  } finally {
+    await staff.unrouteAll({ behavior: "ignoreErrors" });
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
+test("结账的回信丢了：自动重发，只记一次账", async ({ page: staff }) => {
+  try {
+    const pay = await readyToPay(staff);
+    const lost = await loseNextReply(staff, "**/api/branch/*/floor/pay");
+    await pay.click();
+    await expect(paidToast(staff)).toBeVisible();
+    expect(lost.n).toBe(1);
+    expect(await staffSide()).toEqual({ live: 1, status: "closed", paid: 1 });
+  } finally {
+    await staff.unrouteAll({ behavior: "ignoreErrors" });
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
+test("结账请求一直没回应：超时后直接再点就行，不用刷新页面，只记一次账", async ({ page: staff }) => {
+  try {
+    const pay = await readyToPay(staff);
+    let hang = true;
+    // 扣住不放、也不送到服务器；浏览器到点自己中断。
+    await staff.route("**/api/branch/*/floor/pay", (route) => {
+      if (!hang) return route.fallback();
+    });
+    await pay.click();
+    await expect(staff.getByText(t("Billing.failed"))).toBeVisible({ timeout: 40_000 }); // 8 秒超时、重发两次
+    expect(await staffSide()).toEqual({ live: 1, status: "open", paid: 0 });
+    hang = false;
+    await pay.click();
+    await expect(paidToast(staff)).toBeVisible();
+    expect(await staffSide()).toEqual({ live: 1, status: "closed", paid: 1 });
+  } finally {
+    await staff.unrouteAll({ behavior: "ignoreErrors" });
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
+test("登录过期时开账单、开台：提示重新登录，不重发", async ({ page: staff, context }) => {
+  const cookies = await context.cookies();
+  let sent = 0;
+  staff.on("request", (r) => void (r.method() === "POST" && r.url().includes("/floor/") && sent++));
+  try {
+    await openTable(staff, raceBranchId(), "R1");
+    sent = 0;
+    await context.clearCookies();
+    await tableCard(staff, "R1", "dining").getByRole("button", { name: t("FloorBoard.bill"), exact: true }).click();
+    await expect(staff.getByRole("dialog").getByText(t("SessionExpired.body"))).toBeVisible();
+    expect(sent).toBe(1);
+
+    await context.addCookies(cookies);
+    await resetTable(staff, raceBranchId(), "R1");
+    sent = 0;
+    await context.clearCookies();
+    await tableCard(staff, "R1", "free").getByRole("button", { name: t("FloorBoard.open"), exact: true }).click();
+    await staff.getByRole("dialog").getByRole("button", { name: t("FloorBoard.openAction"), exact: true }).click();
+    await expect(staff.getByText(t("SessionExpired.body")).first()).toBeVisible();
+    await expect(tableCard(staff, "R1", "free")).toBeVisible(); // 没开成，退回空桌
+    expect(sent).toBe(1);
+  } finally {
+    await context.addCookies(cookies);
     await resetTable(staff, raceBranchId(), "R1");
   }
 });

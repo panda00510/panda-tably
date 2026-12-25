@@ -16,7 +16,7 @@ import { DishSheet } from "./dish-sheet";
 import { FilterSheet } from "./filter-sheet";
 import { GuestStore, guestApi, type PollResult } from "./guest-store";
 import { askStaff, filterCount, NO_FILTERS, visibleMenu, type MenuFilters } from "./menu-filter";
-import { newKey } from "./new-key";
+import { newKey } from "@/lib/new-key";
 import { ServiceSheet } from "./service-sheet";
 import { useMoney } from "./use-money";
 import { GuestSkeleton } from "./guest-skeleton";

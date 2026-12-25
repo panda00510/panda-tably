@@ -13,19 +13,7 @@ import { getBookingRules, getStaffFloor } from "@/modules/reservation";
 import { dismissSetupAction } from "../../_setup/actions";
 import { loadChecklist } from "../../_setup/load";
 import { BranchFloor } from "./branch-floor";
-import {
-  cancelDishAction,
-  clearSessionAction,
-  closeSessionAction,
-  extendSessionAction,
-  loadBillAction,
-  loadStaffMenuAction,
-  moveSessionAction,
-  openTableAction,
-  payBillAction,
-  resolveRequestAction,
-  seatReservationAction,
-} from "./actions";
+import { cancelDishAction, loadStaffMenuAction } from "./actions";
 
 export default function BranchPage({ params }: PageProps<"/[locale]/branch/[branchId]">) {
   return (
@@ -71,19 +59,9 @@ async function Branch({ params }: Pick<PageProps<"/[locale]/branch/[branchId]">,
           defaultDurationMinutes={rules.durationMinutes}
           setupHref={hasRole(staff, "branch_manager") ? `/branch/${id}/settings/tables` : undefined}
           canCloseUnpaid={hasRole(staff, "branch_manager")}
-          billActions={{ load: loadBillAction.bind(null, id), pay: payBillAction.bind(null, id), close: closeSessionAction.bind(null, id) }}
           ordersUrl={`/api/branch/${id}/orders`}
           orderActions={{ cancel: cancelDishAction.bind(null, id) }}
           addActions={{ menu: loadStaffMenuAction.bind(null, id) }}
-          actions={{
-            open: openTableAction.bind(null, id),
-            seat: seatReservationAction.bind(null, id),
-            move: moveSessionAction.bind(null, id),
-            close: closeSessionAction.bind(null, id),
-            extend: extendSessionAction.bind(null, id),
-            clear: clearSessionAction.bind(null, id),
-            resolve: resolveRequestAction.bind(null, id),
-          }}
         />
       </BranchTimeZone>
     </div>

@@ -225,7 +225,7 @@ export function applyMove(floor: Floor, fromId: number, toId: number): Floor {
   return patch(applyClear(floor, fromId), toId, (t) => ({ ...t, state: "dining", session, requests: from.requests }));
 }
 
-// ---------- 看板上的操作（界面 ↔ server action 之间传递，只含可序列化数据） ----------
+// ---------- 看板上的操作（界面 ↔ /api/branch/<id>/floor/<op> 之间传递，只含可序列化数据） ----------
 
 /** unpaid：关台被拒——这桌下过单但没付款（要走结账，或由经理选择「不收款关台」）。 */
 export type FloorActionError = "invalid" | "inUse" | "booked" | "tooLong" | "notFound" | "badState" | "reservation" | "unpaid" | "unserved";
@@ -242,12 +242,14 @@ export type FloorActionResult =
 export type FloorActions = {
   /** 预订入座：采用预订已有的占用开台。 */
   seat: (reservationId: number) => Promise<FloorActionResult>;
-  open: (tableId: number, input: { partySize: number | null; durationMinutes: number }) => Promise<FloorActionResult>;
-  move: (sessionId: number, toTableId: number) => Promise<FloorActionResult>;
+  /** requestKey：同一次开台重发带同一个，服务端认得出（M13）。 */
+  open: (tableId: number, input: { partySize: number | null; durationMinutes: number }, requestKey: string) => Promise<FloorActionResult>;
+  /** fromTableId：员工看到的原桌，会话已经不在那张桌上时不动。 */
+  move: (sessionId: number, toTableId: number, fromTableId: number) => Promise<FloorActionResult>;
   /** force：经理确认「不收款关台」（服务端再校验角色，普通店员传了也无效）。confirmUnserved：确认「还有没出的菜也关台」（D16）。 */
   close: (sessionId: number, force?: boolean, confirmUnserved?: boolean) => Promise<FloorActionResult>;
-  /** 延长用餐 30 分钟（D9）；撞上后面的订座时返回 booked，超过占用上限返回 tooLong。 */
-  extend: (sessionId: number) => Promise<FloorActionResult>;
+  /** 延长用餐 30 分钟（D9）；撞上后面的订座时返回 booked，超过占用上限返回 tooLong。expectedEndAt 对不上时不再延长。 */
+  extend: (sessionId: number, expectedEndAt: number) => Promise<FloorActionResult>;
   clear: (sessionId: number) => Promise<FloorActionResult>;
   /** 食客的请求标为已处理（D31）。 */
   resolve: (requestId: number) => Promise<FloorActionResult>;

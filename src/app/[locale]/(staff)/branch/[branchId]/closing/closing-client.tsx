@@ -10,7 +10,7 @@ import { parsePriceInput } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import type { CorrectionResult, PaymentMethod } from "@/modules/billing";
 import { PAYMENT_METHODS } from "@/modules/billing/components";
-import { newKey } from "@/modules/qr-ordering/components";
+import { newKey } from "@/lib/new-key";
 import type { ClosingData } from "./load";
 
 export function PrintButton() {
