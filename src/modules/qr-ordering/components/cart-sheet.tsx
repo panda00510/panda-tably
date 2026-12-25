@@ -117,11 +117,6 @@ function CartPane({ token, view, store }: { token: string; view: GuestView; stor
               : phase.kind === "rate_limited"
                 ? t("notice.rate_limited", { seconds: phase.seconds ?? 5 })
                 : t("notice.invalid")}
-            {phase.kind === "network" && (
-              <Button type="button" variant="outline" onClick={() => location.reload()} className="mt-2 flex h-11 rounded-xl px-4">
-                {t("reload")}
-              </Button>
-            )}
           </Banner>
         )}
 
@@ -247,7 +242,7 @@ function Banner({ tone, title, children }: { tone: "info" | "warn"; title: strin
       <TriangleAlert aria-hidden className={cn("mt-0.5 size-5 shrink-0", tone === "warn" ? "text-destructive" : "text-status-dining-foreground")} />
       <div className="min-w-0 space-y-0.5">
         <p className="font-semibold">{title}</p>
-        <div className="text-muted-foreground">{children}</div>
+        <p className="text-muted-foreground">{children}</p>
       </div>
     </div>
   );

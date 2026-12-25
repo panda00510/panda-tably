@@ -14,7 +14,7 @@ import { CartSheet, type SheetTab } from "./cart-sheet";
 import { DishCard } from "./dish-card";
 import { DishSheet } from "./dish-sheet";
 import { FilterSheet } from "./filter-sheet";
-import { GuestStore, type GuestActions, type PollResult } from "./guest-store";
+import { GuestStore, guestApi, type PollResult } from "./guest-store";
 import { askStaff, filterCount, NO_FILTERS, visibleMenu, type MenuFilters } from "./menu-filter";
 import { newKey } from "./new-key";
 import { ServiceSheet } from "./service-sheet";
@@ -39,7 +39,6 @@ type Props = {
   tableCode: string;
   menu: GuestCategory[];
   initial: GuestState;
-  actions: GuestActions;
 };
 
 /**
@@ -69,12 +68,12 @@ export function GuestOrdering(props: Props) {
  * 状态都在 GuestStore 里（乐观更新、串行提交、轮询同步）；这里只负责展示和把点按转成意图。
  * 菜名等多语言内容整份传过来，在浏览器里按本机语种选字，同桌不同手机可以各用各的语种。
  */
-function Ordering({ token, sessionKey, branchName, tableCode, menu, initial, actions }: Props) {
+function Ordering({ token, sessionKey, branchName, tableCode, menu, initial }: Props) {
   const t = useTranslations("Guest");
   const locale = useLocale();
   const router = useRouter();
   const money = useMoney();
-  const [store] = useState(() => new GuestStore({ token, initial, actions, fetchState: () => fetchState(token, sessionKey), newKey }));
+  const [store] = useState(() => new GuestStore({ token, initial, actions: guestApi(sessionKey), fetchState: () => fetchState(token, sessionKey), newKey }));
   const view = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 
   const [cartOpen, setCartOpen] = useState(false);
@@ -114,8 +113,7 @@ function Ordering({ token, sessionKey, branchName, tableCode, menu, initial, act
     const n = view.notice;
     if (!n || n.id === shownNotice.current) return;
     shownNotice.current = n.id;
-    // 请求彻底卡住时，后面的 server action 会排在它后面发不出去，只有刷新能恢复（购物车在服务端，刷新不丢）。
-    toast.error(t(`notice.${n.kind}`, { seconds: n.seconds ?? 5, max: 50 }), n.kind === "network" ? { duration: 10_000, action: { label: t("reload"), onClick: () => location.reload() } } : undefined);
+    toast.error(t(`notice.${n.kind}`, { seconds: n.seconds ?? 5, max: 50 }));
   }, [view.notice, t]);
 
   // 服务员处理完了：给个回音（不管弹层开没开）。

@@ -4,15 +4,17 @@ import { MessageSquarePlus, Minus, Plus, RefreshCw, Search, Send, TriangleAlert,
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { SessionExpired } from "@/components/session-expired";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
+import { postJson } from "@/lib/post-json";
 import { cn } from "@/lib/utils";
 import { checkSelection, NOTE_MAX, type GuestCategory, type GuestDish } from "../guest-types";
-import type { StaffOrderInput, StaffOrderItem, StaffOrderResult } from "../staff-order-types";
+import type { StaffOrderItem, StaffOrderResult } from "../staff-order-types";
 import { DishSheet } from "./dish-sheet";
 import { retrying } from "./guest-store";
 import { NO_FILTERS, visibleMenu } from "./menu-filter";
@@ -21,15 +23,33 @@ import { useMoney } from "./use-money";
 
 export type StaffOrderActions = {
   menu: () => Promise<GuestCategory[]>;
-  submit: (sessionId: number, input: StaffOrderInput) => Promise<StaffOrderResult>;
 };
 
 type Pick = StaffOrderItem & { id: string; why?: "unavailable" | "soldOut" | "badOptions" };
 /** locked：发出去了但还没拿到明确结果（可能已经下到厨房），只能原样重发。 */
 type Draft = { picks: Pick[]; key: string; locked?: boolean };
 
-// 没发出去的挑选按会话留着：面板误关了再打开还在；网络失败后重发用同一个幂等键，不会下两次。
+// 没发出去的挑选按会话留着（sessionStorage，隐私模式等用不了时退回内存）：面板误关、整页刷新后还在；
+// 锁住的那份连同幂等键一起留着，原样重发不会下两次。
 const drafts = new Map<number, Draft>();
+const draftKey = (sessionId: number) => `staff-order:${sessionId}`;
+
+function readDraft(sessionId: number): Draft | undefined {
+  try {
+    const raw = sessionStorage.getItem(draftKey(sessionId));
+    if (raw) return JSON.parse(raw) as Draft;
+  } catch {}
+  return drafts.get(sessionId);
+}
+
+function writeDraft(sessionId: number, draft: Draft | null): void {
+  if (draft) drafts.set(sessionId, draft);
+  else drafts.delete(sessionId);
+  try {
+    if (draft) sessionStorage.setItem(draftKey(sessionId), JSON.stringify(draft));
+    else sessionStorage.removeItem(draftKey(sessionId));
+  } catch {}
+}
 
 /**
  * 员工代点（D35）：左边挑菜（搜索、分类），右边是这一单；没有选项的菜点一下就加一份，有选项的开和客人一样的详情弹层。
@@ -38,12 +58,15 @@ const drafts = new Map<number, Draft>();
 export function StaffOrderPicker({
   sessionId,
   tableCode,
+  submitUrl,
   actions,
   onSent,
   onBack,
 }: {
   sessionId: number;
   tableCode: string;
+  /** 下单接口（POST，可中断、有超时）。 */
+  submitUrl: string;
   actions: StaffOrderActions;
   /** 下单成功。 */
   onSent: () => void;
@@ -57,17 +80,15 @@ export function StaffOrderPicker({
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<number | null>(null);
-  const [draft, setDraft] = useState<Draft>(() => drafts.get(sessionId) ?? { picks: [], key: newKey() });
+  const [draft, setDraft] = useState<Draft>(() => readDraft(sessionId) ?? { picks: [], key: newKey() });
   const [showPicks, setShowPicks] = useState(false); // 只在窄屏有用
   const [dishId, setDishId] = useState<number | null>(null);
   const [dishOpen, setDishOpen] = useState(false);
   const [sending, setSending] = useState(false);
+  const [expired, setExpired] = useState(false);
 
   const picks = draft.picks;
-  useEffect(() => {
-    if (picks.length > 0) drafts.set(sessionId, draft);
-    else drafts.delete(sessionId);
-  }, [sessionId, draft, picks.length]);
+  useEffect(() => writeDraft(sessionId, picks.length > 0 ? draft : null), [sessionId, draft, picks.length]);
   /** 改了内容 = 换一单，换新的幂等键。锁着的时候不给改：换了键，前面那单会再下一遍。 */
   const change = (next: (picks: Pick[]) => Pick[]) => setDraft((d) => (d.locked ? d : { picks: next(d.picks), key: newKey() }));
 
@@ -119,9 +140,9 @@ export function StaffOrderPicker({
   const setPick = (id: string, patch: Partial<Pick>) => change((list) => list.flatMap((p) => (p.id !== id ? [p] : patch.quantity === 0 ? [] : [{ ...p, ...patch }])));
 
   const locked = !!draft.locked;
-  /** 同时记进 drafts：面板可能在发送途中关掉，再打开要看到同一个状态。 */
+  /** 马上记下，不等 effect：面板可能在发送途中关掉或整页刷新，再打开要看到同一个状态。 */
   const keep = (next: Draft) => {
-    drafts.set(sessionId, next);
+    writeDraft(sessionId, next);
     setDraft(next);
   };
 
@@ -130,15 +151,26 @@ export function StaffOrderPicker({
 
   const send = async () => {
     setSending(true);
+    setExpired(false);
     keep({ ...draft, locked: true });
-    const input = { idempotencyKey: draft.key, items: picks.map(({ itemId, options, quantity, note }) => ({ itemId, options, quantity, note })) };
-    const r = await retrying(() => actions.submit(sessionId, input)).catch(() => null);
-    setSending(false);
-    if (!r) return void fail(t("errors.network"));
-    keep({ ...draft, locked: false }); // 有明确结果了
-    if (r.ok) {
-      drafts.delete(sessionId);
+    const body = { sessionId, idempotencyKey: draft.key, items: picks.map(({ itemId, options, quantity, note }) => ({ itemId, options, quantity, note })) };
+    let r: StaffOrderResult;
+    try {
+      r = await retrying(() => postJson<StaffOrderResult>(submitUrl, body));
+    } catch (e) {
+      // 登录过期和轮询那套一样提示。草稿继续锁着，重新登录回来原样重发。
+      const status = (e as { status?: number }).status;
+      if (status === 401 || status === 403) return setExpired(true);
+      return void fail(t("errors.network"));
+    } finally {
+      setSending(false);
+    }
+    // 有明确结果了。下成了，或这一拨客人已经走了：草稿清掉。
+    if (r.ok || r.reason === "closed" || r.reason === "not_found") {
+      writeDraft(sessionId, null);
       setDraft({ picks: [], key: newKey() });
+    } else keep({ ...draft, locked: false });
+    if (r.ok) {
       toast.success(t("sent", { code: tableCode, count }));
       return onSent();
     }
@@ -268,6 +300,7 @@ export function StaffOrderPicker({
       </div>
 
       <SheetFooter className="gap-2 border-t pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {expired && <SessionExpired />}
         {locked && !sending && (
           <p role="status" className="text-sm font-medium text-status-dining-foreground">
             {t("locked")}

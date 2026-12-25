@@ -2,7 +2,6 @@
 export { GuestOrdering } from "./guest-ordering";
 export { GuestSkeleton } from "./guest-skeleton";
 export { NotSeated } from "./not-seated";
-export type { GuestActions } from "./guest-store";
 export { KitchenBoard } from "./kitchen-board";
 export { KitchenSkeleton } from "./kitchen-skeleton";
 export type { KitchenActions } from "../kitchen-types";

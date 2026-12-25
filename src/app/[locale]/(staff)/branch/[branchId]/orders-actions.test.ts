@@ -1,7 +1,7 @@
 import { inArray } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { GET as getOrders } from "@/app/api/branch/[branchId]/orders/route";
+import { GET as getOrders, POST as postOrder } from "@/app/api/branch/[branchId]/orders/route";
 import { db, pool } from "@/lib/db";
 import { createStaff, type Staff } from "@/modules/auth";
 import { staffUsers } from "@/modules/auth/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
@@ -12,10 +12,10 @@ import { createBranch } from "@/modules/branches";
 import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createCategory, createItem } from "@/modules/hq-menu";
 import { menuCategories, menuItems } from "@/modules/hq-menu/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
-import { addCartLine, listOrders, listStaffOrders, markLineServed, openTable, submitCart } from "@/modules/qr-ordering";
+import { addCartLine, closeSession, listOrders, listStaffOrders, markLineServed, openTable, submitCart, type StaffOrderInput } from "@/modules/qr-ordering";
 import { orderBatches, tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 
-// 桌台面板的轮询接口和 server action（退菜 D34）：真实的登录会话和权限检查，只把 cookie 和跳转换成假的。
+// 桌台面板的轮询接口、代点接口（D35）和 server action（退菜 D34）：真实的登录会话和权限检查，只把 cookie 和跳转换成假的。
 const session = vi.hoisted(() => ({ token: "" }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => (session.token ? { value: session.token } : undefined) }),
@@ -30,7 +30,7 @@ vi.mock("next/navigation", async (original) => ({
     throw new Error("NEXT_FORBIDDEN");
   },
 }));
-const { cancelDishAction, loadStaffMenuAction, submitStaffOrderAction } = await import("./actions");
+const { cancelDishAction, loadStaffMenuAction } = await import("./actions");
 
 const suffix = Math.random().toString(36).slice(2, 8);
 const branchIds: number[] = [];
@@ -89,6 +89,13 @@ async function loadOrders(branch: number) {
   return { status: res.status, ...(await res.json()) };
 }
 
+const post = (branch: number, body: unknown, headers: Record<string, string> = {}) =>
+  postOrder(
+    new Request("http://test/x", { method: "POST", headers: { "content-type": "application/json", host: "test", origin: "http://test", ...headers }, body: JSON.stringify(body) }),
+    { params: Promise.resolve({ branchId: String(branch) }) },
+  );
+const submit = async (branch: number, session: unknown, input: StaffOrderInput) => (await post(branch, { sessionId: session, ...input })).json();
+
 describe("table panel actions", () => {
   test("not signed in, or signed in at another branch: nothing is read or changed", async () => {
     session.token = "";
@@ -122,21 +129,36 @@ describe("table panel actions", () => {
     expect((await listOrders(sessionId))[0]!.lines[0]!.cancellations[0]!.cancelledBy).toBe(staffIds[0]);
   });
 
-  test("staff ordering: only for this branch, recorded under the login", async () => {
+  test("staff ordering: only for this branch, recorded under the login, one batch per key", async () => {
     const order = () => ({ items: [{ itemId: tea, options: {}, quantity: 1 }], idempotencyKey: key() });
+    const status = async (res: Promise<Response>) => (await res).status;
     session.token = "";
-    await expect(submitStaffOrderAction(branchId, sessionId, order())).rejects.toThrow("NEXT_REDIRECT");
+    expect(await status(post(branchId, { sessionId, ...order() }))).toBe(401);
     session.token = tokens.outsider;
     await expect(loadStaffMenuAction(branchId)).rejects.toThrow("NEXT_FORBIDDEN");
-    await expect(submitStaffOrderAction(branchId, sessionId, order())).rejects.toThrow("NEXT_FORBIDDEN");
-    expect(await submitStaffOrderAction(branchIds[1]!, sessionId, order())).toEqual({ ok: false, reason: "not_found" });
+    expect(await status(post(branchId, { sessionId, ...order() }))).toBe(403);
+    expect(await submit(branchIds[1]!, sessionId, order())).toEqual({ ok: false, reason: "not_found" });
 
     session.token = tokens.staff;
-    expect(await submitStaffOrderAction(branchId, sessionId, { items: [], idempotencyKey: key() })).toEqual({ ok: false, reason: "invalid" });
-    expect(await submitStaffOrderAction(branchId, sessionId, order())).toMatchObject({ ok: true, seq: 2 });
-    const batches = await listOrders(sessionId);
-    expect(batches.map((b) => b.placedBy)).toEqual([null, staffIds[0]]);
+    expect(await status(post(branchId, { sessionId, ...order() }, { origin: "http://evil.test" }))).toBe(403);
+    expect(await submit(branchId, sessionId, { items: [], idempotencyKey: key() })).toEqual({ ok: false, reason: "invalid" });
+    expect(await submit(branchId, "1", order())).toEqual({ ok: false, reason: "invalid" });
+    // 同时到的、超时后重发的同一单只下一次；请求里自称是谁不算数
+    const same = { ...order(), placedBy: staffIds[1], staffId: staffIds[1] };
+    const both = await Promise.all([submit(branchId, sessionId, same), submit(branchId, sessionId, same)]);
+    expect(both.map((r) => [r.ok, r.seq])).toEqual([[true, 2], [true, 2]]);
+    expect(await submit(branchId, sessionId, same)).toMatchObject({ ok: true, seq: 2, replayed: true });
+    expect((await listOrders(sessionId)).map((b) => b.placedBy)).toEqual([null, staffIds[0]]);
     expect(await loadOrders(branchId)).toMatchObject({ orders: [{ byStaff: false }, { byStaff: true }] });
+
+    // 关台以后：新的一单下不进去，下成过的那单重发仍认得
+    const table = await createTable(branchId, { areaId: (await createArea(branchId, { name: { en: "Patio" } })).id, code: "T2", capacityMax: 4 });
+    const closing = (await openTable(branchId, { tableId: table.id })).id;
+    const first = order();
+    expect(await submit(branchId, closing, first)).toMatchObject({ ok: true, seq: 1 });
+    await closeSession(branchId, closing);
+    expect(await submit(branchId, closing, order())).toEqual({ ok: false, reason: "closed" });
+    expect(await submit(branchId, closing, first)).toMatchObject({ ok: true, replayed: true });
   });
 
   test("served: refused for staff, allowed for the branch manager", async () => {

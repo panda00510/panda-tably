@@ -1105,7 +1105,7 @@
     },
     "submitError": {
       "networkTitle": "Couldn't reach the restaurant",
-      "networkBody": "Check your connection and tap Send again. If it still won't go, reload the page. It won't be sent twice.",
+      "networkBody": "Check your connection and tap Send again. It won't be sent twice.",
       "otherTitle": "Couldn't send the order"
     },
     "sent": {
@@ -1134,7 +1134,6 @@
       "invalid": "Something went wrong with that request. Please try again.",
       "network": "Couldn't reach the restaurant. Please try again."
     },
-    "reload": "Reload page",
     "notSeated": {
       "not_open": {
         "title": "This table isn't ready for ordering yet",

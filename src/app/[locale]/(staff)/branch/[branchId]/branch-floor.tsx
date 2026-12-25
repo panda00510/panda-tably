@@ -48,6 +48,7 @@ export function BranchFloor({
         <StaffOrderPicker
           sessionId={sessionId}
           tableCode={table.code}
+          submitUrl={ordersUrl}
           actions={addActions}
           onSent={() => show({ kind: "orders", tableId: table.id, sessionId })}
           onBack={() => show({ kind: "table", tableId: table.id })}

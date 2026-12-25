@@ -247,14 +247,15 @@ test("厨房：在「整单已出」上连点两下，只出一桌（下一张�
 test.describe("只有一张桌的门店（总部账号）", () => {
   test.use({ storageState: authFile("admin") });
 
-  test("代点：回信丢了就锁住这份草稿、只能原样重发；拿到结果后再加菜，前面的不会下两遍", async ({ page }) => {
-    const cups = async () =>
-      (
-        await query<{ cups: number }>(
-          `select coalesce(sum(l.quantity), 0)::int as cups from order_lines l join order_batches b on b.id = l.batch_id where b.session_id in (${liveSession})`,
-          [raceBranchId(), "R1"],
-        )
-      )[0]!.cups;
+  const cups = async () =>
+    (
+      await query<{ cups: number }>(
+        `select coalesce(sum(l.quantity), 0)::int as cups from order_lines l join order_batches b on b.id = l.batch_id where b.session_id in (${liveSession})`,
+        [raceBranchId(), "R1"],
+      )
+    )[0]!.cups;
+
+  test("代点：回信丢了就锁住这份草稿、只能原样重发，刷新页面也一样；拿到结果后再加菜，前面的不会下两遍", async ({ page }) => {
     try {
       await openTable(page, raceBranchId(), "R1");
       const net = await loseReplies(page, "**/branch/**");
@@ -281,6 +282,12 @@ test.describe("只有一张桌的门店（总部账号）", () => {
       await panel.getByRole("button", { name: t("StaffOrder.back"), exact: true }).click();
       await addDishes.click();
       await expect(barley).toBeDisabled();
+
+      // 整页刷新后草稿还在，仍然锁着、还是同一个编号
+      await page.reload();
+      await openPanel();
+      await addDishes.click();
+      await expect(barley).toBeDisabled();
       await send.click(); // 原样重发：服务端认得是同一单
       await expect(panel.getByText(t("TableOrders.byStaff"), { exact: true }).first()).toBeVisible();
       expect(await cups()).toBe(1);
@@ -290,6 +297,54 @@ test.describe("只有一张桌的门店（总部账号）", () => {
       await send.click();
       await expect.poll(cups).toBe(2);
     } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await resetTable(page, raceBranchId(), "R1");
+    }
+  });
+
+  test("代点：请求卡住、连点、断网、登录过期，都只下一单", async ({ page, context }) => {
+    try {
+      await openTable(page, raceBranchId(), "R1");
+      let hold = false;
+      await page.route("**/api/branch/*/orders", (route) => {
+        if (!hold || route.request().method() !== "POST") return route.fallback();
+        hold = false; // 只扣住这一次、不送到服务器：浏览器到点中断，自动重试
+      });
+      await page.getByRole("button", { name: t("FloorBoard.details", { code: "R1" }), exact: true }).click();
+      const panel = page.getByRole("dialog").first();
+      const addDishes = panel.getByRole("button", { name: t("FloorBoard.addDishes"), exact: true });
+      const barley = panel.getByRole("button", { name: /^Barley Water / });
+      const send = panel.getByRole("button", { name: t("Guest.send") });
+
+      await addDishes.click();
+      await barley.click();
+      hold = true;
+      await send.dblclick();
+      await expect(addDishes).toBeVisible({ timeout: 20_000 }); // 下成了，回到「已点的菜」（发送途中按钮叫「发送中」，不能拿「发送」消失来判断）
+      expect(await cups()).toBe(1);
+
+      await addDishes.click();
+      await barley.click();
+      await context.setOffline(true);
+      await send.click();
+      await expect(page.getByText(t("StaffOrder.errors.network"), { exact: true })).toBeVisible();
+      await expect(barley).toBeDisabled();
+      await context.setOffline(false);
+      await send.click();
+      await expect.poll(cups).toBe(2);
+
+      await addDishes.click();
+      await barley.click();
+      const cookies = await context.cookies();
+      await context.clearCookies();
+      await send.click();
+      await expect(panel.getByRole("alert").filter({ hasText: t("SessionExpired.body") })).toBeVisible();
+      expect(await cups()).toBe(2);
+      await context.addCookies(cookies);
+      await send.click();
+      await expect.poll(cups).toBe(3);
+    } finally {
+      await context.setOffline(false);
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await resetTable(page, raceBranchId(), "R1");
     }

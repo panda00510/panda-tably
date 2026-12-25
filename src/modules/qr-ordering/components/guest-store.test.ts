@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { POLL_TIMEOUT_MS } from "@/lib/use-poll";
 import type { CartLineView } from "../cart";
 import type { GuestCart, GuestDish, GuestRequest, GuestState } from "../guest-types";
-import { GuestStore, type GuestActions, type PollResult } from "./guest-store";
+import { GuestStore, guestApi, retrying, type GuestActions, type PollResult } from "./guest-store";
 
 // 用一个内存里的假服务端驱动 GuestStore：不连数据库，只验证乐观更新、串行发送、轮询合并、重试和幂等键。
 
@@ -485,14 +485,33 @@ describe("GuestStore", () => {
     expect(server.calls).toEqual(["add:1x2", "submit:v1"]);
   });
 
-  test("a change that never returns times out like a network failure, so polls get through again", async () => {
+  // 真的走 guestApi → postJson：挂起的请求到点被中断，按网络失败重试、回滚，轮询照常。
+  test("a change that never returns is aborted after 8 seconds, then polls get through again", async () => {
     vi.useFakeTimers();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("timed out", "TimeoutError")), ms);
+      return controller.signal;
+    });
+    const sent: string[] = [];
+    let aborted = 0;
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      sent.push(url);
+      return new Promise<Response>((_, reject) =>
+        init.signal!.addEventListener("abort", () => {
+          aborted++;
+          reject(init.signal!.reason);
+        }),
+      );
+    });
     try {
       const server = new FakeServer();
+      server.actions = guestApi("session-key");
       const { store } = make(server);
-      server.pause(); // 不放行 = 弱网下挂住的 server action
       store.bumpSimple(tea, 1);
       await vi.advanceTimersByTimeAsync(POLL_TIMEOUT_MS * 3);
+      expect(sent).toEqual(Array(3).fill("/api/t/tok/add"));
+      expect(aborted).toBe(3);
       expect(store.getSnapshot()).toMatchObject({ busy: false, notice: { kind: "network" } });
       server.lines.push({ id: 99, itemId: 2, name: rice.name, options: [], quantity: 1, note: null, unitPriceCents: 680, problem: null }); // 同桌另一台手机加的
       server.version++;
@@ -500,6 +519,21 @@ describe("GuestStore", () => {
       expect(store.getSnapshot().lines.map((l) => l.id)).toEqual([99]);
     } finally {
       vi.useRealTimers();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("retrying gives up at once when the login is no longer good", async () => {
+    let calls = 0;
+    const refused = (status: number) => () => {
+      calls++;
+      return Promise.reject(Object.assign(new Error(), { status }));
+    };
+    for (const [status, tries] of [[401, 1], [403, 1], [500, 3]]) {
+      calls = 0;
+      await expect(retrying(refused(status!), async () => {})).rejects.toMatchObject({ status });
+      expect(calls).toBe(tries);
     }
   });
 });

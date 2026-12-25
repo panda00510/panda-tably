@@ -47,7 +47,7 @@ const expected = (level: Level, caller: Caller): Outcome => LEVELS[level][CALLER
 
 type Call = (fx: Fixtures) => unknown[];
 /** allowed：放行的调用者看到的结果，默认 ok。 */
-type Entry = { level: Level; args?: Call; foreign?: Call[]; allowed?: Outcome };
+type Entry = { level: Level; args?: Call; /** 同一个入口的其他合法参数（一个路由接几种操作时）。 */ more?: Call[]; foreign?: Call[]; allowed?: Outcome };
 
 const form = (values: Record<string, string>) => {
   const data = new FormData();
@@ -58,6 +58,9 @@ const png = () => ({ method: "POST", headers: { "content-type": "image/png", "co
 const req = (path: string, init?: RequestInit) => new Request(`http://test${path}`, init);
 const at = (params: Record<string, string>) => ({ params: Promise.resolve(params) });
 const json = (body: unknown) => req("/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+/** 食客写接口的一次合法请求。 */
+const guestOp = (op: string, body: (f: Fixtures) => object): Call => (f) => [json({ sessionKey: f.a.guestKey, ...body(f) }), at({ token: f.a.token, op })];
 
 const BRANCH = "app/[locale]/(staff)/branch/[branchId]";
 const HQ = "app/[locale]/(staff)/hq";
@@ -119,6 +122,12 @@ const ENTRIES: Record<string, Entry> = {
   "GET /api/t/[token]/state":                 { level: "public", args: (f) => [req("/x"), at({ token: f.a.token })] },
   "GET /api/t/[token]/quote":                 { level: "public", args: (f) => [req("/x?cents=100"), at({ token: f.a.token })] },
   "GET /api/t/[token]/receipt":               { level: "public", args: (f) => [req("/x"), at({ token: f.a.token })] },
+  "POST /api/t/[token]/[op]":                 { level: "public", args: guestOp("add", (f) => ({ input: { itemId: f.itemId, options: {}, quantity: 1, note: "n", clientKey: `mxg-line-${f.a.id}` } })), more: [
+    guestOp("set-quantity", (f) => ({ lineId: f.a.cartLineId, quantity: 2 })),
+    guestOp("change-quantity", (f) => ({ lineId: f.a.cartLineId, delta: 1, changeKey: `mxg-change-${f.a.id}` })),
+    guestOp("submit", (f) => ({ input: { expectedVersion: 0, idempotencyKey: `mxg-submit-${f.a.id}` } })),
+    guestOp("service", () => ({ kind: "help", on: true })),
+  ] },
   "GET /media/[hash]":                        { level: "public", args: () => [req("/x"), at({ hash: "0".repeat(64) })] },
   "GET /api/notifications/whatsapp/status":   { level: "public", args: () => [req("/x")] }, // 握手：自己的密钥
   "POST /api/notifications/whatsapp/status":  { level: "public", args: () => [req("/x", { method: "POST", body: "{}" })] }, // 签名校验
@@ -126,6 +135,7 @@ const ENTRIES: Record<string, Entry> = {
   "GET /api/branch/[branchId]/kitchen":       { level: "branch", args: (f) => [req("/x"), at({ branchId: String(f.a.id) })] },
   "GET /api/branch/[branchId]/reservations":  { level: "branch", args: (f) => [req(`/x?date=${f.date}`), at({ branchId: String(f.a.id) })] },
   "GET /api/branch/[branchId]/orders":        { level: "branch", args: (f) => [req(`/x?session=${f.a.sessionId}`), at({ branchId: String(f.a.id) })], foreign: [(f) => [req(`/x?session=${f.b.sessionId}`), at({ branchId: String(f.a.id) })]] },
+  "POST /api/branch/[branchId]/orders":       { level: "branch", args: (f) => [json({ sessionId: f.a.sessionId, ...staffOrder(f) }), at({ branchId: String(f.a.id) })], foreign: [(f) => [json({ sessionId: f.b.sessionId, items: [{ itemId: f.itemId, options: {}, quantity: 1 }], idempotencyKey: "mx-foreign-order" }), at({ branchId: String(f.a.id) })]] },
   "GET /(staff)/hq/export":                   { level: "hq", args: () => [req("/x?kind=daily"), at({ locale: "en" })] },
   "GET /(staff)/branch/[branchId]/closing/export": { level: "branchManager", args: (f) => [req("/x?date=2026-01-02"), at({ locale: "en", branchId: String(f.a.id) })] },
   "POST /api/media":                          { level: "hq", args: () => [req("/x", png())] },
@@ -136,11 +146,6 @@ const ENTRIES: Record<string, Entry> = {
   "modules/auth/actions#saveMyLocaleAction":  { level: "public", args: () => ["en"] }, // 未登录什么都不做
   "app/[locale]/book/actions#myBookingsAction":           { level: "public", args: (f) => [[f.a.code]] },
   "app/[locale]/book/r/[code]/actions#changeSlotsAction":    { level: "public", args: (f) => [f.a.code, f.date] },
-  "app/[locale]/t/[token]/actions#addLineAction":            { level: "public", args: (f) => [f.a.guestKey, f.a.token, { itemId: f.itemId, options: {}, quantity: 1, note: "n", clientKey: `mxg-line-${f.a.id}` }] },
-  "app/[locale]/t/[token]/actions#setQuantityAction":        { level: "public", args: (f) => [f.a.guestKey, f.a.token, f.a.cartLineId, 2] },
-  "app/[locale]/t/[token]/actions#changeQuantityAction":     { level: "public", args: (f) => [f.a.guestKey, f.a.token, f.a.cartLineId, 1, `mxg-change-${f.a.id}`] },
-  "app/[locale]/t/[token]/actions#submitAction":             { level: "public", args: (f) => [f.a.guestKey, f.a.token, { expectedVersion: 0, idempotencyKey: `mxg-submit-${f.a.id}` }] },
-  "app/[locale]/t/[token]/actions#serviceAction":            { level: "public", args: (f) => [f.a.guestKey, f.a.token, "help", true] },
 
   // ----- 现场 -----
   [`${BRANCH}/actions#openTableAction`]:        { level: "branch", args: (f) => [f.a.id, f.a.spare, { partySize: 2, durationMinutes: 60 }], foreign: [bId((b) => b.spare, [{ partySize: 2, durationMinutes: 60 }])] },
@@ -155,7 +160,6 @@ const ENTRIES: Record<string, Entry> = {
   // 已出的菜普通员工退不了（要经理）：和「谁进得去」无关，在 orders-actions.test.ts 测。
   [`${BRANCH}/actions#cancelDishAction`]:       { level: "branch", args: (f) => [f.a.id, f.a.sessionId, cancel(f, f.a)], foreign: [(f) => [f.a.id, f.b.sessionId, cancel(f, f.b)], (f) => [f.a.id, f.a.sessionId, cancel(f, f.b)]] },
   [`${BRANCH}/actions#loadStaffMenuAction`]:    { level: "branch", args: (f) => [f.a.id] },
-  [`${BRANCH}/actions#submitStaffOrderAction`]: { level: "branch", args: (f) => [f.a.id, f.a.sessionId, staffOrder(f)], foreign: [bSession([{ items: [{ itemId: 1, options: {}, quantity: 1 }], idempotencyKey: "mx-foreign-order" }])] },
   [`${BRANCH}/kitchen/actions#markServedAction`]: { level: "branch", args: (f) => [f.a.id, f.a.batchId], foreign: [bId((b) => b.batchId)] },
   [`${BRANCH}/kitchen/actions#undoServedAction`]: { level: "branch", args: (f) => [f.a.id, f.a.batchId], foreign: [bId((b) => b.batchId)] },
   [`${BRANCH}/kitchen/actions#serveLineAction`]:  { level: "branch", args: (f) => [f.a.id, f.a.orderLineId], foreign: [bId((b) => b.orderLineId)] },
@@ -323,7 +327,11 @@ async function call(key: string, args: unknown[]): Promise<Result> {
       return { outcome: "ok", value: null };
     }
     const value = await fn(...args);
-    if (value instanceof Response) return { outcome: value.status === 401 ? "login" : value.status === 403 ? "403" : "ok", value: await value.text() };
+    if (value instanceof Response) {
+      const text = await value.text();
+      const json = value.headers.get("content-type")?.startsWith("application/json");
+      return { outcome: value.status === 401 ? "login" : value.status === 403 ? "403" : "ok", value: json ? JSON.parse(text) : text };
+    }
     const error = (value as { ok?: boolean; error?: string } | null)?.error;
     return { outcome: error === "forbidden" ? "refused" : "ok", value };
   } catch (e) {
@@ -572,8 +580,10 @@ describe("permission matrix", () => {
       for (const caller of CALLERS) {
         if (expected(entry.level, caller) !== "ok" || (entry.level === "public" && caller !== "anon")) continue;
         session.token = tokens[caller];
-        const got = (await call(key, argsOf(key, entry.args))).outcome;
-        if (got !== (entry.allowed ?? "ok")) wrong.push(`${key} as ${caller}: ${got}`);
+        for (const make of [entry.args, ...(entry.more ?? [])]) {
+          const got = (await call(key, argsOf(key, make))).outcome;
+          if (got !== (entry.allowed ?? "ok")) wrong.push(`${key} as ${caller}: ${got}`);
+        }
       }
     }
     expect(wrong).toEqual([]);
@@ -644,6 +654,12 @@ async function* urlMutations(key: string, args: unknown[]): AsyncGenerator<[stri
       yield [`?${name} repeated`, [request(twice), at(params as Record<string, string>)]];
     }
     for (const name of Object.keys(params)) for (const bad of HOSTILE_TEXT) yield [`[${name}]=${label(bad)}`, [request(url), at({ ...(params as Record<string, string>), [name]: bad })]];
+    // 写接口的请求体：和 server action 的参数一样逐项换坏值，整个请求体也换。
+    if (body && first.headers.get("content-type") === "application/json") {
+      const parsed = JSON.parse(body) as unknown;
+      for (const [where, next] of [...HOSTILE.map((bad) => [`body=${label(bad)}`, bad] as const), ...mutations(parsed, "body")])
+        yield [where, [new Request(url, { method: first.method, headers: first.headers, body: JSON.stringify(next) }), at(params as Record<string, string>)]];
+    }
     return;
   }
   if (first === undefined) return;
@@ -672,10 +688,12 @@ describe("hostile input", () => {
       session.token = key.endsWith("#saveMyLocaleAction") ? tokens.staff : entry.level === "public" ? undefined : tokens.hq;
       const isPage = key.startsWith("page ");
       const valid = isPage
-        ? [{ params: Promise.resolve({ ...publicParams, branchId: String(side.id), memberId: String(fx.memberId), itemId: String(fx.itemId) }), searchParams: Promise.resolve({}) }]
-        : (entry.args?.(own) ?? []);
-      const variants = isPage || /^(GET|POST) /.test(key) ? urlMutations(key, valid) : mutations(valid);
-      for await (const [where, args] of variants) {
+        ? [[{ params: Promise.resolve({ ...publicParams, branchId: String(side.id), memberId: String(fx.memberId), itemId: String(fx.itemId) }), searchParams: Promise.resolve({}) }]]
+        : [entry.args, ...(entry.more ?? [])].map((make) => make?.(own) ?? []);
+      const variants = async function* () {
+        for (const one of valid) yield* isPage || /^(GET|POST) /.test(key) ? urlMutations(key, one) : mutations(one);
+      };
+      for await (const [where, args] of variants()) {
         if (key.endsWith("#loginAction") && where.includes("password")) continue;
         let failure: string | null = null;
         try {

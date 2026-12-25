@@ -15,12 +15,8 @@ import {
   openTable,
   resolveRequest,
   runFloorAction,
-  staffOrderInput,
-  submitStaffOrder,
   type CancelDishResult,
   type CancelInput,
-  type StaffOrderInput,
-  type StaffOrderResult,
   type StaffOrdersView,
 } from "@/modules/qr-ordering";
 import { completeReservationForSession, getStaffFloor, seatReservation } from "@/modules/reservation";
@@ -193,11 +189,4 @@ export async function cancelDishAction(branchId: number, sessionId: number, inpu
 export async function loadStaffMenuAction(branchId: number) {
   await requireBranchAccess(branchId);
   return getGuestMenu(branchId);
-}
-
-/** 员工代点（D35）：记到登录的员工名下，不信任传来的值。 */
-export async function submitStaffOrderAction(branchId: number, sessionId: number, input: StaffOrderInput): Promise<StaffOrderResult> {
-  const staff = await requireBranchAccess(branchId);
-  if (!isDbId(sessionId) || !staffOrderInput.safeParse(input).success) return { ok: false, reason: "invalid" };
-  return submitStaffOrder(branchId, sessionId, input, staff.id);
 }

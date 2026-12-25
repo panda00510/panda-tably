@@ -1,5 +1,5 @@
 import type { LocalizedText } from "@/i18n/localized-text";
-import { POLL_TIMEOUT_MS } from "@/lib/use-poll";
+import { postJson } from "@/lib/post-json";
 import type { CartLineView } from "../cart";
 import type { OrderedOption } from "../schema";
 import {
@@ -33,6 +33,21 @@ export type GuestActions = {
   service(token: string, kind: ServiceKind, on: boolean): Promise<GuestRequestResult>;
 };
 export type PollResult = { status: "ok"; state: GuestState } | { status: "closed" | "limited" | "error" };
+
+/**
+ * 写请求走可中断的接口（M12）：8 秒没回应真的中断，不会像 server action 那样让后面的请求排在卡住的那个后面。
+ * sessionKey 是页面打开时那一拨客人的会话凭据：换了一拨客人后旧页面的操作一律 closed。
+ */
+export function guestApi(sessionKey: string): GuestActions {
+  const post = <T>(token: string, op: string, body: object) => postJson<T>(`/api/t/${encodeURIComponent(token)}/${op}`, { sessionKey, ...body });
+  return {
+    add: (token, input) => post(token, "add", { input }),
+    setQuantity: (token, lineId, quantity) => post(token, "set-quantity", { lineId, quantity }),
+    changeQuantity: (token, lineId, delta, changeKey) => post(token, "change-quantity", { lineId, delta, changeKey }),
+    submit: (token, input) => post(token, "submit", { input }),
+    service: (token, kind, on) => post(token, "service", { kind, on }),
+  };
+}
 
 export type DisplayLine = CartLineView & {
   /** 还没被服务端确认的行（选项菜加入中）：不能改数量。 */
@@ -121,21 +136,14 @@ export function describeSelection(dish: Pick<GuestDish, "optionGroups">, selecti
   );
 }
 
-/** server action 自己没有超时，挂住的请求永远不报错：到时间按网络失败处理（请求都带幂等键，迟到了也只算一次）。 */
-function withTimeout<T>(request: Promise<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("timeout")), POLL_TIMEOUT_MS);
-    request.then(resolve, reject).finally(() => clearTimeout(timer));
-  });
-}
-
-/** 网络失败时按 RETRY_DELAYS 再试（请求带幂等键，重试不会重复）。员工代点也用它。 */
+/** 网络失败或超时按 RETRY_DELAYS 再试（请求带幂等键，重试不会重复）；登录失效（401 / 403）再试也一样，直接抛。员工代点也用它。 */
 export async function retrying<T>(fn: () => Promise<T>, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<T> {
   for (let i = 0; ; i++) {
     try {
       return await fn();
     } catch (e) {
-      if (i >= RETRY_DELAYS.length) throw e;
+      const status = (e as { status?: number }).status;
+      if (i >= RETRY_DELAYS.length || status === 401 || status === 403) throw e;
       await sleep(RETRY_DELAYS[i]!);
     }
   }
@@ -429,7 +437,7 @@ export class GuestStore {
   }
 
   private retrying<T>(fn: () => Promise<T>): Promise<T> {
-    return retrying(() => withTimeout(fn()), this.deps.sleep);
+    return retrying(fn, this.deps.sleep);
   }
 
   private fail(kind: NoticeKind, seconds?: number) {

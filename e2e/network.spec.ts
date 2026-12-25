@@ -65,9 +65,9 @@ test("服务器办了、回信丢了：自动重试不会多加一份、多下�
   let dropped = 0;
   try {
     await openTable(staff, raceBranchId(), "R1");
-    // 下一个 server action：照常送到服务器，回应扔掉。
-    await guest.route("**/t/**", async (route) => {
-      if (!drop || !route.request().headers()["next-action"]) return route.fallback();
+    // 下一个写请求：照常送到服务器，回应扔掉。
+    await guest.route("**/api/t/**", async (route) => {
+      if (!drop || route.request().method() !== "POST") return route.fallback();
       drop = false;
       dropped++;
       await route.fetch();
@@ -93,26 +93,36 @@ test("服务器办了、回信丢了：自动重试不会多加一份、多下�
   }
 });
 
-test("加菜的请求一直没回应：提示里能刷新页面，刷新后照常点菜", async ({ page: staff, browser }) => {
-  test.setTimeout(90_000);
+test("请求一直没回应：超时后直接再点就行，不用刷新页面", async ({ page: staff, browser }) => {
   const phone = await guestPhone(browser);
   const guest = phone.page;
   let hang = false;
   try {
     await openTable(staff, raceBranchId(), "R1");
-    // 下一个 server action 扣住不放、也不送到服务器：后面的请求都排在它后面。
-    await guest.route("**/t/**", (route) => {
-      if (!hang || !route.request().headers()["next-action"]) return route.fallback();
-      hang = false;
+    // 打开期间的写请求全扣住不放、也不送到服务器；浏览器到点自己中断。
+    await guest.route("**/api/t/**", (route) => {
+      if (!hang || route.request().method() !== "POST") return route.fallback();
     });
     await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
 
     hang = true;
     await addBarley(guest).click();
     await expect(guest.getByText(t("Guest.notice.network"), { exact: true })).toBeVisible({ timeout: 40_000 }); // 8 秒超时、重试两次
-    await guest.getByRole("button", { name: t("Guest.reload"), exact: true }).click();
+    await expect(viewCart(guest)).toBeHidden(); // 乐观显示的那份撤回
+    hang = false;
     await addBarley(guest).click();
     await expect.poll(async () => (await inDatabase()).cart).toBe(1);
+
+    // 下单也一样：第一次扣住，浏览器中断后自动重试送到；连点不会多发一单。
+    await viewCart(guest).click();
+    let held = 0;
+    await guest.route("**/api/t/*/submit", (route) => {
+      if (held++ > 0) return route.fallback();
+    });
+    await guest.getByRole("dialog").getByRole("button", { name: t("Guest.send") }).dblclick();
+    await expect(guest.getByRole("status").filter({ hasText: t("Guest.sent.title", { seq: 1 }) })).toBeVisible({ timeout: 20_000 });
+    expect(await inDatabase()).toEqual({ cart: 0, batches: 1, ordered: 1 });
+    expect(held).toBe(2);
   } finally {
     await guest.unrouteAll({ behavior: "ignoreErrors" });
     await phone.context.close();
@@ -120,22 +130,24 @@ test("加菜的请求一直没回应：提示里能刷新页面，刷新后照�
   }
 });
 
-test("下单办成了、回信全丢了：网络恢复后自己对上账，不再让人「请再点一次发送」", async ({ page: staff, browser }) => {
+test("下单的回信丢了、马上刷新页面：只下了一单", async ({ page: staff, browser }) => {
   const phone = await guestPhone(browser);
   const guest = phone.page;
   try {
     await openTable(staff, raceBranchId(), "R1");
-    const net = await loseReplies(guest, "**/t/**");
+    const net = await loseReplies(guest, "**/api/t/**");
     await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
     await addBarley(guest).click();
     await viewCart(guest).click();
-    const sheet = guest.getByRole("dialog");
-    await expect(sheet.getByRole("button", { name: t("Guest.send") })).toBeEnabled();
+    const send = guest.getByRole("dialog").getByRole("button", { name: t("Guest.send") });
+    await expect(send).toBeEnabled();
     net.on = true;
-    await sheet.getByRole("button", { name: t("Guest.send") }).click();
-    await expect(sheet.getByText(t("Guest.submitError.networkTitle"), { exact: true })).toBeVisible();
+    await send.click();
+    await expect.poll(async () => (await inDatabase()).batches).toBe(1);
+    await guest.reload();
     net.on = false;
-    await expect(guest.getByRole("status").filter({ hasText: t("Guest.sent.title", { seq: 1 }) })).toBeVisible({ timeout: 10_000 }); // 下一轮轮询
+    await expect(guest.getByRole("button", { name: t("Guest.viewOrdered") })).toBeVisible(); // 看得到已经下的那单
+    await expect(viewCart(guest)).toBeHidden(); // 购物车是空的，没有可再发的东西
     expect(await inDatabase()).toEqual({ cart: 0, batches: 1, ordered: 1 });
   } finally {
     await phone.context.close();

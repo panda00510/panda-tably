@@ -25,7 +25,6 @@ import {
   payBillAction,
   resolveRequestAction,
   seatReservationAction,
-  submitStaffOrderAction,
 } from "./actions";
 
 export default function BranchPage({ params }: PageProps<"/[locale]/branch/[branchId]">) {
@@ -75,7 +74,7 @@ async function Branch({ params }: Pick<PageProps<"/[locale]/branch/[branchId]">,
           billActions={{ load: loadBillAction.bind(null, id), pay: payBillAction.bind(null, id), close: closeSessionAction.bind(null, id) }}
           ordersUrl={`/api/branch/${id}/orders`}
           orderActions={{ cancel: cancelDishAction.bind(null, id) }}
-          addActions={{ menu: loadStaffMenuAction.bind(null, id), submit: submitStaffOrderAction.bind(null, id) }}
+          addActions={{ menu: loadStaffMenuAction.bind(null, id) }}
           actions={{
             open: openTableAction.bind(null, id),
             seat: seatReservationAction.bind(null, id),
