@@ -808,13 +808,13 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 | `src/modules/reservation/components/` | `BookingFlow`（客户端）、`BookingSuccess`、`booking-dates.ts`（日期条、午晚市分组、幂等键）、`booking-types.ts`；客户端组件只用相对路径导入模块内部文件，不经 `@/modules/reservation`（避免把 db 打进前端包） |
 | `reservation` 新增导出 | `getNextAvailableDates(branchId, fromDate, partySize, {limit, scanDays, now, moving})`（`next-dates.ts`）；`src/lib/time.ts` 新增 `addDays` |
 
-**交互**（一屏渐进式，不分步翻页）：人数（− / +，受 `minParty`–`maxParty` 限制，到上限提示大团请打电话）→ 日期条（今天起最多 14 天，不超过 `maxDaysAhead`；规则允许更远时多一个原生日期框）→ 时段网格（午市 / 晚市分组，≥44px 的点按目标）→ 姓名 + 手机号 → 确认。手机上选完时段自动聚焦姓名框，确认按钮固定在底部；桌面端（≥768px）右侧是粘性的「联系方式」卡片。成功页是一张「预订票」：大号时间、日期、人数、门店和地址，点电话链接可直接拨号。
+**交互**（两步，详见 §42）：第 1 步人数、日期、时间同屏。人数是按钮（从 `minParty` 起最多 6 个，更多的放进下拉框）；日期条之外可以用日期框选到 `maxDaysAhead`；点一个时间就进入第 2 步。第 2 步左边是这次订的内容、右边填姓名、手机号和选填备注（窄屏上下排），进入时自动聚焦姓名框。成功后跳到确认页，是一张「预订票」：大号时间、日期、人数、门店和地址，点电话链接可直接拨号。
 
 **状态与错误提示**
 - 加载：时段格骨架；页面级骨架（Suspense fallback）与真实布局同形。
 - 没有时段：空状态 + 后面有空位的日期（点一下就跳过去）；两周内都没有则提示减少人数 / 换日期，并给门店电话。休息日和订满不区分原因（§18 A13 的延续）。
 - 加载失败：提示 + 重试按钮。
-- `slot_taken`：原地展示 `alternatives`（最近 3 个仍可订的起点），点一下换时段，已填的姓名手机号不丢；同时重新拉时段。`slot_unavailable`：提示并刷新。
+- `slot_taken`：退回第 1 步并给出 `alternatives`（最近 3 个仍可订的起点），点一下换时段，已填的姓名手机号不丢；同时重新拉时段。`slot_unavailable`：退回第 1 步、提示并刷新。
 - `phone_limit`：说明并给门店电话（文案不写具体数字，避免和 §21 的 B1/B2 漂移）。`rate_limited`：按 `retryAfterSeconds` 倒计时（`m:ss`），按钮在倒计时里禁用。
 - 网络失败或 10 秒没回应（请求被中断，按钮恢复可点）：提示「再点一次，不会重复订座」，**保留同一个幂等键**。
 
@@ -829,7 +829,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 | C2 | **WhatsApp 确认实际上还发不出去**：outbox 有行但常驻 worker 没接线（§20）。成功页文案写「确认信息会发送到 …」，在接线前这句话还不成立，上线前必须先接 worker |
 | C3 | 切换语种会让 `[locale]` 段重新挂载，已选的时段和已填的姓名手机号会丢（员工后台同理）。语种切换放在页头最显眼处，建议食客先切语种再填 |
 | C4 | 没有 OTP / 验证码：防刷靠 §21 的手机号上限和限流；`clientKey` 依赖 `x-forwarded-for`，只在可信反向代理之后才可靠 |
-| C5 | 备注（D8）已做，选填 ≤200 字；不做会员登录、改约取消（取消改约由 M3.5 分店端做，食客侧入口暂无，确认页只给门店电话） |
+| C5 | 备注（D8）已做，选填 ≤200 字；不做会员登录。食客自助取消 / 改时间已做（§42） |
 
 ## 24. 共享购物车与下单批次（M4.3 已落地，service 层）
 
