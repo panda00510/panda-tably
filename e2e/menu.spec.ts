@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import sharp from "sharp";
+import { query } from "./db";
 import { authFile } from "./env";
 import { msg } from "./i18n";
 
@@ -73,5 +74,44 @@ test.describe("菜品编辑器", () => {
     expect(asked).toBe(msg("en", "SaveBar.leave"));
     await expect(page).toHaveURL(/\/hq\/menu\/items\/new$/);
     await expect(name).toHaveValue("Unsaved dish");
+  });
+
+  test("没保存就点归档，填的内容还在", async ({ page }) => {
+    await page.goto("/hq/menu");
+    await page.getByRole("link", { name: /^Teh Tarik/ }).click();
+    const name = page.getByLabel(msg("en", "ItemEditor.nameIn", { language: "English" }), { exact: true });
+    await name.fill("Teh Tarik unsaved edit");
+    const button = (key: string) => page.getByRole("button", { name: msg("en", key), exact: true });
+    await button("ItemEditor.archive").click();
+    await button("ItemEditor.confirmArchive").click();
+    await expect(button("ItemEditor.restore")).toBeVisible();
+    await expect(name).toHaveValue("Teh Tarik unsaved edit");
+    await button("ItemEditor.restore").click();
+    await expect(button("ItemEditor.archive")).toBeVisible();
+    await expect(name).toHaveValue("Teh Tarik unsaved edit");
+  });
+
+  test("别人刚改过这道菜：拒绝保存、内容留着、能载入最新内容", async ({ page }) => {
+    await page.goto("/hq/menu");
+    await page.getByRole("link", { name: /^Teh Tarik/ }).click();
+    const price = page.getByLabel(msg("en", "ItemEditor.price"), { exact: true });
+    const description = page.getByLabel(msg("en", "ItemEditor.descriptionIn", { language: "English" }), { exact: true });
+    const [before, original] = [await price.inputValue(), await description.inputValue()];
+    await description.fill("Draft that must survive");
+
+    // 「别人」在这期间改了价格。
+    const bump = (cents: number) => query("update menu_items set price_cents = price_cents + $1 where name->>'en' = 'Teh Tarik'", [cents]);
+    await bump(100);
+    await page.getByRole("button", { name: msg("en", "ItemEditor.save"), exact: true }).click();
+    const alert = page.getByRole("alert").filter({ hasText: msg("en", "ItemEditor.errors.conflict") });
+    await expect(alert).toBeVisible();
+    await expect(description).toHaveValue("Draft that must survive");
+    await expect(price).toHaveValue(before);
+
+    await alert.getByRole("button", { name: msg("en", "ItemEditor.reload"), exact: true }).click();
+    await expect(price).toHaveValue((Number(before) + 1).toFixed(2));
+    await expect(description).toHaveValue(original);
+    await expect(alert).toHaveCount(0);
+    await bump(-100);
   });
 });

@@ -9,6 +9,7 @@ export {
   deleteCategory,
   getBranchMenu,
   getItem,
+  ItemChangedError,
   itemInput,
   listCategories,
   listItems,

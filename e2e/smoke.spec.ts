@@ -1,6 +1,6 @@
 import { devices, expect, test, type Locator, type Page } from "@playwright/test";
 import { qrTokenOf } from "./db";
-import { authFile, BASE_URL } from "./env";
+import { ACCOUNTS, authFile, BASE_URL } from "./env";
 import { localeTag, msg, pattern, type Locale } from "./i18n";
 
 // 订座 → 到店入座 → 扫码点单 → 出单 → 结账 → 清台，中英各跑一遍。
@@ -219,4 +219,18 @@ test("暗色下切换语言仍是暗色", async ({ page }) => {
   await page.getByRole("combobox", { name: msg("zh", "LocaleSwitcher.label"), exact: true }).selectOption("en");
   await expect(html).toHaveAttribute("lang", "en");
   await expect(html).toHaveClass(/\bdark\b/);
+});
+
+// 登录后的 next 只认站内地址。/..//evil.test 开头像站内路径，解析完是另一个域名。
+test("登录链接里的 next 不能把人带到站外", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  // 站外地址由用例自己应答，不发任何真实请求。
+  await page.route("http://evil.test/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>outside</h1>" }));
+  await page.goto(`/login?next=${encodeURIComponent("/..//evil.test/hq")}`);
+  await page.getByLabel(msg("en", "Auth.email"), { exact: true }).fill(ACCOUNTS.admin.email);
+  await page.getByLabel(msg("en", "Auth.password"), { exact: true }).fill(process.env.E2E_PASSWORD!);
+  await page.getByRole("button", { name: msg("en", "Auth.submit"), exact: true }).click();
+  await expect(page).toHaveURL(/^http:\/\/localhost:\d+\/hq$/);
+  await context.close();
 });

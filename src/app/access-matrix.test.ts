@@ -208,12 +208,12 @@ const ENTRIES: Record<string, Entry> = {
   [`${HQ}/menu/actions#reorderCategoriesAction`]:   { level: "hq", args: (f) => [[f.categoryId]] },
   [`${HQ}/menu/actions#reorderItemsAction`]:        { level: "hq", args: (f) => [f.categoryId, [f.itemId]] },
   [`${HQ}/menu/actions#setItemActiveAction`]:       { level: "hq", args: (f) => [f.itemId, true] },
-  [`${HQ}/menu/actions#saveItemAction`]:            { level: "hq", args: (f) => [f.itemId, { categoryId: f.categoryId, name: { en: "Matrix tea" }, priceCents: 200 }] },
+  [`${HQ}/menu/actions#saveItemAction`]:            { level: "hq", args: (f) => [f.itemId, { categoryId: f.categoryId, name: { en: "Matrix tea" }, priceCents: 200, version: "0".repeat(32) }] },
   "modules/privacy/actions#anonymiseMemberAction":  { level: "hq", args: (f) => [f.memberId] },
 
   // ----- 员工账号（foreign：本店经理对外店账号下手）-----
   "modules/auth/staff-actions#createStaffAction":        { level: "staffAdmin", args: (f) => [newStaff(f, f.a.id, "n1")], foreign: [(f) => [newStaff(f, f.b.id, "n2")]] },
-  "modules/auth/staff-actions#updateStaffAction":        { level: "staffAdmin", args: (f) => [f.victimId, { name: "V", role: "branch_staff", branchId: f.a.id, locale: "en" }], foreign: [(f) => [f.otherStaffId, { name: "Taken", role: "branch_staff", branchId: f.a.id, locale: "en" }]] },
+  "modules/auth/staff-actions#updateStaffAction":        { level: "staffAdmin", args: (f) => [f.victimId, { name: "V", role: "branch_staff", branchId: f.a.id, locale: "en", opened: { name: "V", role: "branch_staff", branchId: f.a.id, locale: "en" } }], foreign: [(f) => [f.otherStaffId, { name: "Taken", role: "branch_staff", branchId: f.a.id, locale: "en" }]] },
   "modules/auth/staff-actions#setStaffActiveAction":     { level: "staffAdmin", args: (f) => [f.victimId, true], foreign: [(f) => [f.otherStaffId, false]] },
   "modules/auth/staff-actions#resetStaffPasswordAction": { level: "staffAdmin", args: (f) => [f.victimId, "matrix-new-password"], foreign: [(f) => [f.otherStaffId, "matrix-new-password"]] },
 };

@@ -11,7 +11,8 @@ import { createStaffAccount, resetStaffPassword, setStaffAccountActive, updateSt
 async function run(op: (actorId: number) => Promise<StaffAdminResult>): Promise<StaffAdminResult> {
   const me = await requireRole("branch_manager");
   const result = await op(me.id);
-  if (result.ok) refresh();
+  // changed：面板后面的列表换成最新数据，面板里「载入最新内容」就读它。
+  if (result.ok || result.error === "changed") refresh();
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
 

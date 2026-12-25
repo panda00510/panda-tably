@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { insertMember, memberRow } from "./db";
+import { insertMember, memberRow, query } from "./db";
 import { authFile } from "./env";
 import { msg } from "./i18n";
 
@@ -73,6 +73,28 @@ test.describe("总部管理员", () => {
     const query = phone.slice(3);
     await page.goto(`/hq/members?q=${query}`);
     await expect(page.getByText(msg("en", "Members.noMatchTitle", { query }))).toBeVisible();
+  });
+
+  test("员工编辑面板：别人刚改过就不保存，填的内容留着，能载入最新内容", async ({ page }) => {
+    const branchId = Number(process.env.E2E_BRANCH_ID);
+    await query("insert into staff_users (email, name, password_hash, role, branch_id, locale) values ($1, $2, 'x', 'branch_manager', $3, 'en')", ["stale@e2e.test", "Stale Panel", branchId]);
+    await page.goto("/hq/staff");
+    await page.getByRole("button", { name: msg("en", "StaffAdmin.actionsFor", { name: "Stale Panel" }), exact: true }).click();
+    await page.getByRole("menuitem", { name: msg("en", "StaffAdmin.edit"), exact: true }).click();
+    const panel = page.getByRole("dialog");
+    const name = panel.getByLabel(msg("en", "StaffAdmin.name"), { exact: true });
+    const role = panel.getByLabel(msg("en", "StaffAdmin.role"), { exact: true });
+    await name.fill("Renamed In Panel");
+
+    await query("update staff_users set role = 'branch_staff' where email = $1", ["stale@e2e.test"]); // 「别人」降级了这个账号
+    await panel.getByRole("button", { name: msg("en", "StaffAdmin.save"), exact: true }).click();
+    await expect(panel.getByRole("alert")).toContainText(msg("en", "StaffAdmin.errors.changed"));
+    await expect(name).toHaveValue("Renamed In Panel");
+
+    await panel.getByRole("button", { name: msg("en", "StaffAdmin.reload"), exact: true }).click();
+    await expect(name).toHaveValue("Stale Panel");
+    await expect(role).toHaveValue("branch_staff");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
   });
 });
 

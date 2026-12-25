@@ -1,5 +1,5 @@
 // 恢复演练：把最新一份备份恢复到一个临时库，核对每张表的行数与源库一致，然后把临时库删掉。启动：pnpm backup:check [--dir <目录>] [--lenient]
-// 默认要求行数完全相等，所以最好紧接在 `pnpm backup` 之后跑；备份是几小时前的就加 --lenient（只要求「还原出来的 ≤ 源库」，缺表仍算失败）。
+// 默认要求行数完全相等，所以最好紧接在 `pnpm backup` 之后跑；备份是几小时前的就加 --lenient（只查缺表和迁移记录，不比业务表行数）。
 // 临时库建在 DATABASE_URL 指向的同一台服务器上（要求该账号有 CREATEDB 权限），名字固定以 restorecheck_ 开头，只会删自己建的那一个。源库只读。
 // 退出码：0 一致；1 不一致或恢复失败；2 配置 / 参数有误。
 import { spawn } from "node:child_process";
@@ -77,7 +77,7 @@ async function main() {
       throw new Error(`行数不一致（${bad.length} 张表）：\n${bad.map((d) => `  - ${d.table}：源库 ${show(d.source)}，恢复后 ${show(d.restored)}`).join("\n")}`);
     }
     const rows = [...restored.values()].reduce((a, b) => a + b, 0);
-    console.log(`恢复演练通过：${restored.size} 张表、共 ${rows} 行，与源库${values.lenient ? "相符（宽松模式：恢复结果 ≤ 源库）" : "完全一致"}`);
+    console.log(`恢复演练通过：${restored.size} 张表、共 ${rows} 行，与源库${values.lenient ? "相符（宽松模式：表齐全、迁移记录一致，业务表行数没有比对）" : "完全一致"}`);
   } finally {
     // 无论成败都删掉临时库；删不掉要说出来，免得留下一个占磁盘的库。
     if (created) {

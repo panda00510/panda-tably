@@ -38,9 +38,8 @@ async function EditItem({ params }: Pick<PageProps<"/[locale]/hq/menu/items/[ite
   return (
     <div className="space-y-8">
       <PageHeader title={localize(item.name, locale as Locale) || t("newTitle")} description={t("editDescription")} />
-      {/* 按更新时间做 key：别人改过这道菜时，编辑器丢掉旧状态、显示最新数据 */}
+      {/* 不按数据做 key：归档后刷新会重挂编辑器、丢掉没保存的内容。要不要换成最新数据由编辑器自己判断。 */}
       <ItemEditor
-        key={item.updatedAt.toISOString()}
         mode="edit"
         initial={item}
         categories={categoryOptions(categories, locale as Locale)}

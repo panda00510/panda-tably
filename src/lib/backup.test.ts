@@ -96,9 +96,12 @@ describe("diffCounts", () => {
     expect(diffCounts(m({ a: 1, b: 0 }), m({ a: 1 }))).toEqual([{ table: "b", source: 0, restored: null }]);
   });
 
-  test("lenient: the restore may have fewer rows (source grew), never more", () => {
-    expect(diffCounts(m({ a: 5 }), m({ a: 3 }), true)).toEqual([]);
-    expect(diffCounts(m({ a: 3 }), m({ a: 5 }), true)).toEqual([{ table: "a", source: 3, restored: 5 }]);
+  // 备份之后源库照常增删（购物车下单即删、会话过期即删），业务行数两个方向都可能对不上。
+  test("lenient: only missing tables and the migration records are checked", () => {
+    expect(diffCounts(m({ a: 5, cart_lines: 0 }), m({ a: 3, cart_lines: 2 }), true)).toEqual([]);
+    expect(diffCounts(m({ a: 1, b: 0 }), m({ a: 1 }), true)).toEqual([{ table: "b", source: 0, restored: null }]);
+    const migrations = "drizzle.__drizzle_migrations";
+    expect(diffCounts(m({ [migrations]: 3 }), m({ [migrations]: 2 }), true)).toEqual([{ table: migrations, source: 3, restored: 2 }]);
   });
 });
 

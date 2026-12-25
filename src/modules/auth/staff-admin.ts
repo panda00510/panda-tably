@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { routing } from "@/i18n/routing";
 import type { LocalizedText } from "@/i18n/localized-text";
@@ -13,7 +13,7 @@ import { createStaffSchema } from "./service";
 
 // 员工账号管理（总部 / 分店经理在后台增删改员工）。和 service.ts 里登录用的函数分开。
 // 所有函数的第一个参数是「谁在操作」，只取它的 id：角色、门店、品牌每次都从数据库重新读，
-// 不信调用方手里可能已过期的对象（刚被降级 / 停用的人，进行中的请求不应沿用旧权限）。
+// 不信调用方手里可能已过期的对象（刚被降级的人按新角色算，刚被停用的人什么都做不了）。
 // 返回值只有错误码，不带密码、哈希，也不记日志。
 
 export type StaffAdminError =
@@ -23,6 +23,7 @@ export type StaffAdminError =
   | "last_admin" // 不能让品牌里一个启用的总部管理员都不剩
   | "email_taken"
   | "branch_not_found"
+  | "changed" // 打开编辑面板之后，别人改过这个账号
   | "invalid";
 export type StaffAdminResult = { ok: true } | { ok: false; error: StaffAdminError };
 
@@ -50,13 +51,16 @@ const ADMIN_LOCK = sql`select pg_advisory_xact_lock(hashtext('panda-tably:staff-
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Me = Actor & { brandId: number };
 
+/** 操作者本人，只认启用中的：请求进行中被停用的账号，从这里起什么都做不了。 */
+const activeActor = (id: number) => and(eq(staffUsers.id, id), eq(staffUsers.isActive, true));
+
 async function inAdminTx<T>(actorId: number, fn: (tx: Tx, me: Me) => Promise<T>): Promise<T | { ok: false; error: "forbidden" }> {
   return db.transaction(async (tx) => {
     await tx.execute(ADMIN_LOCK);
     const [me] = await tx
       .select({ id: staffUsers.id, role: staffUsers.role, branchId: staffUsers.branchId, brandId: staffUsers.brandId })
       .from(staffUsers)
-      .where(eq(staffUsers.id, actorId));
+      .where(activeActor(actorId));
     if (!me) return fail("forbidden");
     return fn(tx, me);
   });
@@ -100,7 +104,7 @@ export async function listStaff(actor: { id: number }, opts: { branchId?: number
   const [me] = await db
     .select({ id: staffUsers.id, role: staffUsers.role, branchId: staffUsers.branchId, brandId: staffUsers.brandId })
     .from(staffUsers)
-    .where(eq(staffUsers.id, actor.id));
+    .where(activeActor(actor.id));
   if (!me || me.role === "branch_staff") return [];
 
   const branchId = me.role === "branch_manager" ? me.branchId : (opts.branchId ?? null);
@@ -159,6 +163,8 @@ export const updateStaffSchema = z
     role: z.enum(STAFF_ROLES),
     branchId: dbId.nullable().default(null),
     locale: z.enum(routing.locales),
+    /** 打开编辑面板时看到的值。带了就只在账号还是这样时才保存（登录时间不算）。 */
+    opened: z.object({ name: textInput(), role: z.enum(STAFF_ROLES), branchId: dbId.nullable(), locale: textInput() }).optional(),
   })
   .refine((s) => (s.role === "hq_admin") === (s.branchId === null), { path: ["branchId"] });
 
@@ -178,11 +184,21 @@ export async function updateStaffAccount(actor: { id: number }, id: number, inpu
     if (target.role === "hq_admin" && target.isActive && next.role !== "hq_admin" && !(await hasOtherActiveAdmin(tx, me, target.id))) {
       return fail("last_admin");
     }
-    await tx
+    const { opened } = next;
+    const unchanged =
+      opened &&
+      and(
+        eq(staffUsers.name, opened.name),
+        eq(staffUsers.role, opened.role),
+        opened.branchId === null ? isNull(staffUsers.branchId) : eq(staffUsers.branchId, opened.branchId),
+        eq(staffUsers.locale, opened.locale),
+      );
+    const [saved] = await tx
       .update(staffUsers)
       .set({ name: next.name, role: next.role, branchId: next.branchId, locale: next.locale })
-      .where(eq(staffUsers.id, target.id));
-    return { ok: true as const };
+      .where(and(eq(staffUsers.id, target.id), unchanged))
+      .returning({ id: staffUsers.id });
+    return saved ? { ok: true as const } : fail("changed");
   });
 }
 

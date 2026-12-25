@@ -186,14 +186,16 @@
       "email_taken": "That email is already used by another account.",
       "branch_not_found": "That branch no longer exists.",
       "invalid": "Check the fields: a valid email, a name, and a password of 10 to 128 characters.",
-      "failed": "Something went wrong. Try again."
+      "failed": "Something went wrong. Try again.",
+      "changed": "Someone else just changed this account, so your changes weren't saved. Loading the latest details discards what you've entered here."
     },
     "search": "Search name, email or branch",
     "noMatch": "No account matches that search.",
     "pagination": "Pages",
     "previous": "Previous",
     "next": "Next",
-    "page": "Page {page} of {pages}"
+    "page": "Page {page} of {pages}",
+    "reload": "Load latest details"
   },
   "BranchStatus": {
     "open": "Open now",
@@ -516,7 +518,8 @@
       "optionPrice": "Enter an extra charge like 1.20, or 0.",
       "noOptions": "Add at least one option.",
       "allergens": "A vegetarian dish can’t contain fish or shellfish, and a vegan one can’t contain dairy or egg either.",
-      "photoPending": "Upload the new photo or cancel it before saving."
+      "photoPending": "Upload the new photo or cancel it before saving.",
+      "conflict": "Someone else just changed this dish, so your changes weren't saved. Loading the latest version discards what you've entered here."
     },
     "photo": "Photo",
     "tags": "Tags and allergens",
@@ -525,7 +528,8 @@
     "notStated": "Not stated",
     "diet": "Labels",
     "allergens": "Contains",
-    "allergensHint": "Tick what the dish contains. Nothing ticked means “not stated”, not “free from”."
+    "allergensHint": "Tick what the dish contains. Nothing ticked means “not stated”, not “free from”.",
+    "reload": "Load latest version"
   },
   "BranchMenu": {
     "title": "Menu",

@@ -59,6 +59,7 @@ export function StaffManager({
 }) {
   const t = useTranslations("StaffAdmin");
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [reloads, setReloads] = useState(0); // 「载入最新内容」：换个 key 让编辑面板按最新的行重开
   // 关闭动画播放期间 panel 已经是 null，内容还要留着，否则面板会先变成一片空白再滑走。
   const [last, setLast] = useState(panel);
   if (panel && panel !== last) setLast(panel);
@@ -134,7 +135,15 @@ export function StaffManager({
             <StaffFormPanel key="create" row={null} roles={creatableRoles} branches={branches} lockedBranchId={lockedBranchId} onDone={close} />
           )}
           {view?.kind === "edit" && row && (
-            <StaffFormPanel key={`edit-${row.id}`} row={row} roles={creatableRoles} branches={branches} lockedBranchId={lockedBranchId} onDone={close} />
+            <StaffFormPanel
+              key={`edit-${row.id}-${reloads}`}
+              row={row}
+              roles={creatableRoles}
+              branches={branches}
+              lockedBranchId={lockedBranchId}
+              onDone={close}
+              onReload={() => setReloads((n) => n + 1)}
+            />
           )}
           {view?.kind === "reset" && row && <ResetPasswordPanel key={`reset-${row.id}`} row={row} onDone={close} />}
           {view?.kind === "toggle" && row && <ToggleActivePanel key={`toggle-${row.id}`} row={row} onDone={close} />}

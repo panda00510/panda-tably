@@ -47,7 +47,8 @@ export const setItemActiveAction = async (id: number, isActive: boolean) => run(
 export async function saveItemAction(id: number | null, payload: ItemPayload): Promise<ItemSaveResult> {
   await requireRole("hq_admin");
   try {
-    const item = id === null ? await createItem(payload) : await updateItem(dbId.parse(id), payload);
+    // 保存已有的菜必须带打开时的版本（没带按不合法处理），别人刚改过就拒绝，不覆盖。
+    const item = id === null ? await createItem(payload) : await updateItem(dbId.parse(id), payload, payload?.version ?? "");
     return item ? { ok: true, id: item.id } : { ok: false, errors: ["id"] };
   } catch (e) {
     return itemSaveError(e);

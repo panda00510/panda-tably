@@ -39,10 +39,13 @@ export type ItemEditorInitial = {
   priceCents: number | null;
   imageUrl: string | null;
   optionGroups: OptionGroup[];
+  /** 编辑时：打开那一刻的内容版本。 */
+  version?: string;
 } & DishTags;
 
 /** 提交给 server action 的数据（价格已换成「分」）。服务端会再完整校验一遍。 */
 export type ItemPayload = {
+  version?: string;
   categoryId: number;
   name: LocalizedText;
   description: LocalizedText;
@@ -78,6 +81,8 @@ const currencySymbol = (ui: string) =>
  *
  * 保存成功后整个表单重新挂载：Next 会把离开的页面连同状态留在后台，
  * 不重置的话，再进「新建菜品」会看到上一道菜的草稿，再进编辑页会看到旧的报错。
+ * 同样原因，服务器上的菜变了（version 不同）且这里没有未保存的改动时，也重新挂载显示最新内容；
+ * 有改动就留着，保存时按打开时的版本判断，冲突了由用户决定要不要载入最新内容。
  */
 export function ItemEditor(props: Props) {
   const [version, setVersion] = useState(0);
@@ -118,6 +123,12 @@ function ItemEditorForm({ mode, initial, categories, locales, save, remount }: P
   );
   const [initialContent] = useState(content);
   const changed = photoPending || content !== initialContent;
+
+  const [opened] = useState(initial.version);
+  const [reload, setReload] = useState(false);
+  useEffect(() => {
+    if (initial.version !== opened && (reload || !changed)) remount();
+  }, [initial.version, opened, reload, changed, remount]);
 
   // 浏览器端和服务端的错误都走这里：等标红渲染出来，跳到第一处。
   useEffect(() => {
@@ -169,6 +180,7 @@ function ItemEditorForm({ mode, initial, categories, locales, save, remount }: P
 
     startTransition(async () => {
       const result = await save({
+        version: opened,
         categoryId: Number(categoryId),
         name,
         description,
@@ -186,6 +198,8 @@ function ItemEditorForm({ mode, initial, categories, locales, save, remount }: P
         router.push("/hq/menu");
         return;
       }
+      // 冲突不是哪一栏填错了：只标出下面的提示条（焦点跳过去），填的内容原样留着。
+      if (result.errors.includes("conflict")) return setErrors(new Set(["conflict"]));
       fail(result.errors);
     });
   };
@@ -367,6 +381,28 @@ function ItemEditorForm({ mode, initial, categories, locales, save, remount }: P
       </FormSection>
 
       <OptionGroups uid={uid} lang={lang} locales={locales} symbol={symbol} groups={groups} setGroups={setGroups} err={err} />
+
+      {err("conflict") && (
+        <div
+          role="alert"
+          tabIndex={-1}
+          data-invalid="true"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive outline-none"
+        >
+          <p className="min-w-0 flex-1 basis-60">{t("errors.conflict")}</p>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11"
+            onClick={() => {
+              setReload(true);
+              router.refresh();
+            }}
+          >
+            {t("reload")}
+          </Button>
+        </div>
+      )}
 
       {/* 新建时没改也能点（点了才提示缺什么）；编辑时有改动才能保存、撤销。 */}
       <SaveBar

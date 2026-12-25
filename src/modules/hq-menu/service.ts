@@ -1,7 +1,7 @@
-import { and, asc, eq, inArray, max } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requiredLocalizedTextInput, localizedTextInput } from "@/i18n/localized-text-input";
-import { dbId, isDbId } from "@/lib/input";
+import { dbId, isDbId, isStorableText } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { lockSortOrder } from "@/lib/db/sort-lock";
@@ -103,7 +103,7 @@ export const itemInput = z
     priceCents: z.int().min(0).max(MAX_PRICE_CENTS),
     // 本站上传的图片（/media/<哈希>.webp）或 https 外链。
     imageUrl: z
-      .union([z.url({ protocol: /^https$/ }), z.string().refine((v) => mediaHash(v) !== null), z.literal("")])
+      .union([z.url({ protocol: /^https$/ }).refine(isStorableText), z.string().refine((v) => mediaHash(v) !== null), z.literal("")])
       .nullable()
       .default(null)
       .transform((v) => v || null),
@@ -183,17 +183,36 @@ export async function createItem(input: z.input<typeof itemInput>): Promise<Menu
   });
 }
 
-/** 整条更新。选项保留原 id 才能让已加进购物车的选择继续有效，所以界面要把 id 原样传回。 */
-export async function updateItem(id: number, input: z.input<typeof itemInput>): Promise<MenuItem | null> {
+/**
+ * 菜品内容的指纹：只含编辑器会改的列，归档、排序、分店估清都不会让它变（updatedAt 会被归档和排序刷新，不能用）。
+ * ponytail: 现算的 md5，不加版本列；以后编辑器多一个字段，这里要跟着加。
+ */
+const contentVersion = sql<string>`md5(jsonb_build_array(${menuItems.categoryId}, ${menuItems.name}, ${menuItems.description}, ${menuItems.priceCents}, ${menuItems.imageUrl}, ${menuItems.optionGroups}, ${menuItems.spiceLevel}, ${menuItems.tags}, ${menuItems.allergens})::text)`;
+
+export class ItemChangedError extends Error {
+  constructor(id: number) {
+    super(`Menu item ${id} was changed by someone else`);
+  }
+}
+
+/**
+ * 整条更新。选项保留原 id 才能让已加进购物车的选择继续有效，所以界面要把 id 原样传回。
+ * openedVersion = 编辑器打开时 getItem 给的 version：之后内容被别人改过就抛 ItemChangedError，什么都不写。
+ */
+export async function updateItem(id: number, input: z.input<typeof itemInput>, openedVersion?: string): Promise<MenuItem | null> {
   const data = itemInput.parse(input);
+  const opened = z.string().regex(/^[0-9a-f]{32}$/).optional().parse(openedVersion);
+  const before = await getItem(id);
+  // 真正的判断在下面带条件的 UPDATE。这里先拦一次，是为了别人换过照片时（旧图已删）提示「有人改过」而不是「照片不存在」。
+  if (before && opened && before.version !== opened) throw new ItemChangedError(id);
   await assertCategory(data.categoryId);
   await assertPhoto(data.imageUrl);
-  const before = await getItem(id);
   const [row] = await db
     .update(menuItems)
     .set(data)
-    .where(and(brandItems, eq(menuItems.id, id)))
+    .where(and(brandItems, eq(menuItems.id, id), opened ? eq(contentVersion, opened) : undefined))
     .returning();
+  if (!row && before && opened) throw new ItemChangedError(id);
   // 换图或删图后，旧图没人用就删掉。
   if (row && before && before.imageUrl !== row.imageUrl) await releasePhotos([before.imageUrl]);
   return row ?? null;
@@ -207,9 +226,13 @@ export async function setItemActive(id: number, isActive: boolean) {
     .where(and(brandItems, eq(menuItems.id, id)));
 }
 
-export async function getItem(id: number): Promise<MenuItem | null> {
+/** version 给编辑器用，保存时原样传回 updateItem。 */
+export async function getItem(id: number): Promise<(MenuItem & { version: string }) | null> {
   if (!isDbId(id)) return null;
-  const [row] = await db.select().from(menuItems).where(and(brandItems, eq(menuItems.id, id)));
+  const [row] = await db
+    .select({ ...getTableColumns(menuItems), version: contentVersion })
+    .from(menuItems)
+    .where(and(brandItems, eq(menuItems.id, id)));
   return row ?? null;
 }
 

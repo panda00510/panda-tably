@@ -67,7 +67,8 @@ export const tempDbName = (now: Date) => `${TEMP_DB_PREFIX}${now.toISOString().r
 export type CountDiff = { table: string; source: number | null; restored: number | null };
 
 /**
- * 比对行数。strict（默认）要求相等；lenient 只要求「还原出来的 ≤ 源库」——备份是几小时前拍的，源库之后只会多不会少。
+ * 比对行数。strict（默认）要求每张表相等。lenient 用于几小时前的备份：源库之后照常增删（购物车行下单即删、
+ * 过期会话会清掉），业务表行数两个方向都可能对不上，所以只查缺表，外加迁移记录表行数一致。
  * 任何一边缺表都算不一致。返回不一致的表（空数组 = 通过）。
  */
 export function diffCounts(source: ReadonlyMap<string, number>, restored: ReadonlyMap<string, number>, lenient = false): CountDiff[] {
@@ -76,7 +77,7 @@ export function diffCounts(source: ReadonlyMap<string, number>, restored: Readon
   for (const table of tables) {
     const s = source.get(table) ?? null;
     const r = restored.get(table) ?? null;
-    const ok = s !== null && r !== null && (lenient ? r <= s : r === s);
+    const ok = s !== null && r !== null && (r === s || (lenient && table !== "drizzle.__drizzle_migrations"));
     if (!ok) out.push({ table, source: s, restored: r });
   }
   return out;

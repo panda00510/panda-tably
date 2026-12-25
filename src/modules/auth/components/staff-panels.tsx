@@ -23,7 +23,7 @@ export type BranchOption = { id: number; name: string };
 type Result = { ok: true } | { ok: false; error: StaffAdminError };
 
 /** 提交按钮 + 取消 + 错误提示：三种面板共用。error 用 role=alert 朗读。 */
-function PanelShell({ title, description, error, children, footer }: { title: ReactNode; description: ReactNode; error: string | null; children: ReactNode; footer: ReactNode }) {
+function PanelShell({ title, description, error, children, footer }: { title: ReactNode; description: ReactNode; error: ReactNode; children: ReactNode; footer: ReactNode }) {
   return (
     <>
       <SheetHeader className="pr-14">
@@ -32,9 +32,9 @@ function PanelShell({ title, description, error, children, footer }: { title: Re
       </SheetHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-2">
         {error && (
-          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {error}
-          </p>
+          </div>
         )}
         {children}
       </div>
@@ -105,6 +105,7 @@ export function StaffFormPanel({
   branches,
   lockedBranchId,
   onDone,
+  onReload,
 }: {
   /** 有值 = 编辑这个账号；没有 = 新建。 */
   row: StaffRow | null;
@@ -112,6 +113,8 @@ export function StaffFormPanel({
   branches: BranchOption[];
   lockedBranchId: number | null;
   onDone: () => void;
+  /** 编辑时：丢掉面板里填的内容，按列表里的最新数据重开。 */
+  onReload?: () => void;
 }) {
   const t = useTranslations("StaffAdmin");
   const roleName = useTranslations("Roles");
@@ -126,6 +129,8 @@ export function StaffFormPanel({
   const [role, setRole] = useState<StaffRole>(row?.role ?? roleChoices[roleChoices.length - 1]!);
   const [branchId, setBranchId] = useState<number | null>(row?.branchId ?? lockedBranchId ?? branches[0]?.id ?? null);
   const [locale, setLocale] = useState(row?.locale ?? uiLocale);
+  // 打开面板时看到的值：保存时带上，别人在这之后改过就拒绝。列表刷新不更新它。
+  const [opened] = useState(row && { name: row.name, role: row.role, branchId: row.branchId, locale: row.locale });
   const { error, message, pending, submit } = useSubmit(onDone, editing ? "updated" : "created");
 
   const needsBranch = role !== "hq_admin";
@@ -138,7 +143,7 @@ export function StaffFormPanel({
     e.preventDefault();
     submit(() =>
       row
-        ? updateStaffAction(row.id, { name, role, branchId: effectiveBranch, locale })
+        ? updateStaffAction(row.id, { name, role, branchId: effectiveBranch, locale, opened })
         : createStaffAction({ email, name, password, role, branchId: effectiveBranch, locale }),
     );
   };
@@ -148,7 +153,18 @@ export function StaffFormPanel({
       <PanelShell
         title={row ? t("editTitle", { name: row.name }) : t("createTitle")}
         description={row ? t("editDescription") : t("createDescription")}
-        error={error === "email_taken" ? null : message} // 邮箱重复在邮箱字段下面显示
+        error={
+          error === "email_taken" ? null : error === "changed" ? ( // 邮箱重复在邮箱字段下面显示
+            <>
+              <p>{message}</p>
+              <Button type="button" variant="outline" className="mt-2 h-11" onClick={onReload}>
+                {t("reload")}
+              </Button>
+            </>
+          ) : (
+            message
+          )
+        }
         footer={
           <>
             <Button type="submit" disabled={pending} className="h-11">

@@ -150,17 +150,29 @@ export async function login(emailInput: string, password: string, ip: string | u
     return { ok: false, reason: "invalid_credentials" };
   }
 
+  // 算哈希要几百毫秒，这期间密码可能被重置、账号可能被停用（两者都会删掉已有会话）。
+  // 锁住员工行再复核一遍：改动要么排在前面（这里读到新值，拒绝），要么排在后面（连这条会话一起删）。
+  const session = await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ passwordHash: staffUsers.passwordHash, isActive: staffUsers.isActive })
+      .from(staffUsers)
+      .where(eq(staffUsers.id, row.id))
+      .for("update");
+    if (!current?.isActive || current.passwordHash !== row.passwordHash) return null;
+    await tx.update(staffUsers).set({ lastLoginAt: new Date() }).where(eq(staffUsers.id, row.id));
+    return createSession(tx, row.id);
+  });
+  if (!session) return { ok: false, reason: "invalid_credentials" };
+
   // 只清本来源的：全清的话，本人每登录一次，别处攻击者的计数就归零。
   await db.delete(loginFailures).where(samePair);
-  await db.update(staffUsers).set({ lastLoginAt: new Date() }).where(eq(staffUsers.id, row.id));
-  const { token, expiresAt } = await createSession(row.id);
-  return { ok: true, staff: toStaff(row), token, expiresAt };
+  return { ok: true, staff: toStaff(row), ...session };
 }
 
-async function createSession(staffId: number) {
+async function createSession(exec: Pick<typeof db, "insert">, staffId: number) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * DAY_MS);
-  await db.insert(staffSessions).values({ tokenHash: hashToken(token), staffId, expiresAt });
+  await exec.insert(staffSessions).values({ tokenHash: hashToken(token), staffId, expiresAt });
   return { token, expiresAt };
 }
 

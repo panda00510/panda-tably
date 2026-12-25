@@ -14,6 +14,8 @@ import {
   getItem,
   listCategories,
   listItems,
+  ItemChangedError,
+  itemInput,
   MenuItemNotFoundError,
   reorderCategories,
   reorderItems,
@@ -117,9 +119,32 @@ describe("items", () => {
     ["no name", { name: { en: "" } }],
     ["plain-http image", { imageUrl: "http://cdn.example.com/a.jpg" }],
     ["script image url", { imageUrl: "javascript:alert(1)" }],
+    ["NUL in the image url", { imageUrl: "https://cdn.example.com/a\0.jpg" }],
   ])("refuses %s", async (_, override) => {
     const c = await makeCategory();
     await expect(createItem({ categoryId: c.id, name: { en: "Dish" }, priceCents: 500, ...override })).rejects.toBeInstanceOf(ZodError);
+  });
+
+  test("saving a form opened before someone else's change is refused; archive, sorting and sold-out are not changes", async () => {
+    const c = await makeCategory();
+    const branch = await makeBranch();
+    const dish = await item(c.id, "Laksa", 800);
+    const opened = (await getItem(dish.id))!;
+    const form = itemInput.parse(opened);
+    await setItemActive(dish.id, false);
+    await setItemActive(dish.id, true);
+    await reorderItems(c.id, [dish.id]);
+    await setBranchItem(branch.id, dish.id, { soldOut: true });
+
+    expect((await updateItem(dish.id, { ...form, priceCents: 950 }, opened.version))!.priceCents).toBe(950); // A：涨价
+    const stale = updateItem(dish.id, { ...form, name: { en: "Laksa", zh: "叻沙" } }, opened.version); // B：旧表单只补中文名
+    await expect(stale).rejects.toBeInstanceOf(ItemChangedError);
+    expect(await getItem(dish.id)).toMatchObject({ priceCents: 950, name: { en: "Laksa" } });
+
+    // 两个人同时保存：恰好一个成功
+    const { version } = (await getItem(dish.id))!;
+    const results = await Promise.allSettled([1000, 1100].map((priceCents) => updateItem(dish.id, { ...form, priceCents }, version)));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   });
 
   test("refuses a category that does not exist", async () => {

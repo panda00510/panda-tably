@@ -186,14 +186,16 @@
       "email_taken": "这个邮箱已被其他账号使用。",
       "branch_not_found": "这家门店已不存在。",
       "invalid": "请检查：邮箱格式、姓名，以及 10 到 128 位的密码。",
-      "failed": "出错了，请重试。"
+      "failed": "出错了，请重试。",
+      "changed": "别人刚改过这个账号，你的改动没有保存。载入最新内容会丢掉这里填的内容。"
     },
     "search": "搜姓名、邮箱或门店",
     "noMatch": "没有匹配的账号。",
     "pagination": "分页",
     "previous": "上一页",
     "next": "下一页",
-    "page": "第 {page} / {pages} 页"
+    "page": "第 {page} / {pages} 页",
+    "reload": "载入最新内容"
   },
   "BranchStatus": {
     "open": "营业中",
@@ -516,7 +518,8 @@
       "optionPrice": "请输入加价，例如 1.20，不加价填 0。",
       "noOptions": "至少加一个选项。",
       "allergens": "素食不能含鱼或虾蟹贝类；纯素还不能含乳制品和蛋。",
-      "photoPending": "新照片还没上传，请先上传或取消，再保存。"
+      "photoPending": "新照片还没上传，请先上传或取消，再保存。",
+      "conflict": "别人刚改过这道菜，你的改动没有保存。载入最新内容会丢掉这里填的内容。"
     },
     "photo": "照片",
     "tags": "标签与过敏原",
@@ -525,7 +528,8 @@
     "notStated": "未说明",
     "diet": "标记",
     "allergens": "含有",
-    "allergensHint": "勾选菜里含有的过敏原。一个都不勾表示「未说明」，不代表「不含」。"
+    "allergensHint": "勾选菜里含有的过敏原。一个都不勾表示「未说明」，不代表「不含」。",
+    "reload": "载入最新内容"
   },
   "BranchMenu": {
     "title": "菜单",

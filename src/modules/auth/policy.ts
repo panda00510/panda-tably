@@ -58,7 +58,8 @@ export function safeNextPath(next: string | null | undefined): string | null {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return null;
   try {
     const url = new URL(next, "http://internal.invalid");
-    return url.origin === "http://internal.invalid" ? url.pathname + url.search : null;
+    // 要查解析之后的路径：/..//x、/.//x 解析完是 //x，跳转时会被当成另一个域名。
+    return url.origin === "http://internal.invalid" && !url.pathname.startsWith("//") ? url.pathname + url.search : null;
   } catch {
     return null;
   }

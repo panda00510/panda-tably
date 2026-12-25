@@ -197,13 +197,14 @@ describe("account rules", () => {
     expect([row.isActive, row.role, row.name, row.locale]).toEqual([true, "hq_admin", "Selfie 2", "zh"]);
   });
 
-  test("the last active hq_admin cannot be disabled or demoted, even by a stale actor", async () => {
+  test("the last active hq_admin cannot be disabled or demoted, by a disabled actor or by themselves", async () => {
     const p = await brandAdmin("last-p");
     const q = await brandAdmin("last-q");
     expect(await setStaffAccountActive({ id: p }, q, false)).toEqual({ ok: true }); // q 停用，p 成了最后一个
     // q 被停用前发出的请求（操作者对象已过期）：想把最后一个管理员停用 / 降级
-    expect(await setStaffAccountActive({ id: q }, p, false)).toEqual({ ok: false, error: "last_admin" });
-    expect(await updateStaffAccount({ id: q }, p, { name: "p", role: "branch_manager", branchId: branchA, locale: "en" })).toEqual({ ok: false, error: "last_admin" });
+    expect(await setStaffAccountActive({ id: q }, p, false)).toEqual(forbidden);
+    expect(await updateStaffAccount({ id: q }, p, { name: "p", role: "branch_manager", branchId: branchA, locale: "en" })).toEqual(forbidden);
+    expect(await setStaffAccountActive({ id: p }, p, false)).toEqual({ ok: false, error: "self" });
     expect(await activeAdmins()).toBe(1);
     // 再启用一个以后，才可以降级
     expect(await setStaffAccountActive({ id: p }, q, true)).toEqual({ ok: true });
@@ -220,6 +221,35 @@ describe("account rules", () => {
     // q 本来就是停用的，降级它不影响「还剩谁」
     expect(await updateStaffAccount({ id: r }, q, { name: "q", role: "branch_staff", branchId: branchA, locale: "en" })).toEqual({ ok: true });
     expect(await activeAdmins()).toBeGreaterThanOrEqual(1);
+  });
+
+  test("a disabled admin's in-flight request can do nothing and sees no list", async () => {
+    // 请求过了 requireRole 之后账号才被停用：service 拿到的就是一个停用账号的 id。
+    const gone = await person("gone", "hq_admin", null);
+    const victim = await person("gone-victim", "branch_staff", branchA);
+    expect(await setStaffAccountActive({ id: admin }, gone, false)).toEqual({ ok: true });
+
+    expect(await created(await create(gone, "backdoor", "hq_admin", null))).toEqual(forbidden);
+    expect(await resetStaffPassword({ id: gone }, victim, NEW_PASSWORD)).toEqual(forbidden);
+    expect(await updateStaffAccount({ id: gone }, victim, { name: "x", role: "hq_admin", branchId: null, locale: "en" })).toEqual(forbidden);
+    expect(await setStaffAccountActive({ id: gone }, victim, false)).toEqual(forbidden);
+    expect(await listStaff({ id: gone })).toEqual([]);
+    expect(await rowOf(victim)).toMatchObject({ role: "branch_staff", isActive: true });
+  });
+
+  test("a stale edit panel cannot overwrite someone else's change; signing in does not count as one", async () => {
+    const id = await person("stale", "branch_manager", branchA);
+    const opened = { name: "stale", role: "branch_manager", branchId: branchA, locale: "en" } as const;
+    expect((await login(email("stale"), PASSWORD, "10.5.7.1")).ok).toBe(true); // 刷新了 lastLoginAt / updatedAt
+
+    expect(await updateStaffAccount({ id: admin }, id, { ...opened, role: "branch_staff", opened })).toEqual({ ok: true }); // 一位管理员降级
+    expect(await updateStaffAccount({ id: admin }, id, { ...opened, name: "Renamed", opened })).toEqual({ ok: false, error: "changed" }); // 旧面板改名
+    expect(await rowOf(id)).toMatchObject({ name: "stale", role: "branch_staff" });
+
+    // 总部账号的门店是 null，也要比得上
+    const hq = await person("stale-hq", "hq_admin", null);
+    const same = { name: "stale-hq", role: "hq_admin", branchId: null, locale: "en" } as const;
+    expect(await updateStaffAccount({ id: admin }, hq, { ...same, name: "Renamed HQ", opened: same })).toEqual({ ok: true });
   });
 
   test("two admins disabling each other at the same time: exactly one succeeds, one stays active", async () => {
@@ -280,6 +310,30 @@ describe("sessions and passwords", () => {
     expect((await signIn("reset", NEW_PASSWORD, 2)).ok).toBe(true);
     const [row] = await db.select({ h: staffUsers.passwordHash }).from(staffUsers).where(eq(staffUsers.id, id));
     expect(row?.h).not.toContain(NEW_PASSWORD);
+  });
+
+  // 模拟「旧密码刚校验完，重置 / 停用正在提交」：事务里先改好员工行但不提交，登录读到的还是旧行。
+  test.each([
+    ["overlap-reset", { passwordHash: "x" }],
+    ["overlap-disable", { isActive: false }],
+  ])("a login that overlaps a change still being committed gets no session: %s", async (name, change) => {
+    const id = await person(name, "branch_staff", branchA);
+    // 登录要在事务回调外面发起：在里面发起会被 test-tx-guard 当成「事务里又要连接」。
+    const written = Promise.withResolvers<void>();
+    const commit = Promise.withResolvers<void>();
+    const writing = db.transaction(async (tx) => {
+      await tx.update(staffUsers).set(change).where(eq(staffUsers.id, id));
+      await tx.delete(staffSessions).where(eq(staffSessions.staffId, id));
+      written.resolve();
+      await commit.promise;
+    });
+    await written.promise;
+    const pending = signIn(name, PASSWORD, 4);
+    await new Promise((r) => setTimeout(r, 1500));
+    commit.resolve();
+    await writing;
+    expect(await pending).toEqual({ ok: false, reason: "invalid_credentials" });
+    expect(await db.select().from(staffSessions).where(eq(staffSessions.staffId, id))).toEqual([]);
   });
 
   test("an admin may reset their own password; their own sessions end too", async () => {
