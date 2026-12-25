@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { forbidden, notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { getBranch } from "@/modules/branches";
@@ -28,9 +28,17 @@ export const getCurrentStaff = cache(async (): Promise<Staff | null> => {
   return session?.staff ?? null;
 });
 
+// 点按钮时登录已失效：记下人在哪一页（server action 请求的 Referer），重新登录后回去。跳不跳得回去由 loginAction 再校验。
+async function loginUrl() {
+  const from = (await headers()).get("referer");
+  if (!from || !URL.canParse(from)) return "/login";
+  const { pathname, search } = new URL(from);
+  return `/login?next=${encodeURIComponent(pathname + search)}`;
+}
+
 export async function requireStaff(): Promise<Staff> {
   const staff = await getCurrentStaff();
-  if (!staff) redirect("/login");
+  if (!staff) redirect(await loginUrl());
   return staff;
 }
 

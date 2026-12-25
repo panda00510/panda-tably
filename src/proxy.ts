@@ -21,6 +21,9 @@ export default async function proxy(request: NextRequest) {
   const [, locale, ...rest] = new URL(rewrite).pathname.split("/");
   const pathname = "/" + rest.join("/");
   if (!STAFF_PATHS.test(pathname)) return response;
+  // server action 的 POST 不在这里拦：307 / 改写会把它送到没有这个 action 的页面，浏览器只拿到 409「找不到 action」，
+  // 员工只看到「请检查网络后重试」之类的提示。放行后由 action 自己查权限（跳登录或 403）；action 本来就能从任何地址调用。
+  if (request.method === "POST" && request.headers.has("next-action")) return response;
 
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   let session: Awaited<ReturnType<typeof validateSession>> = null;

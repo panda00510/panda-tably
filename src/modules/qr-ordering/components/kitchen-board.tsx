@@ -12,7 +12,7 @@ import type { Locale } from "@/i18n/routing";
 import { useChime } from "@/lib/alert-sound";
 import { useDevicePref } from "@/lib/device-pref";
 import { formatDuration } from "@/lib/duration";
-import { postJson } from "@/lib/post-json";
+import { isSignedOut, postJson } from "@/lib/post-json";
 import { usePoll } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 import {
@@ -62,6 +62,7 @@ const AGE_STYLE: Record<AgeLevel, { card: string; header: string; bar: string; p
  */
 export function KitchenBoard({ initial, url }: { initial: KitchenState; url: string }) {
   const t = useTranslations("Kitchen");
+  const te = useTranslations("SessionExpired");
   const [state, setState] = useState(initial);
   // 在途的操作："t<票 id>" 或 "l<行 id>"：只禁用正在提交的那一个按钮，其他菜照常可以点。
   const [busy, setBusy] = useState<string[]>([]);
@@ -111,7 +112,7 @@ export function KitchenBoard({ initial, url }: { initial: KitchenState; url: str
     return () => clearInterval(timer);
   }, [initial.now]);
 
-  const { problem, gate } = usePoll(url, receive);
+  const { problem, gate, poll } = usePoll(url, receive);
 
   // ---------- 操作：乐观更新 + 回滚 ----------
   const run = useCallback(
@@ -122,7 +123,13 @@ export function KitchenBoard({ initial, url }: { initial: KitchenState; url: str
       latest.current = guess;
       setState(guess);
       // 断网、超时或服务器出错时请求直接抛错：act 接住它返回 null，下面退回操作前的列表。
-      const result = await gate.act(() => postJson<KitchenActionResult>(url, command));
+      let signedOut = false;
+      const result = await gate.act(() =>
+        postJson<KitchenActionResult>(url, command).catch((e) => {
+          signedOut = isSignedOut(e);
+          throw e;
+        }),
+      );
       setBusy((b) => b.filter((_, i) => i !== b.indexOf(id)));
       // 还有别的操作在进行时先不覆盖，等最后一个回来（或下一次轮询）再对齐。
       if (gate.inflight === 0)
@@ -130,11 +137,13 @@ export function KitchenBoard({ initial, url }: { initial: KitchenState; url: str
           latest.current = s;
           setState(s);
         });
-      if (!result) toast.error(t("failed", { code: ticket.tableCode }));
-      else if (!result.ok)
+      if (!result) {
+        toast.error(signedOut ? te("body") : t("failed", { code: ticket.tableCode }));
+        void poll(); // 登录失效时这一次轮询马上亮出重新登录的提示
+      } else if (!result.ok)
         toast.error(t(result.reason === "session_closed" ? "errors.closed" : result.reason === "cancelled" ? "errors.cancelled" : "errors.gone", { code: ticket.tableCode }));
     },
-    [gate, receive, t, url],
+    [gate, poll, receive, t, te, url],
   );
 
   // 同一个位置的连点只算第一下，整块板共用：版面一动，第二下会落在别的按钮（可能是别的桌）上。键盘操作不受影响。

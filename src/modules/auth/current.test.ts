@@ -1,13 +1,16 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { db, pool } from "@/lib/db";
-import { getCurrentStaff } from "./current";
+import { getCurrentStaff, requireStaff } from "./current";
 import { staffSessions, staffUsers } from "./schema";
 import { createStaff, login, SESSION_COOKIE } from "./service";
 
 // 接口（/api）不经过 proxy：续期时的 cookie 只能在 getCurrentStaff 里写。
-const jar = vi.hoisted(() => ({ token: "", set: vi.fn() }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: jar.token }), set: jar.set }) }));
+const jar = vi.hoisted(() => ({ token: "", set: vi.fn(), referer: null as string | null }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => ({ value: jar.token }), set: jar.set }),
+  headers: async () => new Headers(jar.referer === null ? {} : { referer: jar.referer }),
+}));
 
 const suffix = Math.random().toString(36).slice(2, 8);
 const DAY_MS = 86_400_000;
@@ -55,5 +58,23 @@ describe("getCurrentStaff and the session cookie", () => {
     });
     expect(await getCurrentStaff()).toMatchObject({ id: staffId });
     expect(jar.set).toHaveBeenCalledOnce();
+  });
+});
+
+describe("requireStaff without a valid session", () => {
+  test.each([
+    [null, "/login"],
+    ["not a url", "/login"],
+    ["https://shop.test/branch/3/reservations?date=2026-08-01", "/login?next=%2Fbranch%2F3%2Freservations%3Fdate%3D2026-08-01"],
+  ])("referer %s: redirects to %s", async (referer, to) => {
+    const token = jar.token;
+    jar.token = "gone";
+    jar.referer = referer;
+    try {
+      await expect(requireStaff()).rejects.toMatchObject({ digest: expect.stringContaining(`;${to};`) });
+    } finally {
+      jar.token = token;
+      jar.referer = null;
+    }
   });
 });

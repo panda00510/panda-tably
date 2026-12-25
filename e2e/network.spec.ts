@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { qrTokenOf, query, whileLocked } from "./db";
-import { authFile } from "./env";
+import { ACCOUNTS, authFile } from "./env";
 import { guestPhone, loseReplies, openTable, raceBranchId, resetTable, tableCard } from "./helpers";
 import { msg, pattern } from "./i18n";
 
@@ -401,4 +401,61 @@ test("登录过期时开账单、开台：提示重新登录，不重发", async
     await context.addCookies(cookies);
     await resetTable(staff, raceBranchId(), "R1");
   }
+});
+
+test("登录过期后点按钮：server action 跳登录页、登录后回到原页；出单页说的是登录过期而不是网络", async ({ page: staff, context, browser }) => {
+  const cookies = await context.cookies();
+  const phone = await guestPhone(browser);
+  const guest = phone.page;
+  try {
+    // 出单页（接口）
+    await openTable(staff, raceBranchId(), "R1");
+    await guest.goto(`/t/${await qrTokenOf(raceBranchId(), "R1")}`);
+    await addBarley(guest).click();
+    await viewCart(guest).click();
+    await guest.getByRole("dialog").getByRole("button", { name: t("Guest.send") }).click();
+    await expect.poll(async () => (await inDatabase()).batches).toBe(1);
+    await staff.goto(`/branch/${raceBranchId()}/kitchen`);
+    const serve = staff.getByRole("button", { name: t("Kitchen.markServed"), exact: true });
+    await expect(serve).toBeVisible();
+    await context.clearCookies();
+    await serve.click();
+    await expect(staff.locator("[data-sonner-toast]").filter({ hasText: t("SessionExpired.body") })).toBeVisible();
+    await expect(staff.getByText(t("Kitchen.failed", { code: "R1" }))).toHaveCount(0);
+
+    // 本店菜单的开关（server action）
+    const menu = `/branch/${raceBranchId()}/menu`;
+    await context.addCookies(cookies);
+    await staff.goto(menu);
+    await context.clearCookies();
+    await staff.getByRole("switch").first().click();
+    await expect(staff).toHaveURL(new RegExp(`/login\\?next=${encodeURIComponent(menu)}$`));
+    await staff.getByLabel(t("Auth.email"), { exact: true }).fill(ACCOUNTS.admin.email);
+    await staff.getByLabel(t("Auth.password"), { exact: true }).fill(process.env.E2E_PASSWORD!);
+    await staff.getByRole("button", { name: t("Auth.submit"), exact: true }).click();
+    await expect(staff).toHaveURL(new RegExp(`${menu}$`));
+  } finally {
+    await phone.context.close();
+    await context.clearCookies();
+    await context.addCookies(cookies);
+    await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
+test.describe("没权限", () => {
+  // 自己登录一次：退出会删掉这条会话，不能拿别的用例共用的登录态去退。
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  // proxy 改写到 /forbidden 的页面上点「换账号」也是 server action。
+  test("没权限的页面上「换账号」能退出", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByLabel(t("Auth.email"), { exact: true }).fill(ACCOUNTS["manager-en"].email);
+    await page.getByLabel(t("Auth.password"), { exact: true }).fill(process.env.E2E_PASSWORD!);
+    await page.getByRole("button", { name: t("Auth.submit"), exact: true }).click();
+    await expect(page).not.toHaveURL(/\/login/);
+    await page.goto("/hq");
+    await page.getByRole("button", { name: t("Forbidden.switch"), exact: true }).click();
+    await expect(page).toHaveURL(/\/login/);
+    await expect(page.getByLabel(t("Auth.email"), { exact: true })).toBeVisible();
+  });
 });

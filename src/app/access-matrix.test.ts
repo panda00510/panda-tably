@@ -630,6 +630,20 @@ describe("permission matrix", () => {
     }
     expect(wrong).toEqual([]);
   }, 60_000);
+
+  // 307 / 改写会把 action 送到没有它的页面（浏览器得到 409）。要让它到达 action，由 action 自己跳登录或 403。
+  test("proxy lets server action POSTs reach the action, so it can answer for itself", async () => {
+    const { default: proxy } = await import("@/proxy");
+    for (const caller of ["anon", "disabled", "otherStaff"] as const) {
+      const headers: Record<string, string> = { "next-action": "abc", ...(tokens[caller] ? { cookie: `${SESSION_COOKIE}=${tokens[caller]}` } : {}) };
+      const response = await proxy(new NextRequest(`http://test/branch/${fx.a.id}/menu`, { method: "POST", headers }));
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("x-middleware-rewrite")).toMatch(new RegExp(`/branch/${fx.a.id}/menu$`));
+    }
+    // 带这个头的页面请求照样拦。
+    const page = await proxy(new NextRequest(`http://test/branch/${fx.a.id}/menu`, { headers: { "next-action": "abc" } }));
+    expect(page.headers.get("location")).toContain("/login");
+  });
 });
 
 // ---------- 恶意输入：任何入口都不许因为一个乱写的值变成 500 ----------

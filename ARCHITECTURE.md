@@ -323,7 +323,7 @@ modules/<name>/
 
 **登录与会话**
 - 登录成功后生成 32 字节随机 token，放进 `pt_session` cookie。cookie 属性：httpOnly、SameSite=Lax、生产环境 Secure。数据库只存 token 的 SHA-256，数据库泄露也拿不到可用的 token。
-- 有效期 7 天，滑动续期：剩余不足一半时，访问后台页面或员工接口（包括看板和厨房的轮询）会延长回 7 天，数据库和 cookie 一起续（页面由 `proxy.ts` 写，`/api` 由 `getCurrentStaff` 写，M9.1）。
+- 有效期 7 天，滑动续期：剩余不足一半时，访问后台页面或员工接口（包括看板和厨房的轮询）会延长回 7 天，数据库和 cookie 一起续（页面由 `proxy.ts` 写，`/api` 和 server action 由 `getCurrentStaff` 写，M9.1 / M14）。
 - 登出删除会话。停用账号立刻删掉该员工的所有会话。建会话时在事务里锁住员工行，复核密码哈希没变、账号仍启用：密码校验到一半被重置或停用的登录，按 `invalid_credentials` 返回（M11）。
 - 登录失败不区分「没这个邮箱」「密码错」「账号已停用」。邮箱不存在时也跑一次完整哈希，响应时间一致，防止探测账号。
 - 限流（D43，15 分钟内任一条达到就暂停登录）：同一邮箱在同一 IP 失败 5 次；同一 IP 跨邮箱失败 20 次（取不到 IP 时不算这条）；同一邮箱跨所有来源失败 30 次（兜底，挡换 IP 猜密码）。登录成功只清这个邮箱在这个 IP 的失败记录。剩余风险：和员工用同一个出口 IP（店内 Wi-Fi）的人，输错 5 次仍能锁住该员工在店里的登录；换 6 个以上 IP 仍能把一个账号锁 15 分钟。
@@ -346,6 +346,7 @@ modules/<name>/
 
 **两道防线**
 1. `src/proxy.ts` 在渲染前按路径判断，所以返回的是真实状态码：未登录 307 到登录页，越权 403。
+   - server action 的 POST（带 `next-action` 头）不拦（M14）：307 / 改写会把它送到没有这个 action 的页面，浏览器只拿到 409。由第二道防线处理；未登录时 `requireStaff()` 按 Referer 带上 `?next=`，登录后回到原页。
    - 403 的实现：把请求改写到 `/[locale]/forbidden`，该页直接调用 `forbidden()`，构建时预渲染成 403 页面。
    - 为什么不在 rewrite 时传 `status: 403`：Next 会丢掉这个状态码，状态码只取决于改写目标。已在生产构建上验证。
 2. 页面和 server action 自己再查一次：`requireStaff()`、`requireRole()`、`requireBranchAccess()`（来自 `@/modules/auth`），越权时调用 `forbidden()`。server action 可以从任何页面被调用，所以**每个读写业务数据的 action 都必须先调这些函数**，不能只依赖 proxy。
