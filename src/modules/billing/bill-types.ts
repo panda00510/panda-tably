@@ -26,10 +26,11 @@ export type BillError = "missingRules" | "notFound" | "badState" | "invalid" | "
 export type BillLoadResult = { ok: true; bill: BillView } | { ok: false; error: BillError };
 /**
  * 付款结果。成功和 stale 都带回最新桌态，界面直接覆盖看板；
- * stale = 看账单期间桌上又下了单，合计变了：账单已刷新、没付款，让员工看过新合计再确认。
+ * stale = 看账单期间账单变了（加单、退菜、改税费），合计对不上：账单已刷新、没付款，让员工看过新合计再确认。
  */
 export type BillPayResult =
-  | { ok: true; bill: BillView; floor: Floor }
+  /** alreadyPaid：这单早就付过了（同事先收的，或断网后重试），这次什么也没记；实际的付款方式在 bill.paymentMethod。 */
+  | { ok: true; bill: BillView; floor: Floor; alreadyPaid: boolean }
   | { ok: false; error: "stale"; bill: BillView; floor: Floor }
   /** 厨房还有没出的单（D16）：没付款，界面列出它们，员工确认后带 confirmUnserved 再付一次。 */
   | { ok: false; error: "unserved"; unserved: UnservedBatch[]; floor: Floor }

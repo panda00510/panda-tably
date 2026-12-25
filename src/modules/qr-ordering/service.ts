@@ -194,7 +194,8 @@ export async function moveSession(branchId: number, sessionId: number, toTableId
           ? undefined
           : (await listBlocks(branchId, { start: new Date(now.getTime() - DAY_MS), end: new Date(now.getTime() + DAY_MS) }, {}, tx)).find((b) => b.id === s.blockId);
       end = new Date(Math.max(old?.during.end.getTime() ?? 0, now.getTime() + MIN_MOVE_MS));
-      const block = await createBlock({ tableId: toTableId, start: now, end, source: "walk_in", refId: s.id }, tx);
+      // 新占用沿用旧占用的来源：入座的预订换桌后，订座列表和改容量的检查按它找到现在坐的桌。
+      const block = await createBlock({ tableId: toTableId, start: now, end, source: old?.source ?? "walk_in", refId: old ? old.refId : s.id }, tx);
       const [row] = await tx.update(tableSessions).set({ tableId: toTableId, blockId: block.id }).where(eq(tableSessions.id, s.id)).returning();
       if (s.blockId !== null) await releaseBlock(s.blockId, tx);
       return row!;

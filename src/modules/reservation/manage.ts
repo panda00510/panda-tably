@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, lt } from "drizzle-orm";
 import { localize } from "@/i18n/localized-text";
 import { routing, type Locale } from "@/i18n/routing";
 import { textInput } from "@/lib/input";
@@ -14,6 +14,8 @@ import {
   releaseBlock,
   TableNotFoundError,
   TableSlotTakenError,
+  TableTooSmallError,
+  updateTable,
   type Executor,
   type Floor,
   type FloorReservation,
@@ -554,4 +556,26 @@ export async function completeReservationForSession(branchId: number, sessionId:
     .update(reservations)
     .set({ status: "completed" })
     .where(and(inBranch(branchId), eq(reservations.sessionId, sessionId), eq(reservations.status, "seated")));
+}
+
+/**
+ * 改桌号、区域、容量（D45）：最多人数改小时，这张桌上还有没结束、人数超过新容量的预订（含已入座的）就不保存。
+ * 在 updateTable 锁住桌台行的事务里查：订座占桌要锁同一行，查过之后不会再插进来。
+ */
+export function updateTableGuarded(branchId: number, id: number, input: Parameters<typeof updateTable>[2], now = new Date()) {
+  return updateTable(branchId, id, input, {
+    beforeShrink: async (tx, capacityMax) => {
+      // 还占着这张桌的预订占用（取消、未到店、关台时已释放）。
+      const blocks = (await listBlocks(branchId, { start: new Date(0), end: new Date("9999-01-01") }, {}, tx)).filter((b) => b.tableId === id && b.source === "reservation" && b.refId !== null);
+      if (blocks.length === 0) return;
+      const rows = await tx
+        .select({ id: reservations.id, status: reservations.status, startAt: reservations.startAt })
+        .from(reservations)
+        .where(and(inBranch(branchId), inArray(reservations.id, blocks.map((b) => b.refId!)), inArray(reservations.status, ["confirmed", "seated"]), gt(reservations.partySize, capacityMax)))
+        .orderBy(asc(reservations.startAt));
+      // 坐着的不管超没超时都算；没入座的，过了时段的（忘了标未到店）不算。
+      const over = rows.filter((r) => r.status === "seated" || blocks.some((b) => b.refId === r.id && b.during.end > now));
+      if (over.length > 0) throw new TableTooSmallError(over.length, over[0]!.startAt);
+    },
+  });
 }

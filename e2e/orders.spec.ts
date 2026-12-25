@@ -214,3 +214,43 @@ async function expectAccessible(page: Page, where: string) {
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
   expect(found, where).toEqual([]);
 }
+
+test("退菜：回应丢了、改了原因再提交，不能按旧的那次报成功", async ({ page: staff }) => {
+  await staff.goto(`/branch/${branchId()}`);
+  const free = staff.getByRole("article", { name: new RegExp(`, ${t("TableStatus.free")}$`) }).first();
+  const code = (await free.getAttribute("aria-label"))!.split(",")[0]!;
+  await openTable(staff, branchId(), code);
+  try {
+    await staff.getByRole("button", { name: t("FloorBoard.details", { code }), exact: true }).click();
+    const panel = staff.getByRole("dialog");
+    await panel.getByRole("button", { name: t("FloorBoard.addDishes"), exact: true }).click();
+    const fried = panel.getByRole("button", { name: new RegExp(`^${FRIED} `) });
+    for (let i = 0; i < 3; i++) await fried.click();
+    await panel.getByRole("button", { name: t("Guest.send") }).click();
+
+    await panel.getByRole("button", { name: t("TableOrders.cancelLabel", { name: FRIED }), exact: true }).click();
+    const form = panel.getByRole("form", { name: t("TableOrders.cancelLabel", { name: FRIED }) });
+    await form.getByText(t("CancelReason.sold_out"), { exact: true }).click();
+    await staff.route("**/branch/**", async (route) => {
+      if (!route.request().headers()["next-action"]) return route.fallback();
+      await route.fetch();
+      await route.abort();
+    });
+    const confirm = form.getByRole("button", { name: t("TableOrders.confirm", { quantity: 1 }), exact: true });
+    await confirm.click();
+    await expect(staff.getByText(t("TableOrders.errors.network"))).toBeVisible();
+    await staff.unroute("**/branch/**");
+    await form.getByText(t("CancelReason.changed_mind"), { exact: true }).click();
+    await confirm.click();
+    await expect(staff.getByText(t("TableOrders.errors.changed"))).toBeVisible();
+    // 点掉厨房的退菜提示，免得留给后面的用例（关台后它还会挂 30 分钟）。
+    await staff.goto(`/branch/${branchId()}/kitchen`);
+    const mine = staff.getByRole("article").filter({ has: staff.getByRole("heading", { name: code, exact: true }) });
+    const ack = mine.getByRole("button", { name: t("Kitchen.acknowledgeLabel", { name: FRIED }), exact: true });
+    await ack.click();
+    await expect(ack).toHaveCount(0);
+  } finally {
+    await staff.unrouteAll();
+    await resetTable(staff, branchId(), code);
+  }
+});

@@ -111,7 +111,7 @@ describe("payBillAction", () => {
     const bill = await loadBillAction(branchId, sessionId);
     expect(bill).toMatchObject({ ok: true, bill: { status: "open", subtotalCents: 400, totalCents: 480 } }); // 4.00 + 0.40 SC + 0.40 GST（4.40 × 9% = 0.396）
     const r = await payBillAction(branchId, sessionId, "card", 480);
-    expect(r).toMatchObject({ ok: true, bill: { status: "paid", paymentMethod: "card", totalCents: 480 } });
+    expect(r).toMatchObject({ ok: true, alreadyPaid: false, bill: { status: "paid", paymentMethod: "card", totalCents: 480 } });
     expect(r.floor.tables[0]?.state).toBe("cleaning");
     expect(await sessionStatus(sessionId)).toBe("closed");
     expect(await reservationStatus(reservationId!)).toBe("completed");
@@ -125,6 +125,13 @@ describe("payBillAction", () => {
     const again = await payBillAction(branchId, sessionId, "cash", 480);
     expect(again.ok).toBe(true);
     expect(await reservationStatus(reservationId!)).toBe("completed");
+  });
+
+  test("a second cashier with another method is told it was already paid, and by which method", async () => {
+    const { branchId, sessionId } = await setup(false);
+    await order(sessionId);
+    await payBillAction(branchId, sessionId, "cash", 480);
+    expect(await payBillAction(branchId, sessionId, "card", 480)).toMatchObject({ ok: true, alreadyPaid: true, bill: { paymentMethod: "cash" } });
   });
 
   test("stale total: nothing is paid, the session and the reservation stay as they were", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { ArchiveRestore, LayoutGrid, X } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { FormField } from "@/components/form-section";
@@ -60,6 +60,7 @@ export function TablePanel({
   onClose: () => void;
 }) {
   const t = useTranslations("TablesEditor");
+  const format = useFormatter();
   const uid = useId();
   const table = mode.kind === "edit" ? mode.table : null;
   const [code, setCode] = useState(table?.code ?? "");
@@ -99,7 +100,10 @@ export function TablePanel({
       if (result && !result.ok && result.error === "codeTaken") setServerError({ field: "code", message: t("errors.codeTaken") });
       else if (result && !result.ok && result.error === "invalid")
         setServerError({ field: result.fields?.includes("code") ? "code" : "capacity", message: t("errors.invalid") });
-      else toast.error(failed ?? (result && !result.ok ? t(`errors.${result.error}`) : t("errors.failed")));
+      else if (result && !result.ok && result.error === "tooSmall") {
+        const at = new Date(result.at!);
+        setServerError({ field: "capacity", message: t("errors.tooSmall", { count: result.count!, time: `${format.dateTime(at, "date")} ${format.dateTime(at, "time")}` }) });
+      } else toast.error(failed ?? (result && !result.ok ? t(`errors.${result.error}`) : t("errors.failed")));
     });
 
   const submit = (e: React.FormEvent) => {

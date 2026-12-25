@@ -725,6 +725,7 @@
       "notEmpty": "这个区域下还有桌台。",
       "spotTaken": "那个位置已被占用，或超出了平面图。",
       "layoutFull": "平面图已经没有空位了。",
+      "tooSmall": "这张桌有 {count} 个还没结束的预订超过新的最多人数（最早 {time}）。请先到订座管理给它们换桌。",
       "hasUpcoming": "这张桌还有没结束的预订或用餐，请先取消或结束。",
       "hasLiveSession": "这张桌正在用餐，或还没清台。请先关台并清台再归档。"
     },
@@ -742,6 +743,7 @@
     "addTables": "去添加桌台"
   },
   "FloorBoard": {
+    "partyChanged": "{code} 这桌已经换了一拨客人，面板已关闭。请在看板上重新打开。",
     "seats": "{count} 人桌",
     "open": "开台",
     "move": "换桌",
@@ -1458,9 +1460,10 @@
     "markPaid": "标记已付 · {amount}",
     "back": "返回",
     "retry": "重试",
-    "stale": "你查看账单期间，这桌又下了新单，合计已更新为 {amount}。请核对账单后再次标记已付。",
+    "stale": "你查看账单期间账单有变化，合计已更新为 {amount}。请核对账单后再次标记已付。",
     "paidInfo": "已用{method}付款，时间 {time}。",
     "paidToast": "{code} 桌已付款（{amount}），可以清台了。",
+    "alreadyPaidToast": "{code} 桌之前已经按{method}收过款（{amount}，可能是同事收的），这次没有再记。如与实收不符，请让经理在日结页更正。",
     "notPaidToast": "{code} 桌没有记为已付款，请重新打开账单核对。",
     "failed": "连不上服务器，请检查网络后重试。",
     "errors": {

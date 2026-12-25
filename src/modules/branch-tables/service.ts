@@ -52,6 +52,15 @@ export class TableHasLiveSessionError extends Error {
     super(`Table ${id} has a live session (${state})`);
   }
 }
+/** 这张桌上还有没结束、人数超过新容量的预订，不能改小（D45）。预订属于 reservation，由它的 updateTableGuarded 检查后抛出。 */
+export class TableTooSmallError extends Error {
+  constructor(
+    readonly count: number,
+    readonly earliestAt: Date,
+  ) {
+    super(`${count} unfinished reservation(s) are larger than the new capacity`);
+  }
+}
 /** 摆放的位置超出平面图，或压住了同区域的另一张桌。 */
 export class TableSpotInvalidError extends Error {
   constructor(id: number) {
@@ -216,8 +225,16 @@ export async function createTable(branchId: number, input: z.input<typeof tableI
   }
 }
 
-/** 改桌号、区域、容量。二维码 token 不变（桌号改了，贴在桌上的码仍然有效）。换区域时重新摆到新区域的第一个空位。 */
-export async function updateTable(branchId: number, id: number, input: z.input<typeof tableInput>): Promise<DiningTable | null> {
+/**
+ * 改桌号、区域、容量。二维码 token 不变（桌号改了，贴在桌上的码仍然有效）。换区域时重新摆到新区域的第一个空位。
+ * beforeShrink：最多人数改小时，在锁住桌台行的事务里调用，抛错就什么都不改（和归档的 beforeArchive 一样）。
+ */
+export async function updateTable(
+  branchId: number,
+  id: number,
+  input: z.input<typeof tableInput>,
+  opts: { beforeShrink?: (tx: Executor, capacityMax: number) => Promise<void> } = {},
+): Promise<DiningTable | null> {
   const data = tableInput.parse(input);
   try {
     return await db.transaction(async (tx) => {
@@ -228,6 +245,7 @@ export async function updateTable(branchId: number, id: number, input: z.input<t
         .where(and(brandTables, eq(diningTables.branchId, branchId), eq(diningTables.id, id)))
         .for("update");
       if (!current) return null;
+      if (data.capacityMax < current.capacityMax) await opts.beforeShrink?.(tx, data.capacityMax);
       const moved = current.areaId !== data.areaId;
       const spot = moved && current.isActive ? findFreeSpot(await placedCells(tx, data.areaId)) : null;
       const [row] = await tx

@@ -187,11 +187,10 @@ export function FloorBoard({
       });
     },
     walkIn: (table) => setSheet({ kind: "open", tableId: table.id }),
-    move: (table, toId) => {
+    move: (table, sessionId, toId) => {
       setSheet(null);
       const target = latest.current.tables.find((x) => x.id === toId);
-      const sessionId = table.session?.id;
-      if (!target || sessionId === undefined) return;
+      if (!target) return;
       void run(table, (f) => applyMove(f, table.id, toId), () => actions.move(sessionId, toId)).then((r) => {
         if (!r) return;
         if (r.ok) return void toast.success(t("moved", { from: table.code, to: target.code }));
@@ -200,16 +199,14 @@ export function FloorBoard({
         else explain(table, r);
       });
     },
-    close: (table, force, confirmUnserved) => {
+    close: (table, sessionId, force, confirmUnserved) => {
       setSheet(null);
-      const sessionId = table.session?.id;
-      if (sessionId === undefined) return;
       void run(table, (f) => applyClose(f, table.id), () => actions.close(sessionId, force, confirmUnserved)).then((r) => {
         if (!r || r.ok) return;
         // 有下过单没付款：回到关台面板，改为引导去结账（经理可选不收款关台）。
-        if (r.error === "unpaid") setSheet({ kind: "close", tableId: table.id, unpaid: true });
+        if (r.error === "unpaid") setSheet({ kind: "close", tableId: table.id, sessionId, unpaid: true });
         // 厨房还有没出的单（D16）：回到关台面板，列出它们，确认后才关台。
-        else if (r.error === "unserved") setSheet({ kind: "close", tableId: table.id, force, unserved: r.unserved ?? [] });
+        else if (r.error === "unserved") setSheet({ kind: "close", tableId: table.id, sessionId, force, unserved: r.unserved ?? [] });
         else explain(table, r);
       });
     },
@@ -226,7 +223,7 @@ export function FloorBoard({
         else explain(table, r);
       });
     },
-    bill: (table) => setSheet({ kind: "bill", tableId: table.id }),
+    bill: (table, sessionId) => setSheet({ kind: "bill", tableId: table.id, sessionId }),
     resolve: (table, requestId) => {
       void run(table, (f) => applyResolve(f, table.id, requestId), () => actions.resolve(requestId)).then((r) => r && !r.ok && explain(table, r));
     },
@@ -456,7 +453,9 @@ function CardAction({
   onResolve: (table: FloorTable, requestId: number) => void;
 }) {
   const t = useTranslations("FloorBoard");
-  const bill = () => onSheet({ kind: "bill", tableId: table.id });
+  // 只在用餐中的卡片上用到，那时一定有会话。
+  const sessionId = table.session?.id ?? 0;
+  const bill = () => onSheet({ kind: "bill", tableId: table.id, sessionId });
   const billAsked = table.requests?.some((r) => r.kind === "bill") ?? false;
   // 和卡片上的提示说的是同一条：它是「要帮忙 / 要水」时，主按钮就是点掉它。
   const [first] = tableAttention(table, now);
@@ -477,7 +476,7 @@ function CardAction({
     table.state === "dining"
       ? canBill
         ? [Receipt, t("bill"), bill]
-        : [DoorClosed, t("close"), () => onSheet({ kind: "close", tableId: table.id })]
+        : [DoorClosed, t("close"), () => onSheet({ kind: "close", tableId: table.id, sessionId })]
       : table.state === "cleaning"
         ? [Brush, t("clear"), () => onClear(table)]
         : table.state === "reserved" && table.reservation

@@ -1,7 +1,7 @@
 import { eq, inArray, like, or } from "drizzle-orm";
 import { afterAll, describe, expect, test } from "vitest";
 import { db, pool } from "@/lib/db";
-import { createArea, createTable, getActiveBlockByRef, listBlocks } from "@/modules/branch-tables";
+import { createArea, createTable, getActiveBlockByRef, getTable, listBlocks, TableTooSmallError } from "@/modules/branch-tables";
 import { diningTables, tableBlocks } from "@/modules/branch-tables/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createBranch, replaceWeeklyHours } from "@/modules/branches";
 import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
@@ -22,6 +22,7 @@ import {
   listReservationsOnDate,
   markNoShow,
   seatReservation,
+  updateTableGuarded,
   type ManageResult,
 } from "./manage";
 import { DEFAULT_BOOKING_RULES } from "./rules";
@@ -521,6 +522,68 @@ describe("concurrency", () => {
     const live = (await Promise.all(tables.map((t) => allBlocks(branchId, t.id)))).flat().filter((blk) => blk.active);
     expect(live).toHaveLength(2);
     expect(new Set(live.map((blk) => blk.tableId)).size).toBe(2);
+  });
+});
+
+describe("moving a seated booking to another table", () => {
+  test("the block keeps its reservation source, so the list shows the current table and the board never calls it reserved", async () => {
+    const { branchId, tables } = await setup([2, 4]);
+    const r = await book(branchId, "19:00");
+    const id = r.reservation.id;
+    succeeded(await seatReservation(branchId, id, { now: at("19:00") }));
+    const [session] = await liveSessions(tables[0]!.id);
+    await moveSession(branchId, session!.id, tables[1]!.id, at("19:05"));
+    expect((await listReservationsOnDate(branchId, DAY))[0]!.table?.code).toBe("T2");
+    expect(await blockOf(branchId, id)).toMatchObject({ tableId: tables[1]!.id });
+    const floor = async () => (await getStaffFloor(branchId, at("19:06"))).tables.map((t) => [t.code, t.state, t.nextReservationAt]);
+    expect(await floor()).toEqual([["T1", "free", null], ["T2", "dining", null]]);
+    await closeSession(branchId, session!.id, at("19:10"));
+    expect(await floor()).toEqual([["T1", "free", null], ["T2", "cleaning", null]]);
+    expect((await listReservationsOnDate(branchId, DAY))[0]!.table?.code).toBe("T2");
+  });
+});
+
+describe("updateTableGuarded (D45: shrinking a table below a booked party)", () => {
+  type Table = Awaited<ReturnType<typeof createTable>>;
+  const resize = (branchId: number, t: Table, capacityMax: number, now = NOW) => updateTableGuarded(branchId, t.id, { areaId: t.areaId, code: t.code, capacityMax }, now);
+  const capacityOf = async (branchId: number, t: Table) => (await getTable(branchId, t.id))!.capacityMax;
+
+  test("an unfinished booking larger than the new max blocks the save; nothing changes", async () => {
+    const { branchId, tables } = await setup([6]);
+    const first = await book(branchId, "18:00", { partySize: 5 });
+    await book(branchId, "20:00", { partySize: 6 });
+    const error = await resize(branchId, tables[0]!, 4).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TableTooSmallError);
+    expect(error).toMatchObject({ count: 2, earliestAt: at("18:00") });
+    expect(await capacityOf(branchId, tables[0]!)).toBe(6);
+    // 只超过一部分：只数超过的那个。
+    expect(await resize(branchId, tables[0]!, 5).catch((e: unknown) => e)).toMatchObject({ count: 1, earliestAt: at("20:00") });
+    // 时段过了、没标未到店的不算。
+    await expect(resize(branchId, tables[0]!, 5, at("21:30"))).resolves.toMatchObject({ capacityMax: 5 });
+    // 变大、不变（只改桌号）不查。
+    await expect(resize(branchId, tables[0]!, 8)).resolves.toMatchObject({ capacityMax: 8 });
+    await cancelReservation(branchId, first.reservation.id, { now: NOW });
+  });
+
+  test("cancelled bookings and small parties don't count", async () => {
+    const { branchId, tables } = await setup([6]);
+    const big = await book(branchId, "18:00", { partySize: 6 });
+    await book(branchId, "20:00", { partySize: 2 });
+    await cancelReservation(branchId, big.reservation.id, { now: NOW });
+    await expect(resize(branchId, tables[0]!, 2)).resolves.toMatchObject({ capacityMax: 2 });
+  });
+
+  test("a seated party counts on the table it sits at now, even past its end time", async () => {
+    const { branchId, tables } = await setup([6, 8]);
+    const r = await book(branchId, "19:00", { partySize: 6 });
+    succeeded(await seatReservation(branchId, r.reservation.id, { now: at("19:00") }));
+    const [session] = await liveSessions(tables[0]!.id);
+    await moveSession(branchId, session!.id, tables[1]!.id, at("19:05"));
+    await expect(resize(branchId, tables[1]!, 4, at("23:00"))).rejects.toBeInstanceOf(TableTooSmallError);
+    await expect(resize(branchId, tables[0]!, 2, at("19:06"))).resolves.toMatchObject({ capacityMax: 2 });
+    await closeSession(branchId, session!.id, at("20:00"));
+    await completeReservationForSession(branchId, session!.id);
+    await expect(resize(branchId, tables[1]!, 4, at("20:01"))).resolves.toMatchObject({ capacityMax: 4 });
   });
 });
 

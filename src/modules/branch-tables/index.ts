@@ -29,6 +29,7 @@ export {
   TableCodeTakenError,
   TableHasLiveSessionError,
   TableHasUpcomingBlocksError,
+  TableTooSmallError,
   TableNotFoundError,
   TableSpotInvalidError,
   TableSlotTakenError,

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { qrTokenOf, query } from "./db";
 import { authFile, BASE_URL } from "./env";
 import { guestPhone, openTable, raceBranchId, randomPhone, resetTable, tableCard, timeButtons } from "./helpers";
@@ -221,5 +221,86 @@ test("付款途中关掉账单面板：收没收成都有提示", async ({ page:
   } finally {
     await phone.context.close();
     await resetTable(staff, raceBranchId(), "R1");
+  }
+});
+
+// 两台员工平板：一台开着面板不动，另一台把同一张桌结账、清台、给下一拨客人开台。
+const liveSession = async () =>
+  (await query<{ id: number }>("select s.id from table_sessions s join dining_tables d on d.id = s.table_id where d.branch_id = $1 and d.code = 'R1' and s.status = 'open'", [raceBranchId()]))[0]?.id ?? 0;
+const barley = (panel: Locator) => panel.getByRole("button", { name: /^Barley Water / });
+
+/** 打开 R1 的桌台面板，点进其中一项。 */
+async function onR1(page: Page, action: "addDishes" | "bill") {
+  await page.goto(`/branch/${raceBranchId()}`);
+  await page.getByRole("button", { name: t("FloorBoard.details", { code: "R1" }), exact: true }).click();
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("button", { name: t(`FloorBoard.${action}`), exact: true }).click();
+  return panel;
+}
+
+/** 开台并代点一份，这样账单不是 $0。 */
+async function openWithBarley(page: Page) {
+  await openTable(page, raceBranchId(), "R1");
+  const panel = await onR1(page, "addDishes");
+  await barley(panel).click();
+  await panel.getByRole("button", { name: t("Guest.send") }).click();
+  await expect(panel.getByText(t("TableOrders.byStaff"), { exact: true })).toBeVisible();
+}
+
+/** 收款（菜还没出，要确认一次）。 */
+async function pay(page: Page, method: "cash" | "card") {
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("radio", { name: t(`Billing.methods.${method}`) }).click();
+  await panel.getByRole("button", { name: starts("Billing.markPaid") }).click();
+  await panel.getByRole("button", { name: starts("Billing.payAnyway") }).click();
+}
+
+test("另一台翻了台：开着的结账面板和代点面板关掉，不会落到下一拨客人头上", async ({ page: billing, context }) => {
+  const [adding, other] = [await context.newPage(), await context.newPage()];
+  try {
+    await openWithBarley(billing);
+    const bill = await onR1(billing, "bill");
+    await bill.getByRole("radio", { name: t("Billing.methods.cash") }).click();
+    const picker = await onR1(adding, "addDishes");
+    await barley(picker).click(); // 挑好了还没发
+
+    await onR1(other, "bill");
+    await pay(other, "card");
+    await tableCard(other, "R1", "cleaning").getByRole("button", { name: t("FloorBoard.clear"), exact: true }).click();
+    await expect(tableCard(other, "R1", "free")).toBeVisible();
+    await openTable(other, raceBranchId(), "R1");
+    const next = await liveSession();
+
+    for (const page of [billing, adding]) {
+      await page.bringToFront(); // 切回来立即轮询一次
+      await expect(page.getByText(t("FloorBoard.partyChanged", { code: "R1" }))).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+    const [row] = await query<{ n: number }>("select count(*)::int as n from order_batches where session_id = $1", [next]);
+    expect(row!.n).toBe(0);
+  } finally {
+    await adding.close();
+    await resetTable(other, raceBranchId(), "R1");
+  }
+});
+
+test("同事已经收过现金：另一台选刷卡再点，提示实际记的是现金", async ({ page: first, context }) => {
+  const second = await context.newPage();
+  try {
+    await openWithBarley(first);
+    const sessionId = await liveSession();
+    await (await onR1(second, "bill")).getByRole("radio", { name: t("Billing.methods.card") }).click();
+    await onR1(first, "bill");
+    await pay(first, "cash");
+    await expect(tableCard(first, "R1", "cleaning")).toBeVisible();
+
+    await second.bringToFront();
+    await pay(second, "card");
+    await expect(second.getByText(pattern("en", "Billing.alreadyPaidToast", ["code", "amount", "method"]))).toContainText(t("Billing.methods.cash"));
+    const [row] = await query<{ payment_method: string }>("select payment_method from bills where session_id = $1", [sessionId]);
+    expect(row!.payment_method).toBe("cash");
+  } finally {
+    await second.close();
+    await resetTable(first, raceBranchId(), "R1");
   }
 });

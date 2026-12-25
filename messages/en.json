@@ -725,6 +725,7 @@
       "notEmpty": "This area still has tables.",
       "spotTaken": "That spot is taken or off the plan.",
       "layoutFull": "The floor plan has no free spot left.",
+      "tooSmall": "{count, plural, one {# unfinished booking on this table is} other {# unfinished bookings on this table are}} larger than the new max (earliest {time}). Change their table on the Reservations page first.",
       "hasUpcoming": "This table has a booking or seated party that hasn't ended. Cancel or finish it first.",
       "hasLiveSession": "A party is seated at this table, or it still needs clearing. Close and clear it before archiving."
     },
@@ -742,6 +743,7 @@
     "addTables": "Add tables"
   },
   "FloorBoard": {
+    "partyChanged": "Table {code} has a different party now, so the panel was closed. Open it again from the board.",
     "seats": "{count, plural, one {# seat} other {# seats}}",
     "open": "Open table",
     "move": "Move",
@@ -1458,9 +1460,10 @@
     "markPaid": "Mark paid · {amount}",
     "back": "Back",
     "retry": "Try again",
-    "stale": "More items were ordered while you were looking. The total is now {amount}. Check the bill, then mark it paid again.",
+    "stale": "The bill changed while you were looking. The total is now {amount}. Check the bill, then mark it paid again.",
     "paidInfo": "Paid by {method} at {time}.",
     "paidToast": "Table {code} paid ({amount}). It's ready to clear.",
+    "alreadyPaidToast": "Table {code} was already recorded as paid by {method} ({amount}), possibly by a colleague. Nothing was recorded this time. If that’s wrong, ask a manager to correct it on the daily close page.",
     "notPaidToast": "Table {code} wasn't marked paid. Open its bill and check.",
     "failed": "Couldn't reach the server. Check your connection and try again.",
     "errors": {

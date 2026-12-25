@@ -142,17 +142,17 @@ export async function payBillAction(
     const unserved = await listUnservedBatches(branchId, sessionId);
     if (unserved.length > 0) return { ok: false, error: "unserved", unserved, floor: await getStaffFloor(branchId) };
   }
-  let outcome: { bill: ReturnType<typeof toBillView>; stale: boolean } | { error: ReturnType<typeof billError> | "nothingDue" };
+  let outcome: { bill: ReturnType<typeof toBillView>; stale: boolean; alreadyPaid: boolean } | { error: ReturnType<typeof billError> | "nothingDue" };
   try {
     const r = await markBillPaid(branchId, sessionId, { method, expectedTotalCents, paidBy: staff.id });
     if (r.ok) await completeReservation(branchId, sessionId);
-    outcome = !r.ok && r.reason === "nothing_due" ? { error: "nothingDue" } : { bill: toBillView(r.bill), stale: !r.ok };
+    outcome = !r.ok && r.reason === "nothing_due" ? { error: "nothingDue" } : { bill: toBillView(r.bill), stale: !r.ok, alreadyPaid: r.ok && !r.changed };
   } catch (e) {
     outcome = { error: billError(e) };
   }
   const floor = await getStaffFloor(branchId);
   if ("error" in outcome) return { ok: false, error: outcome.error, floor };
-  return outcome.stale ? { ok: false, error: "stale", bill: outcome.bill, floor } : { ok: true, bill: outcome.bill, floor };
+  return outcome.stale ? { ok: false, error: "stale", bill: outcome.bill, floor } : { ok: true, bill: outcome.bill, floor, alreadyPaid: outcome.alreadyPaid };
 }
 
 export async function clearSessionAction(branchId: number, sessionId: number) {

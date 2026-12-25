@@ -42,6 +42,7 @@ export {
   reservationDetailsInput,
   seatReservation,
   updateReservationDetails,
+  updateTableGuarded,
   type ManageResult,
 } from "./manage";
 export {

@@ -75,6 +75,41 @@ for (const locale of ["en", "zh"] as const) {
   });
 }
 
+test.describe("改小桌台", () => {
+  test.use({ storageState: authFile("manager-en"), viewport: { width: 1180, height: 820 } });
+  const t = (key: string, vars?: Record<string, string | number>) => msg("en", key, vars);
+
+  test("桌上还有坐不下的预订：不保存，说明有几个、请先换桌（D45）", async ({ page }) => {
+    const name = `E2E shrink ${Date.now() % 100000}`;
+    await page.goto(`/branch/${branchId()}/reservations`);
+    await page.getByRole("button", { name: t("Reservations.views.timeline"), exact: true }).click();
+    const row = page.locator("[data-table]").first();
+    const code = (await row.getAttribute("data-table"))!;
+    await row.locator("[data-gap]").last().click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByLabel(t("Reservations.form.name"), { exact: true }).fill(name);
+    await sheet.getByLabel(t("Reservations.form.phone"), { exact: true }).fill(phone());
+    await sheet.locator('button[type="submit"]:not([disabled])').click();
+    const block = row.locator("[data-booking]").filter({ hasText: name });
+    await expect(block).toBeVisible();
+
+    await page.goto(`/branch/${branchId()}/settings/tables`);
+    await page.getByRole("button", { name: new RegExp(`(^|[^A-Za-z0-9])${code}(?![0-9])`) }).first().click();
+    await page.getByLabel(t("TablesEditor.capacityMin"), { exact: true }).fill("1");
+    await page.getByLabel(t("TablesEditor.capacityMax"), { exact: true }).fill("1");
+    await page.getByRole("button", { name: t("TablesEditor.save"), exact: true }).click();
+    await expect(page.getByText(/unfinished booking.+larger than the new max/)).toBeVisible();
+
+    // 撤销预订，还原给后面的用例。
+    await page.goto(`/branch/${branchId()}/reservations`);
+    await block.click();
+    await sheet.getByRole("button", { name: t("Reservations.more"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("Reservations.cancel"), exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: t("Reservations.cancelAction"), exact: true }).click();
+    await expect(block).toHaveCount(0);
+  });
+});
+
 test.describe("轮询", () => {
   test.use({ storageState: authFile("manager-en"), viewport: { width: 1180, height: 820 } });
   const t = (key: string, vars?: Record<string, string | number>) => msg("en", key, vars);

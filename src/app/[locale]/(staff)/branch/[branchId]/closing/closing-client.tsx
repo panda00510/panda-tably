@@ -144,7 +144,7 @@ export function BillList({ bills, timeZone, correct }: { bills: Bill[]; timeZone
                           editing.to === m ? "border-primary bg-brand-soft ring-1 ring-primary" : "bg-card",
                         )}
                       >
-                        <input type="radio" name={`method-${b.id}`} className="sr-only" checked={editing.to === m} onChange={() => setEditing({ ...editing, to: m })} />
+                        <input type="radio" name={`method-${b.id}`} className="sr-only" checked={editing.to === m} onChange={() => setEditing({ ...editing, to: m, key: newKey() })} />
                         {tm(m)}
                       </label>
                     ))}

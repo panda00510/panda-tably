@@ -37,7 +37,7 @@ export function BranchFloor({
               <Button type="button" variant="ghost" className="h-11" onClick={() => show({ kind: "table", tableId: table.id })}>
                 {t("back")}
               </Button>
-              <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => show({ kind: "add", tableId: table.id })}>
+              <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => show({ kind: "add", tableId: table.id, sessionId })}>
                 {t("addDishes")}
               </Button>
             </div>
@@ -49,7 +49,7 @@ export function BranchFloor({
           sessionId={sessionId}
           tableCode={table.code}
           actions={addActions}
-          onSent={() => show({ kind: "orders", tableId: table.id })}
+          onSent={() => show({ kind: "orders", tableId: table.id, sessionId })}
           onBack={() => show({ kind: "table", tableId: table.id })}
         />
       )}

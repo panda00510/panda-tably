@@ -15,11 +15,11 @@ import {
   regenerateQrToken,
   tablesActionError,
   updateArea,
-  updateTable,
   type TablesActionResult,
 } from "@/modules/branch-tables";
 import type { TableInput } from "@/modules/branch-tables/components";
 import { setTableActiveGuarded } from "@/modules/qr-ordering";
+import { updateTableGuarded } from "@/modules/reservation";
 
 // 桌台设置的操作，只给分店经理及以上（总部管理员也可以）。server action 可以被任何页面调用，
 // 所以每个都先自己查权限，再把门店 id 一路传进 service：别家门店的区域、桌台 id 改不动。
@@ -45,7 +45,7 @@ export const createAreaAction = async (branchId: number, name: LocalizedText) =>
 export const renameAreaAction = async (branchId: number, id: number, name: LocalizedText) => run(branchId, () => updateArea(branchId, dbId.parse(id), { name }));
 export const deleteAreaAction = async (branchId: number, id: number) => run(branchId, () => deleteArea(branchId, dbId.parse(id)));
 export const createTableAction = async (branchId: number, input: TableInput) => run(branchId, () => createTable(branchId, input));
-export const updateTableAction = async (branchId: number, id: number, input: TableInput) => run(branchId, () => updateTable(branchId, dbId.parse(id), input));
+export const updateTableAction = async (branchId: number, id: number, input: TableInput) => run(branchId, () => updateTableGuarded(branchId, dbId.parse(id), input));
 export const moveTableAction = async (branchId: number, id: number, x: number, y: number) => run(branchId, () => moveTable(branchId, dbId.parse(id), { x, y }));
 export const placeTableAction = async (branchId: number, id: number) => run(branchId, () => placeTable(branchId, dbId.parse(id)));
 export const setTableActiveAction = async (branchId: number, id: number, isActive: boolean) => run(branchId, () => setTableActiveGuarded(branchId, dbId.parse(id), z.boolean().parse(isActive))); // 有活会话（用餐中 / 待清台）的桌不能归档（D10）

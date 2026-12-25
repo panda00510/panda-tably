@@ -122,3 +122,30 @@ test("日结对得上、能更正付款方式、能打印、能导出", async ({
   expect(csv).toContain(`,${second.code},Card,Card,`);
   expect(csv).toContain(`,${second.code},${FRIED},1,`);
 });
+
+test("更正付款方式：回应丢了、改选后再保存，按新的一次处理，提示和实际一致", async ({ page }) => {
+  const { code } = await seated(page, 0);
+  await payAndClear(page, code, "cash");
+
+  await page.goto(`/branch/${branchId()}/closing`);
+  const change = new RegExp(`^Change method: table ${code},`);
+  await page.getByRole("button", { name: change }).last().click();
+  const fix = page.getByRole("form", { name: change });
+  await fix.getByText(t("Billing.methods.card"), { exact: true }).click();
+  // 服务器收到并改了，回应在路上丢了。
+  await page.route("**/closing**", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  const save = fix.getByRole("button", { name: t("Closing.bills.save"), exact: true });
+  await save.click();
+  await expect.poll(async () => (await lastBill(code)).payment_method).toBe("card");
+  await expect(save).toBeEnabled();
+  await page.unroute("**/closing**");
+  await fix.getByText(t("Billing.methods.other"), { exact: true }).click();
+  await save.click();
+  // 第一次其实已经改成刷卡：要说「刚被改过」，不能按旧键回成功、报「已改为其他」。
+  await expect(page.getByText(t("Closing.bills.errors.changed"))).toBeVisible();
+  expect((await lastBill(code)).payment_method).toBe("card");
+});

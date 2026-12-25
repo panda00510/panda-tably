@@ -178,8 +178,10 @@ function Line({
 function CancelForm({ line, name, onClose, onSubmit }: { line: StaffOrderLine; name: string; onClose: () => void; onSubmit: (input: CancelInput) => Promise<boolean> }) {
   const t = useTranslations("TableOrders");
   const tr = useTranslations("CancelReason");
-  // 打开表单时看到的份数和键：期间别人先退了，服务端按「changed」拒绝，不会把同一份退两次。
-  const [opened] = useState(() => ({ remaining: line.remaining, key: newKey() }));
+  // 打开表单时看到的份数：期间别人先退了，服务端按「changed」拒绝，不会把同一份退两次。
+  const [opened] = useState(() => ({ remaining: line.remaining }));
+  // 幂等键跟着内容走：原样重试沿用，改了份数、原因或备注就换新的，免得服务端按旧键回「已经退过」而界面报的是新内容。
+  const [key, setKey] = useState(newKey);
   const [quantity, setQuantity] = useState(1);
   const [reason, setReason] = useState<CancelReason | null>(null);
   const [note, setNote] = useState("");
@@ -188,10 +190,15 @@ function CancelForm({ line, name, onClose, onSubmit }: { line: StaffOrderLine; n
   const max = Math.min(opened.remaining, line.remaining);
   const n = Math.min(quantity, Math.max(1, max));
 
+  const change = <T,>(set: (value: T) => void, value: T) => {
+    set(value);
+    setKey(newKey());
+  };
+
   const submit = async () => {
     if (!reason || missingNote) return;
     setSending(true);
-    await onSubmit({ lineId: line.id, quantity: n, expectedRemaining: opened.remaining, reason, note, requestKey: opened.key });
+    await onSubmit({ lineId: line.id, quantity: n, expectedRemaining: opened.remaining, reason, note, requestKey: key });
     setSending(false);
   };
 
@@ -208,13 +215,13 @@ function CancelForm({ line, name, onClose, onSubmit }: { line: StaffOrderLine; n
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm font-medium">{t("howMany")}</span>
           <div role="group" aria-label={t("howMany")} className="flex items-center rounded-lg border bg-background">
-            <Button type="button" variant="ghost" className="size-11" aria-label={t("fewer")} disabled={n <= 1} onClick={() => setQuantity(n - 1)}>
+            <Button type="button" variant="ghost" className="size-11" aria-label={t("fewer")} disabled={n <= 1} onClick={() => change(setQuantity, n - 1)}>
               <Minus aria-hidden />
             </Button>
             <span aria-live="polite" className="min-w-8 text-center font-semibold tabular-nums">
               {n}
             </span>
-            <Button type="button" variant="ghost" className="size-11" aria-label={t("more")} disabled={n >= max} onClick={() => setQuantity(n + 1)}>
+            <Button type="button" variant="ghost" className="size-11" aria-label={t("more")} disabled={n >= max} onClick={() => change(setQuantity, n + 1)}>
               <Plus aria-hidden />
             </Button>
           </div>
@@ -231,7 +238,7 @@ function CancelForm({ line, name, onClose, onSubmit }: { line: StaffOrderLine; n
                 reason === r && "border-primary bg-brand-soft font-medium text-brand",
               )}
             >
-              <input type="radio" name={`reason-${line.id}`} checked={reason === r} onChange={() => setReason(r)} className="sr-only" />
+              <input type="radio" name={`reason-${line.id}`} checked={reason === r} onChange={() => change(setReason, r)} className="sr-only" />
               {tr(r)}
             </label>
           ))}
@@ -239,7 +246,7 @@ function CancelForm({ line, name, onClose, onSubmit }: { line: StaffOrderLine; n
       </fieldset>
       <label className="block space-y-1.5">
         <span className="text-sm font-medium">{t(reason === "other" ? "noteRequired" : "noteOptional")}</span>
-        <Input value={note} maxLength={CANCEL_NOTE_MAX} onChange={(e) => setNote(e.target.value)} className="h-11 bg-background text-base md:text-sm" />
+        <Input value={note} maxLength={CANCEL_NOTE_MAX} onChange={(e) => change(setNote, e.target.value)} className="h-11 bg-background text-base md:text-sm" />
       </label>
       <div className="flex gap-2">
         <Button type="button" variant="ghost" className="h-11" onClick={onClose}>

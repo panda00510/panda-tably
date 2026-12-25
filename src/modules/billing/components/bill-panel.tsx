@@ -11,7 +11,7 @@ import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
 import type { Floor, UnservedBatch } from "@/modules/branch-tables";
-import type { BillActions, BillError, BillView } from "../bill-types";
+import type { BillActions, BillError, BillPayResult, BillView } from "../bill-types";
 import { PAYMENT_METHODS, type PaymentMethod } from "../bill-types";
 
 const methodIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, card: CreditCard, other: Wallet };
@@ -19,7 +19,7 @@ const methodIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, card: Cr
 /**
  * 看板上「结账」面板的内容（放在 FloorSheet 的侧边面板里）：打开时现算一次账单（付款前每次都按最新下单重算），
  * 明细 → 小计 → 每项税费（带费率）→ 合计；选付款方式后「标记已付」，成功后会话关台（桌变待清台），面板关闭。
- * 点付款时带上界面看到的合计：期间桌上又下了单则服务端不付款，直接刷新账单并提示，员工看过新合计再确认。
+ * 点付款时带上界面看到的合计：期间账单变了则服务端不付款，直接刷新账单并提示，员工看过新合计再确认。
  * 应收 $0（没点菜或全退了，D36）：不列付款方式，只给「不用收款，关台」。
  */
 export function BillPanel({
@@ -105,6 +105,14 @@ export function BillPanel({
     retry();
   };
 
+  // 早就付过、记的方式又和刚选的不一样：说清楚，别让人以为按自己选的记上了。方式相同（多半是断网重试）照常提示成功。
+  const paidNotice = (r: Extract<BillPayResult, { ok: true }>) => {
+    const amount = money(r.bill.totalCents);
+    if (r.alreadyPaid && r.bill.paymentMethod && r.bill.paymentMethod !== method)
+      toast.warning(t("alreadyPaidToast", { code: tableCode, amount, method: t(`methods.${r.bill.paymentMethod}`) }), { duration: 15_000 });
+    else toast.success(t("paidToast", { code: tableCode, amount }));
+  };
+
   const pay = async () => {
     if (!bill || !method) return;
     setPaying(true);
@@ -115,18 +123,18 @@ export function BillPanel({
     // 面板在付款途中被关掉（返回键、关闭按钮）：没收成款不能悄无声息。
     // 这时也不调 onDismiss，免得关掉员工后来打开的另一张桌的面板。
     if (!mounted.current) {
-      if (r.ok) toast.success(t("paidToast", { code: tableCode, amount: money(r.bill.totalCents) }));
+      if (r.ok) paidNotice(r);
       else toast.error(t("notPaidToast", { code: tableCode }));
       return;
     }
     if (!r.ok && r.error === "unserved") return setUnserved(r.unserved);
     if (r.ok) {
-      toast.success(t("paidToast", { code: tableCode, amount: money(r.bill.totalCents) }));
+      paidNotice(r);
       return onDismiss();
     }
     if (r.error === "stale") {
       setBill(r.bill);
-      // 期间又下了单：留着名单的话，下一次点付款会带着 confirmUnserved 直接关台，新加的菜从厨房消失。
+      // 账单变了（多半是又下了单）：留着名单的话，下一次点付款会带着 confirmUnserved 直接关台，新加的菜从厨房消失。
       setUnserved(null);
       return setStale(true);
     }
