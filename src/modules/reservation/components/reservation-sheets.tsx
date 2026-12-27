@@ -46,6 +46,7 @@ export function ReservationSheets({
   actions,
   notifies,
   handlers,
+  draftScope,
   onSeat,
   onSheet,
   onDismiss,
@@ -61,6 +62,7 @@ export function ReservationSheets({
   actions: Pick<ReservationActions, "slotsFor" | "tablesFor" | "create" | "slotsForNew">;
   notifies: ReservationNotifies;
   handlers: SheetHandlers;
+  draftScope: string;
   onSeat: (r: ReservationView) => void;
   onSheet: (s: SheetState) => void;
   onDismiss: () => void;
@@ -76,14 +78,14 @@ export function ReservationSheets({
       <SheetContent side="right" closeLabel={t("closePanel")} className="data-[side=right]:w-full data-[side=right]:sm:max-w-sm">
         {view?.kind === "new" && (
           <div key="new" className="flex min-h-0 flex-1 flex-col">
-            <NewPanel prefill={view.prefill} date={date} today={today} timeZone={timeZone} actions={actions} notifiesGuest={notifies.confirmed} onCreated={handlers.created} onCancel={onDismiss} />
+            <NewPanel prefill={view.prefill} draftScope={draftScope} date={date} today={today} timeZone={timeZone} actions={actions} notifiesGuest={notifies.confirmed} onCreated={handlers.created} onCancel={onDismiss} />
           </div>
         )}
         {view && view.kind !== "new" && r && (
           // key：换了预订或换了操作就重新挂载，草稿不会带到下一次。
           <div key={`${view.kind}-${r.id}`} className="flex min-h-0 flex-1 flex-col">
             {view.kind === "view" && <ViewPanel r={r} now={now} timeZone={timeZone} onSeat={onSeat} onSheet={onSheet} />}
-            {view.kind === "edit" && <EditPanel r={r} onSave={(d) => handlers.update(r, d)} onCancel={onDismiss} />}
+            {view.kind === "edit" && <EditPanel r={r} draftScope={draftScope} onSave={(d) => handlers.update(r, d)} onCancel={onDismiss} />}
             {view.kind === "time" && (
               <TimePanel r={r} notifiesGuest={notifies.rescheduled} today={today} timeZone={timeZone} conflict={view.conflict} slotsFor={actions.slotsFor} onPick={(ms) => handlers.changeTime(r, ms)} onCancel={onDismiss} />
             )}

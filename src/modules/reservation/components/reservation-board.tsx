@@ -30,6 +30,7 @@ import {
 } from "../manage-types";
 import { partyFor } from "../timeline-layout";
 import { suggestSeats, type WaitEntry, type WaitInput, type WaitlistActions, type WaitResult, type WaitTable } from "../waitlist-types";
+import { clearEditDraft, readDraft, writeDraft, type EditDraftRef } from "./drafts";
 import { ReservationList } from "./reservation-list";
 import { ReservationSheets, type SheetHandlers, type SheetState } from "./reservation-sheets";
 import { RoomCheck } from "./room-check";
@@ -51,6 +52,7 @@ type Failure = Extract<ManageActionResult, { ok: false }>;
  */
 export function ReservationBoard({
   initial,
+  draftScope,
   pollUrl,
   timeZone,
   basePath,
@@ -60,6 +62,8 @@ export function ReservationBoard({
 }: {
   /** 服务端渲染的数据：换日期时是新的一份。首屏的时钟也取它的 now，和服务端一致，不会水合错位。 */
   initial: ReservationBoardData;
+  /** 订座面板草稿归谁：员工 id + 门店 id。 */
+  draftScope: string;
   pollUrl: string;
   timeZone: string;
   /** 列表页地址，日期通过 ?date= 追加。 */
@@ -120,6 +124,15 @@ export function ReservationBoard({
     if (gate.inflight === 0 || initial.date !== latest.current.date) sync(initial);
     refresh(); // 后退时拿到的可能是缓存里的旧数据；在路上的那次轮询也作废
   }, [initial, gate, sync, refresh]);
+
+  // 回到这一页（登录过期后重新登录、刷新）时，把没做完的订座面板打开。已经开着的不动。
+  useEffect(() => {
+    const edit = readDraft<EditDraftRef>(draftScope, "edit");
+    const r = edit && latest.current.rows.find((x) => x.id === edit.id);
+    if (r && r.status !== "confirmed") writeDraft(draftScope, "edit", null); // 那条已经入座 / 取消，改不了了
+    const next: SheetState | null = r?.status === "confirmed" ? { kind: "edit", id: r.id } : readDraft(draftScope, "new") ? { kind: "new" } : null;
+    if (next) queueMicrotask(() => setSheet((s) => s ?? next));
+  }, [draftScope]);
 
   // 「迟到」随时间变化。
   useEffect(() => {
@@ -238,7 +251,10 @@ export function ReservationBoard({
       setSheet(null);
       void run(r, (x) => applyDetails(x, r.id, details), () => actions.update(date, r.id, details)).then((res) => {
         if (!res) return;
-        if (res.ok) toast.success(t("toasts.updated", { name: details.guestName }));
+        if (res.ok) {
+          clearEditDraft(draftScope, r.id);
+          toast.success(t("toasts.updated", { name: details.guestName }));
+        }
         else explain(res);
       });
     },
@@ -426,12 +442,18 @@ export function ReservationBoard({
         actions={actions}
         notifies={notifies}
         handlers={handlers}
+        draftScope={draftScope}
         onSeat={(r) => {
           setSheet(null);
           seat(r);
         }}
         onSheet={setSheet}
-        onDismiss={() => setSheet(null)}
+        onDismiss={() => {
+          // 主动返回 / 关掉 = 不要这份草稿了。登录过期时例外：面板盖着「重新登录」的提示，关掉它只是为了去登录。
+          if (problem !== "expired" && sheet?.kind === "new") writeDraft(draftScope, "new", null);
+          if (problem !== "expired" && sheet?.kind === "edit") clearEditDraft(draftScope, sheet.id);
+          setSheet(null);
+        }}
       />
     </div>
   );

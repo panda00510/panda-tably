@@ -37,7 +37,8 @@ async function Reservations({ params, searchParams }: Pick<PageProps<"/[locale]/
   const id = Number((await params).branchId);
   if (!Number.isSafeInteger(id) || id <= 0) notFound();
 
-  await requireBranchAccess(id); // proxy 之外的第二道检查
+  const staff = await requireBranchAccess(id); // proxy 之外的第二道检查
+  const draftScope = `${staff.id}:${id}`;
   const branch = await getBranch(id);
   if (!branch) notFound();
 
@@ -47,6 +48,9 @@ async function Reservations({ params, searchParams }: Pick<PageProps<"/[locale]/
   return (
     <div className="lg:-mx-4 lg:-mt-4">
       <ReservationBoard
+        // 换账号、换门店整个重新挂载：Next 保留着离开过的页面，不然上一个人开着的面板和填的内容还在。
+        key={draftScope}
+        draftScope={draftScope}
         initial={data}
         // 地址里没带日期，轮询也不带：营业日一换就跟过去。
         pollUrl={`/api/branch/${id}/reservations${requested ? `?date=${requested}` : ""}`}

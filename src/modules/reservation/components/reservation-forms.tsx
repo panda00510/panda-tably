@@ -2,7 +2,7 @@
 
 import { Loader2 } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FormField } from "@/components/form-section";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import type { ReservationActions, ReservationDetails, ReservationEdit, ReservationView } from "../manage-types";
 import { normalizePhone } from "../phone";
 import { newIdempotencyKey } from "./booking-dates";
+import { clearEditDraft, readDraft, writeDraft } from "./drafts";
 import { fingerprintHash, readPending, writePending } from "./pending-booking";
 import { DatePicker } from "./slot-picker";
 
@@ -137,13 +138,32 @@ export function NotNotified({ phone }: { phone: string }) {
 }
 
 /** 修改预订信息（人数 / 姓名 / 电话 / 备注）。人数变大而现在的桌坐不下时，服务端会在同一时段里重新挑桌。 */
-export function EditPanel({ r, onSave, onCancel }: { r: ReservationView; onSave: (d: ReservationEdit) => void; onCancel: () => void }) {
+type Values = { guestName: string; phone: string; partySize: string; note: string };
+type EditDraft = { id: number; opened: ReservationDetails; values: Values };
+
+const asValues = (d: ReservationDetails): Values => ({ ...d, partySize: String(d.partySize) });
+
+export function EditPanel({ r, draftScope, onSave, onCancel }: { r: ReservationView; draftScope: string; onSave: (d: ReservationEdit) => void; onCancel: () => void }) {
   const t = useTranslations("Reservations");
   const uid = useId();
   // 打开面板时看到的值：轮询刷新 r 时它不变，服务端靠它分清哪些字段是这里改的。
   const [opened] = useState<ReservationDetails>(() => ({ guestName: r.guestName, phone: r.phone, partySize: r.partySize, note: r.note ?? "" }));
-  const [values, setValues] = useState({ ...opened, partySize: String(opened.partySize) });
+  // 有草稿就接着改：草稿里改过的格子保留，没动过的用现在的值。
+  const [values, setValues] = useState<Values>(() => {
+    const now = asValues(opened);
+    const draft = readDraft<EditDraft>(draftScope, "edit");
+    if (draft?.id !== r.id) return now;
+    const before = asValues(draft.opened);
+    const keep = (k: keyof Values) => (draft.values[k] === before[k] ? now[k] : draft.values[k]);
+    return { guestName: keep("guestName"), phone: keep("phone"), partySize: keep("partySize"), note: keep("note") };
+  });
   const [errors, setErrors] = useState<Errors>({});
+  useEffect(() => {
+    const now = asValues(opened);
+    const dirty = (Object.keys(now) as (keyof Values)[]).some((k) => values[k] !== now[k]);
+    if (dirty) writeDraft(draftScope, "edit", { id: r.id, opened, values } satisfies EditDraft);
+    else clearEditDraft(draftScope, r.id);
+  }, [draftScope, r.id, opened, values]);
   const submit = () => {
     const c = check(values);
     setErrors(c.errors);
@@ -182,13 +202,16 @@ type Slots = { key: string; times: number[] | null }; // times = null：加载�
 /** 从时间轴或「有没有位」带进来的内容。table：点的是哪张桌的空档。 */
 export type Prefill = { startAt?: number; partySize?: number; table?: { id: number; code: string; capacityMax: number } };
 
+type NewDraft = { prefill?: Prefill; date: string; values: Values; locale: string; pick: number | null; keepTable: boolean };
+
 /**
  * 员工代客订座（电话订座，D12）：日期 → 人数 → 时间 → 客人信息。时间格是员工口径（不受最短提前量 / 最远天数 / 在线人数限制）。
  * 提交后由服务端和线上订座走同一套选桌和防撞单；时间刚被占 / 不可订时留在面板里重新取时间格，已填内容不丢。
  * 防连点：同一份内容复用同一个幂等键，内容变了才换新键。上一次结果不明时连旧键一起带上，服务端查到订上过就不再订。
  */
 export function NewPanel({
-  prefill,
+  prefill: opening,
+  draftScope,
   date: listDate,
   today,
   timeZone,
@@ -198,6 +221,7 @@ export function NewPanel({
   onCancel,
 }: {
   prefill?: Prefill;
+  draftScope: string;
   /** 列表当前看的营业日：server action 按它返回最新列表。 */
   date: string;
   today: string;
@@ -211,12 +235,25 @@ export function NewPanel({
   const uiLocale = useLocale();
   const format = useFormatter();
   const uid = useId();
-  const [date, setDate] = useState(() => (prefill?.startAt ? zonedParts(new Date(prefill.startAt), timeZone).date : listDate < today ? today : listDate));
-  const [values, setValues] = useState({ guestName: "", phone: "", partySize: String(prefill?.partySize ?? 2), note: "" });
-  const [locale, setLocale] = useState<string>((routing.locales as readonly string[]).includes(uiLocale) ? uiLocale : routing.defaultLocale);
+  // 从时间轴空档等带内容进来的是一条新的订座，不套旧草稿。
+  const [draft] = useState(() => (opening ? null : readDraft<NewDraft>(draftScope, "new")));
+  const prefill = opening ?? draft?.prefill;
+  const [date, setDate] = useState(() => {
+    if (draft) return draft.date < today ? today : draft.date;
+    return prefill?.startAt ? zonedParts(new Date(prefill.startAt), timeZone).date : listDate < today ? today : listDate;
+  });
+  const [values, setValues] = useState(draft?.values ?? { guestName: "", phone: "", partySize: String(prefill?.partySize ?? 2), note: "" });
+  const [locale, setLocale] = useState<string>(draft?.locale ?? ((routing.locales as readonly string[]).includes(uiLocale) ? uiLocale : routing.defaultLocale));
   const [errors, setErrors] = useState<Errors>({});
-  const [pick, setPick] = useState<number | null>(prefill?.startAt ?? null);
-  const [keepTable, setKeepTable] = useState(true);
+  const [pick, setPick] = useState<number | null>(draft ? draft.pick : (prefill?.startAt ?? null));
+  const [keepTable, setKeepTable] = useState(draft?.keepTable ?? true);
+  // 打过字才算「填了内容」；还没打过字时不动别处留下的草稿。要放在取时间格之前：那个请求在登录过期时会直接把页面带走。
+  const hasDraft = useRef(false);
+  useEffect(() => {
+    const typed = Boolean(values.guestName || values.phone || values.note);
+    if (typed || hasDraft.current) writeDraft(draftScope, "new", typed ? ({ prefill, date, values, locale, pick, keepTable } satisfies NewDraft) : null);
+    hasDraft.current = typed;
+  }, [draftScope, prefill, date, values, locale, pick, keepTable]);
   const [slots, setSlots] = useState<Slots | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -267,6 +304,7 @@ export function NewPanel({
     if (!r) return void toast.error(t("errors.failed")); // 断网：记录保留，再点一次不会订两份
     // 「填得不对」时记录留着：这次什么都没订，更早那几次还没核对过。
     if (r.ok || r.reason !== "invalid") writePending(slot, null);
+    if (r.ok || r.reason === "already_booked") writeDraft(draftScope, "new", null);
     if (r.ok) {
       toast.success(t("new.created", { name: c.details.guestName, time: time(selected) }));
       return onCreated(r.rows);
