@@ -4,14 +4,15 @@ import { afterAll, describe, expect, test } from "vitest";
 import { db, pool } from "@/lib/db";
 import { createArea, createTable, getActiveBlockByRef } from "@/modules/branch-tables";
 import { diningTables, tableBlocks } from "@/modules/branch-tables/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
-import { createBranch, replaceWeeklyHours } from "@/modules/branches";
+import { createBranch, replaceWeeklyHours, setBranchActive } from "@/modules/branches";
 import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { getMemberByPhone } from "@/modules/members";
 import { notificationOutbox } from "@/modules/notifications/schema"; // eslint-disable-line no-restricted-imports -- 测试清理与断言
 import { createReservation, createReservationByStaff, LIMITS, type CreateReservationResult } from "./create";
 import { getReservationByPublicCode, isPublicCode, PUBLIC_CODE_PATTERN } from "./public";
-import { getStaffFloor, listReservationsOnDate, updateReservationDetails, getStaffBookingSlots, type ManageResult } from "./manage";
+import { getStaffFloor, listReservationsOnDate, updateReservationDetails, getStaffBookingSlots, changeReservationTime, type ManageResult } from "./manage";
 import { DEFAULT_BOOKING_RULES } from "./rules";
+import { addToWaitlist } from "./waitlist";
 import { reservations } from "./schema";
 import { getBookingRules, updateBookingRules } from "./service";
 
@@ -353,4 +354,13 @@ describe("D19: public reservation code", () => {
     const other = await book(branchId, "21:00", { phone: nextPhone() });
     await expect(db.update(reservations).set({ publicCode: r.reservation.publicCode }).where(eq(reservations.id, other.reservation.id))).rejects.toThrow();
   });
+});
+
+test("停业门店：不接候位、不接员工代订、不能改订座时间（M17 定为规则）", async () => {
+  const { branchId } = await setup();
+  const made = okOf(await staffBook(branchId, "19:00"));
+  await setBranchActive(branchId, false);
+  expect(await addToWaitlist(branchId, { name: "Walk in", partySize: 2, phone: "", note: "", key: nextKey() + "-wait" }, { now: NOW })).toEqual({ ok: false });
+  expect(await staffBook(branchId, "20:00")).toMatchObject({ ok: false, reason: "slot_unavailable" });
+  expect(await changeReservationTime(branchId, made.reservation.id, new Date(made.reservation.startAt.getTime() + 3_600_000), { now: NOW })).toMatchObject({ ok: false, reason: "branch_closed" });
 });
