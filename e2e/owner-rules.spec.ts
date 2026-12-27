@@ -114,6 +114,29 @@ test.describe("桌台设置", () => {
     await expect.poll(() => query("select capacity_max from dining_tables where code = 'ZQ2'")).toEqual([{ capacity_max: 6 }]);
   });
 
+  test("保存失败时同事恰好改了这张桌：报错和填好的内容都还在，没动过的格子换成新值", async ({ page }) => {
+    const [area] = await query<{ id: number }>(`insert into dining_areas (brand_id, branch_id, name, sort_order) values (1, $1, '{"en":"Overlap"}', 999) returning id`, [branchId()]);
+    for (const [code, x] of [["ZQ5", 0], ["ZQ6", 2]] as const)
+      await query(`insert into dining_tables (brand_id, branch_id, area_id, code, capacity_min, capacity_max, qr_token, pos_x, pos_y) values (1, $1, $2, $3, 1, 4, $4, $5, 0)`, [branchId(), area!.id, code, `e2e-overlap-${code}`, x]);
+    await page.goto(`/branch/${branchId()}/settings/tables`);
+    await page.getByRole("tab", { name: /^Overlap/ }).click();
+    await page.getByRole("button", { name: /(^|[^A-Za-z0-9])ZQ5(?![0-9])/ }).first().click();
+    const code = page.getByLabel(t("TablesEditor.code"), { exact: true });
+    const max = page.getByLabel(t("TablesEditor.capacityMax"), { exact: true });
+    await code.fill("ZQ6"); // 重名
+
+    await query("update dining_tables set capacity_max = 6 where code = 'ZQ5'"); // 「同事」改大了
+    await page.getByRole("button", { name: t("TablesEditor.save"), exact: true }).click();
+    await expect(max).toHaveValue("6"); // 页面已刷新到同事的改动
+    await expect(page.getByText(t("TablesEditor.errors.codeTaken"))).toBeVisible();
+    await expect(code).toHaveValue("ZQ6");
+
+    await code.fill("ZQ7");
+    await page.getByRole("button", { name: t("TablesEditor.save"), exact: true }).click();
+    await expect.poll(() => query("select code, capacity_max from dining_tables where code in ('ZQ5','ZQ7')")).toEqual([{ code: "ZQ7", capacity_max: 6 }]);
+    await expect(page.getByRole("button", { name: t("TablesEditor.save"), exact: true })).toBeDisabled(); // 存完不算「还有没保存的」
+  });
+
   test("面板开着时同事归档了这张桌：这边保存不进去，并说明原因", async ({ page }) => {
     const [area] = await query<{ id: number }>(`insert into dining_areas (brand_id, branch_id, name, sort_order) values (1, $1, '{"en":"Overlap"}', 999) returning id`, [branchId()]);
     await query(`insert into dining_tables (brand_id, branch_id, area_id, code, capacity_min, capacity_max, qr_token, pos_x, pos_y) values (1, $1, $2, 'ZQ3', 1, 4, 'e2e-archived-token', 0, 0)`, [branchId(), area!.id]);

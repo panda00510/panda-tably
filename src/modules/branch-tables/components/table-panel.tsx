@@ -42,7 +42,7 @@ const isCount = (s: string) => /^\d{1,3}$/.test(s) && Number(s) >= 1 && Number(s
 
 /**
  * 右侧面板：新建 / 编辑一张桌（桌号、区域、容量），以及二维码、归档与恢复。
- * 编辑器在保存成功后由上层换 key 重新挂载，所以这里的草稿不会带到下一次打开。
+ * 别处改了这张桌时不重新挂载：没动过的格子跟上新值，填到一半的和报错留着。
  */
 export function TablePanel({
   mode,
@@ -73,6 +73,14 @@ export function TablePanel({
   const [serverError, setServerError] = useState<{ field: "code" | "capacity"; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [seen, setSeen] = useState(table);
+  if (table && seen && (table.code !== seen.code || table.areaId !== seen.areaId || table.capacityMin !== seen.capacityMin || table.capacityMax !== seen.capacityMax)) {
+    setSeen(table);
+    if (code.trim() === seen.code) setCode(table.code);
+    if (areaId === String(seen.areaId)) setAreaId(String(table.areaId));
+    if (min === String(seen.capacityMin)) setMin(String(table.capacityMin));
+    if (max === String(seen.capacityMax)) setMax(String(table.capacityMax));
+  }
 
   const archived = table !== null && !table.isActive;
   const errors = {
@@ -117,10 +125,14 @@ export function TablePanel({
     run(
       () =>
         table
-          ? // 面板按桌台内容换 key 重挂，所以 table 就是打开时看到的值。
+          ? // 没动过的格子总是跟着 table（见上），所以和它比就知道员工改了哪几格。
             actions.updateTable(table.id, { ...input, opened: { areaId: table.areaId, code: table.code, capacityMin: table.capacityMin, capacityMax: table.capacityMax } })
           : actions.createTable(input),
       (r) => {
+        setCode(input.code);
+        setMin(String(input.capacityMin));
+        setMax(String(input.capacityMax));
+        setSubmitted(false);
         toast.success(t(table ? "tableSaved" : "tableCreated", { code: input.code }));
         onSaved(r.id ?? table!.id);
       },

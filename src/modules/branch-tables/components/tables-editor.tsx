@@ -324,8 +324,8 @@ export function TablesEditor({ areas, tables, locales, guestBase, qrSheetHref, a
               )}
               {panelTable && (
                 <TablePanel
-                  // 内容变了（保存、换二维码、归档）就整个重新挂载：Next 会保留离开过的页面，不重置的话会带着旧草稿。
-                  key={`${panelTable.id}:${panelTable.areaId}:${panelTable.code}:${panelTable.capacityMin}:${panelTable.capacityMax}:${panelTable.isActive}:${panelTable.placed}:${panelTable.qrToken}`}
+                  // 只在换桌、归档 / 恢复时重新挂载；字段变化在面板里合并，免得同事一改就丢掉填到一半的内容。
+                  key={`${panelTable.id}:${panelTable.isActive}`}
                   mode={{ kind: "edit", table: panelTable }}
                   areas={areas.map((a) => ({ id: a.id, label: areaName(a) }))}
                   guestBase={guestBase}
