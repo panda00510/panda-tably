@@ -251,6 +251,30 @@ describe("processDueNotifications", () => {
     expect(await row(key)).toMatchObject({ status: "sent", providerMessageId: `msg-${key}`, lastError: null });
   });
 
+  // 进程被杀、或发出去了但结果写不进库：这一次也要算数，否则同一条消息永远重发。这里用写不进库的渠道消息 id 模拟「回写之前就断了」。
+  test("发出去却一直没记下结果的通知：领取时就记次数，满 MAX_ATTEMPTS 次后进 dead，不再发，后面的放行", async () => {
+    const key = await enqueue({ recipient: "+6590001501" });
+    const next = await enqueue({ recipient: "+6590001501" });
+    let sends = 0;
+    const lost: WhatsAppAdapter = {
+      async send() {
+        sends++;
+        return { providerMessageId: "cannot\u0000be-stored" };
+      },
+    };
+    let now = later();
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      await expect(processDueNotifications({ adapter: lost, now, dedupeKeyPrefix: prefix })).rejects.toThrow();
+      expect(await row(key)).toMatchObject({ status: "pending", attempts: attempt });
+      now = new Date((await row(key)).nextAttemptAt.getTime() + 1);
+    }
+    const sent: OutboundMessage[] = [];
+    expect(await processDueNotifications({ adapter: okAdapter(sent), now, dedupeKeyPrefix: prefix })).toEqual({ sent: 1, retried: 0, dead: 1 });
+    expect(sends).toBe(MAX_ATTEMPTS);
+    expect(sent.map((m) => m.idempotencyKey)).toEqual([next]);
+    expect(await row(key)).toMatchObject({ status: "dead", attempts: MAX_ATTEMPTS, lastError: expect.stringContaining("may have been delivered") });
+  });
+
   test("anonymised while being sent: a failure does not bring the row back", async () => {
     const key = await enqueue({ recipient: "+6590000909" });
     const slow = gate();

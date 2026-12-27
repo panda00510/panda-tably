@@ -67,7 +67,8 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * 领取一条到期的通知：把 next_attempt_at 推到租约到期时间，立刻提交。
+ * 领取一条到期的通知：把 next_attempt_at 推到租约到期时间、次数加一，立刻提交。返回的是领取前的行。
+ * 次数在领取时就记：进程在发送途中被杀、或结果一直写不进库时没有机会回写，不在这里记就会永远重发。
  * `FOR UPDATE SKIP LOCKED` + 「已领取的不再到期」让同一行同一时刻只归一个 worker。
  *
  * D42：同一收件人按入队顺序（id）发。前面还有 pending 的（到期未发、发送中、退避中都算）就不领后面的，
@@ -105,7 +106,7 @@ function claimNext(dueAt: Date, leaseUntil: Date, dedupeKeyPrefix: string | unde
       .limit(1)
       // of：只锁要领取的这一行。
       .for("update", { of: notificationOutbox, skipLocked: true });
-    if (row) await tx.update(notificationOutbox).set({ nextAttemptAt: leaseUntil }).where(eq(notificationOutbox.id, row.id));
+    if (row) await tx.update(notificationOutbox).set({ nextAttemptAt: leaseUntil, attempts: row.attempts + 1 }).where(eq(notificationOutbox.id, row.id));
     return row;
   });
 }
@@ -116,6 +117,7 @@ function claimNext(dueAt: Date, leaseUntil: Date, dedupeKeyPrefix: string | unde
  * worker 在发送途中崩溃：行仍是 pending，租约到期后被重新领取（至少一次投递，重复靠适配器的 idempotencyKey 去重）。
  * 回写带着自己的租约时间：租约已经过期、被别人领走时，迟到的结果不覆盖别人的。
  * 失败：按 backoffMs 退避重试，满 MAX_ATTEMPTS 次或遇到 PermanentDeliveryError 进入 dead（保留 last_error，等人工处理）。
+ * 次数包括没记下结果的那些：满 MAX_ATTEMPTS 次仍是 pending 的，不再发，直接 dead（可能其实已经送到过）。
  * 过时（params.startAt 过了 STALE_AFTER_START_MS，比如停机很久才启动、或一直重试到订座时间之后）：不发，直接 dead，last_error 写明。
  * ponytail: 串行发送，一批最慢 limit × 发送超时；吞吐不够时并发处理几条，或多开几个 worker。
  * dedupeKeyPrefix 只处理该前缀的行（按业务分流，测试里用来隔离别的测试写进来的行）。
@@ -134,10 +136,15 @@ export async function processDueNotifications(
     const row = await claimNext(now, leaseUntil, dedupeKeyPrefix);
     if (!row) break;
     const mine = and(eq(notificationOutbox.id, row.id), eq(notificationOutbox.nextAttemptAt, leaseUntil));
-    if (Date.parse(String(row.params.startAt)) + STALE_AFTER_START_MS < clock().getTime()) {
+    const expired = Date.parse(String(row.params.startAt)) + STALE_AFTER_START_MS < clock().getTime();
+    if (expired || row.attempts >= MAX_ATTEMPTS) {
+      const lastError = expired
+        ? "expired: the booking time had passed, not sent"
+        : `no result recorded after ${row.attempts} attempts (worker stopped mid-send or the result could not be saved), may have been delivered`;
       await db
         .update(notificationOutbox)
-        .set({ status: "dead", lastError: "expired: the booking time had passed, not sent" })
+        // 这次没有发，次数还原。
+        .set({ status: "dead", attempts: row.attempts, lastError })
         .where(and(mine, eq(notificationOutbox.status, "pending")));
       result.dead++;
       continue;
