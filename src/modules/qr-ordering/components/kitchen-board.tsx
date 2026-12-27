@@ -140,8 +140,17 @@ export function KitchenBoard({ initial, url }: { initial: KitchenState; url: str
       if (!result) {
         toast.error(signedOut ? te("body") : t("failed", { code: ticket.tableCode }));
         void poll(); // 登录失效时这一次轮询马上亮出重新登录的提示
-      } else if (!result.ok)
-        toast.error(t(result.reason === "session_closed" ? "errors.closed" : result.reason === "cancelled" ? "errors.cancelled" : "errors.gone", { code: ticket.tableCode }));
+      } else if (!result.ok) {
+        const key =
+          result.reason === "session_closed"
+            ? command.op === "markServed" || command.op === "serveLine"
+              ? "errors.closedServe"
+              : "errors.closed"
+            : result.reason === "cancelled"
+              ? "errors.cancelled"
+              : "errors.gone";
+        toast.error(t(key, { code: ticket.tableCode }));
+      }
     },
     [gate, poll, receive, t, te, url],
   );

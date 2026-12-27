@@ -1430,6 +1430,7 @@
     "errors": {
       "gone": "{code} 桌的这张单已不在列表里。",
       "closed": "{code} 桌已关台，这张单不能再放回待出。",
+      "closedServe": "{code} 桌已关台，不用再出菜。",
       "cancelled": "{code} 桌：这道菜刚被退掉了，不用做。"
     },
     "sound": {

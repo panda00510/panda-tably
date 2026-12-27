@@ -180,8 +180,18 @@ describe("markBatchServed / undoBatchServed", () => {
     await markBatchServed(branchId, a.batchId);
     await closeSession(branchId, a.session.id);
     expect(await undoBatchServed(branchId, a.batchId)).toEqual({ ok: false, reason: "session_closed" });
+    expect(await markBatchServed(branchId, a.batchId)).toEqual({ ok: true, changed: false }); // 已出的重发仍幂等
     const [row] = await db.select().from(orderBatches).where(eq(orderBatches.id, a.batchId));
     expect(row!.status).toBe("served");
+  });
+
+  test("marking a batch served is refused once the table is closed", async () => {
+    const { branchId, area } = await newBranch();
+    const a = await order(branchId, area.id, "D2");
+    await closeSession(branchId, a.session.id);
+    expect(await markBatchServed(branchId, a.batchId)).toEqual({ ok: false, reason: "session_closed" });
+    const [row] = await db.select().from(orderBatches).where(eq(orderBatches.id, a.batchId));
+    expect(row).toMatchObject({ status: "submitted", servedAt: null });
   });
 });
 
@@ -264,12 +274,16 @@ describe("per-dish done (D32)", () => {
     expect((await lineRows(t.batchId))[0]!.servedAt).toBeNull();
   });
 
-  test("once the table is closed a dish can't be put back", async () => {
+  test("once the table is closed a dish can't be put back or newly marked served", async () => {
     const t = await twoLines("P7");
     await markLineServed(t.branchId, t.first);
     await closeSession(t.branchId, t.session.id);
     expect(await undoLineServed(t.branchId, t.first)).toEqual({ ok: false, reason: "session_closed" });
-    expect((await lineRows(t.batchId))[0]!.servedAt).not.toBeNull();
+    expect(await markLineServed(t.branchId, t.first)).toEqual({ ok: true, changed: false }); // 已出的重发仍幂等
+    expect(await markLineServed(t.branchId, t.second)).toEqual({ ok: false, reason: "session_closed" });
+    const rows = await lineRows(t.batchId);
+    expect(rows[0]!.servedAt).not.toBeNull();
+    expect(rows[1]!.servedAt).toBeNull();
   });
 
   test("migration: tickets served before per-dish existed have all their lines served, others none", async () => {

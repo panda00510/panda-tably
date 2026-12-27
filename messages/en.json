@@ -1430,6 +1430,7 @@
     "errors": {
       "gone": "Table {code}'s ticket is no longer on the list.",
       "closed": "Table {code} is already closed, so that ticket can't be put back.",
+      "closedServe": "Table {code} is already closed. No need to make or serve it.",
       "cancelled": "Table {code}: that dish was just cancelled. Don't make it."
     },
     "sound": {

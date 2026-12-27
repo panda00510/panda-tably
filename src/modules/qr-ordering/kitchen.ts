@@ -158,10 +158,11 @@ export async function syncBatch(tx: Executor, batch: Batch, now: Date) {
   await tx.update(orderBatches).set({ status, servedAt: status === "served" ? (last?.at ?? now) : null }).where(eq(orderBatches.id, batch.id));
 }
 
-/** 整张票一键出：还没出的行一起标记。幂等；不是本店的批次 → not_found。 */
+/** 整张票一键出：还没出的行一起标记。幂等；已关台拒绝（客人已走，不应再出菜）；不是本店的批次 → not_found。 */
 export function markBatchServed(branchId: number, batchId: number, now = new Date()): Promise<KitchenOpResult> {
-  return withBatch(branchId, batchId, async (tx, batch) => {
+  return withBatch(branchId, batchId, async (tx, batch, sessionOpen) => {
     if (batch.status === "served") return UNCHANGED;
+    if (!sessionOpen) return SESSION_CLOSED;
     await tx.update(orderLines).set({ servedAt: now }).where(and(eq(orderLines.batchId, batch.id), isNull(orderLines.servedAt), stillOrdered));
     await syncBatch(tx, batch, now);
     return CHANGED;
@@ -199,9 +200,13 @@ async function batchOfLine(lineId: number) {
   return row?.batchId ?? 0;
 }
 
-/** 出一道菜（D32）。幂等；最后一道出了，整张票随之变为已出。 */
+/** 出一道菜（D32）。幂等；已关台拒绝；最后一道出了，整张票随之变为已出。 */
 export async function markLineServed(branchId: number, lineId: number, now = new Date()): Promise<KitchenOpResult> {
-  return withBatch(branchId, await batchOfLine(lineId), async (tx, batch) => {
+  return withBatch(branchId, await batchOfLine(lineId), async (tx, batch, sessionOpen) => {
+    if (!sessionOpen) {
+      const [line] = await tx.select({ servedAt: orderLines.servedAt }).from(orderLines).where(eq(orderLines.id, lineId));
+      return line?.servedAt ? UNCHANGED : SESSION_CLOSED;
+    }
     const done = await tx
       .update(orderLines)
       .set({ servedAt: now })
