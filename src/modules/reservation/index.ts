@@ -31,6 +31,7 @@ export {
   cancelReservation,
   changeReservationTable,
   changeReservationTime,
+  completeEndedSeatedReservations,
   completeReservationForSession,
   getRescheduleSlots,
   getStaffBookingSlots,

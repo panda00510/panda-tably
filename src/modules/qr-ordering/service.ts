@@ -308,6 +308,16 @@ export async function clearSession(branchId: number, sessionId: number, now = ne
   });
 }
 
+/** 这批会话里客人已经走了的（待清台 / 已清台）。会话状态只往前走，查到结束就不会再变回用餐中。 */
+export async function listEndedSessionIds(sessionIds: number[]): Promise<number[]> {
+  if (sessionIds.length === 0) return [];
+  const rows = await db
+    .select({ id: tableSessions.id })
+    .from(tableSessions)
+    .where(and(brandSessions, inArray(tableSessions.id, sessionIds), inArray(tableSessions.status, ["closed", "cleared"])));
+  return rows.map((r) => r.id);
+}
+
 /** 本店还没清台的会话（用餐中 + 待清台）。 */
 export async function listLiveSessions(branchId: number, exec: Executor = db): Promise<TableSession[]> {
   return exec

@@ -26,7 +26,7 @@ import {
 import { getBranch, isStillOpen, type Branch } from "@/modules/branches";
 import { upsertMember } from "@/modules/members";
 import { enqueueNotification } from "@/modules/notifications";
-import { BlockNotUsableError, getFloor, openTable, TableInUseError } from "@/modules/qr-ordering";
+import { BlockNotUsableError, getFloor, listEndedSessionIds, openTable, TableInUseError } from "@/modules/qr-ordering";
 import { nearestSlots } from "./availability";
 import { businessDayRange } from "./business-day";
 import { confirmationUrl, noteField, phoneField, type Reservation } from "./create";
@@ -572,6 +572,28 @@ export async function completeReservationForSession(branchId: number, sessionId:
     .update(reservations)
     .set({ status: "completed" })
     .where(and(inBranch(branchId), eq(reservations.sessionId, sessionId), eq(reservations.status, "seated")));
+}
+
+/**
+ * 补扫（通知 worker 每小时调用）：关台后两次「标为已完成」都失败的预订会一直停在 seated。
+ * 把会话已经不在用餐的 seated 预订标为 completed；只改状态、不发通知，可重复执行。返回改了几条。
+ * branchId 只处理一家店（测试用：测试库各文件共享）；worker 不传。
+ */
+export async function completeEndedSeatedReservations(branchId?: number): Promise<number> {
+  const seated = and(
+    eq(reservations.brandId, CURRENT_BRAND_ID),
+    eq(reservations.status, "seated"),
+    branchId === undefined ? undefined : eq(reservations.branchId, branchId),
+  );
+  const rows = await db.select({ sessionId: reservations.sessionId }).from(reservations).where(seated);
+  const ended = await listEndedSessionIds(rows.flatMap((r) => (r.sessionId === null ? [] : [r.sessionId])));
+  if (ended.length === 0) return 0;
+  const done = await db
+    .update(reservations)
+    .set({ status: "completed" })
+    .where(and(seated, inArray(reservations.sessionId, ended)))
+    .returning({ id: reservations.id });
+  return done.length;
 }
 
 /**

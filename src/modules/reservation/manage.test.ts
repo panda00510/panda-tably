@@ -14,6 +14,7 @@ import {
   cancelReservation,
   changeReservationTable,
   changeReservationTime,
+  completeEndedSeatedReservations,
   completeReservationForSession,
   getRescheduleSlots,
   getStaffBookingSlots,
@@ -325,6 +326,27 @@ describe("changeReservationTime", () => {
     await cancelReservation(branchId, r.reservation.id, { now: NOW });
     expect(reasonOf(await changeReservationTime(branchId, r.reservation.id, at("20:00"), { now: NOW }))).toBe("bad_state");
     expect(await getRescheduleSlots(branchId, r.reservation.id, DAY, NOW)).toEqual([]);
+  });
+});
+
+describe("completeEndedSeatedReservations", () => {
+  test("会话已关台 / 清台的 seated 预订补标为 completed；还在用餐的不动；不发消息；重复执行无事发生", async () => {
+    const { branchId } = await setup([2, 2, 2]);
+    const seatAt = async () => {
+      const r = await book(branchId, "19:00");
+      return succeeded(await seatReservation(branchId, r.reservation.id, { now: at("19:00") })).reservation;
+    };
+    const [closed, cleared, dining] = [await seatAt(), await seatAt(), await seatAt()];
+    await closeSession(branchId, closed.sessionId!, at("19:30"));
+    await closeSession(branchId, cleared.sessionId!, at("19:30"));
+    await clearSession(branchId, cleared.sessionId!, at("19:31"));
+    const sent = async () => (await Promise.all([closed, cleared, dining].map((r) => outboxOf(r.id)))).flat().length;
+    const before = await sent();
+
+    expect(await completeEndedSeatedReservations(branchId)).toBe(2);
+    expect(await Promise.all([closed, cleared, dining].map(async (r) => (await statusOf(r.id)).status))).toEqual(["completed", "completed", "seated"]);
+    expect(await completeEndedSeatedReservations(branchId)).toBe(0);
+    expect(await sent()).toBe(before);
   });
 });
 

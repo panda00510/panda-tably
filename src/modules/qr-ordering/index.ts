@@ -6,6 +6,7 @@ export {
   closeSession,
   extendSession,
   getFloor,
+  listEndedSessionIds,
   listLiveSessions,
   lockSession,
   moveSession,

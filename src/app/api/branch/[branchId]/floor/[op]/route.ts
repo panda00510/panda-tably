@@ -18,7 +18,7 @@ type Op = (branchId: number, staff: Staff, body: Body) => Promise<FloorActionRes
 
 /**
  * 把入座的预订标为已完成。在付款 / 关台 / 清台的事务之外：走到这里时前一步已经生效，
- * 这步失败不能把结果报成失败，只记日志（只记门店、会话 id 和错误信息，不含客人资料）。清台时会再补一次。
+ * 这步失败不能把结果报成失败，只记日志（只记门店、会话 id 和错误信息，不含客人资料）。清台时会再补一次，还漏的由 worker 每小时补扫。
  */
 async function completeReservation(branchId: number, sessionId: number) {
   try {
