@@ -778,6 +778,7 @@
     "moveBody": "Pick an available table. The guests and their stay move with them. Ask them to scan the QR code on the new table.",
     "moveNone": "No available tables right now.",
     "tooSmall": "Smaller than the party",
+    "overSeats": "{code} seats {count} and this party is {party}. You can carry on; check they'll fit.",
     "closeTitle": "Close table {code}?",
     "closeBody": "The guests have been here {duration}. Closing releases the table's hold and marks it to be cleared.",
     "closeAction": "Close table",

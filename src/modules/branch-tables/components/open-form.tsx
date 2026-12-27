@@ -42,6 +42,7 @@ export function OpenForm({
 
   const options = [...new Set([45, 60, 90, 120, 150, 180, defaultDurationMinutes])].sort((a, b) => a - b);
   const guestsInvalid = guests.trim() !== "" && !(/^\d{1,3}$/.test(guests.trim()) && Number(guests) >= 1 && Number(guests) <= 100);
+  const over = !guestsInvalid && Number(guests) > table.capacityMax; // 只提醒、不拦：加张椅子是现场的事
   // 冲突提示里的「缩短到订座前」：只有订座还没开始、且空档够长才给。
   const gap = booked?.startsAt != null ? Math.floor((booked.startsAt - now) / 60_000) : null;
   const canShorten = gap !== null && gap >= MIN_SHORTEN;
@@ -101,6 +102,11 @@ export function OpenForm({
             </Button>
           </div>
         </FormField>
+        {over && (
+          <p role="status" className="rounded-lg border border-status-dining/40 bg-status-dining-soft p-3 text-sm text-status-dining-foreground">
+            {t("overSeats", { code: table.code, count: table.capacityMax, party: Number(guests) })}
+          </p>
+        )}
         <FormField id={`${uid}-duration`} label={t("duration")} hint={t("durationHint")}>
           <select id={`${uid}-duration`} value={duration} onChange={(e) => setDuration(e.target.value)} className={selectClass}>
             {options.map((m) => (

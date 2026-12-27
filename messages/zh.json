@@ -778,6 +778,7 @@
     "moveBody": "选一张空桌，客人和用餐记录会一起挪过去。请客人改扫新桌上的二维码。",
     "moveNone": "现在没有空桌。",
     "tooSmall": "坐不下这桌人",
+    "overSeats": "{code} 是 {count} 人桌，这拨有 {party} 位。可以继续，请确认坐得下。",
     "closeTitle": "关闭 {code}？",
     "closeBody": "客人已用餐 {duration}。关台后释放这张桌的保留，并标记为待清台。",
     "closeAction": "关台",

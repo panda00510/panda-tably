@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { query } from "./db";
 import { authFile } from "./env";
-import { loseReplies } from "./helpers";
+import { loseReplies, tableCard } from "./helpers";
 import { msg } from "./i18n";
 
 // 负责人定下的几条规则（TASKS.md M17）。
@@ -94,4 +94,36 @@ test("登录过期：提示固定在顶部，并响一声", async ({ page }) => 
     window.scrollTo(0, 2000);
   });
   await expect.poll(async () => (await banner.boundingBox())?.y).toBe(0);
+});
+
+test.describe("超过座位数", () => {
+  test.afterEach(async () => {
+    const mine = `(select id from dining_tables where area_id in (select id from dining_areas where name->>'en' = 'Small'))`;
+    await query(`delete from table_sessions where table_id in ${mine}`); // 会话引用占用，先删
+    await query(`delete from table_blocks where table_id in ${mine}`);
+    await query(`delete from dining_tables where id in ${mine}`);
+    await query(`delete from dining_areas where name->>'en' = 'Small'`);
+  });
+
+  test("开台和换桌都只提醒、不拦", async ({ page }) => {
+    const [area] = await query<{ id: number }>(`insert into dining_areas (brand_id, branch_id, name, sort_order) values (1, $1, '{"en":"Small"}', 998) returning id`, [branchId()]);
+    for (const code of ["ZS1", "ZS2"])
+      await query(`insert into dining_tables (brand_id, branch_id, area_id, code, capacity_min, capacity_max, qr_token) values (1, $1, $2, $3, 1, 2, $4)`, [branchId(), area!.id, code, `e2e-over-${code}`]);
+    const warning = (code: string) => page.getByText(msg("en", "FloorBoard.overSeats", { code, count: 2, party: 3 }));
+
+    await page.goto(`/branch/${branchId()}`);
+    await tableCard(page, "ZS1", "free").getByRole("button", { name: t("FloorBoard.open"), exact: true }).click();
+    const sheet = page.getByRole("dialog");
+    await expect(warning("ZS1")).toHaveCount(0);
+    await sheet.getByRole("button", { name: t("FloorBoard.guestsMore"), exact: true }).click();
+    await expect(warning("ZS1")).toBeVisible();
+    await sheet.getByRole("button", { name: t("FloorBoard.openAction"), exact: true }).click();
+    await expect(tableCard(page, "ZS1", "dining")).toBeVisible();
+
+    await page.getByRole("button", { name: msg("en", "FloorBoard.details", { code: "ZS1" }), exact: true }).click();
+    await sheet.getByRole("button", { name: t("FloorBoard.move"), exact: true }).click();
+    await sheet.getByRole("button", { name: /^ZS2/ }).click();
+    await expect(warning("ZS2")).toBeVisible();
+    await expect(tableCard(page, "ZS2", "dining")).toBeVisible();
+  });
 });
