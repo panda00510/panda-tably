@@ -1,4 +1,5 @@
-import { and, asc, eq, like, lt, lte, notExists, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, asc, eq, inArray, like, lt, lte, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { ANONYMISED_NAME } from "@/lib/anonymised";
@@ -194,14 +195,18 @@ export async function recordProviderStatus(providerMessageId: string, status: Pr
   const rows = await db
     .update(notificationOutbox)
     .set({ providerStatus: sql`CASE WHEN array_position(${order}, ${current}) > array_position(${order}, ${status}::text) THEN ${current} ELSE ${status}::text END` })
-    .where(and(eq(notificationOutbox.brandId, CURRENT_BRAND_ID), eq(notificationOutbox.providerMessageId, providerMessageId)))
+    .where(and(eq(notificationOutbox.brandId, CURRENT_BRAND_ID), inArray(notificationOutbox.providerMessageId, [providerMessageId, hashedMessageId(providerMessageId)])))
     .returning({ id: notificationOutbox.id });
   return rows.length > 0;
 }
 
+/** 匿名化后存的渠道消息编号；和 anonymiseNotificationsByRecipient 里的 SQL 算法一致。 */
+const hashedMessageId = (id: string) => `sha256:${createHash("sha256").update(id).digest("hex")}`;
+
 /**
  * 匿名化某个收件人的通知（M6.3，PDPA）：收件人 → 墓碑号，参数里的客人姓名 → 占位，错误信息里出现过的号码抹掉。
  * 没发出去的（pending）从此不会再发（收件人没了）：直接标成 dead，原因写在 last_error（正在发送中的那一条拦不住，发成功会照实记成 sent）；已发出 / 已死的只清个人信息，状态、次数、时间、渠道回执原样保留。
+ * 渠道消息编号换成哈希：WhatsApp 的编号解开能看到收件人号码；哈希后晚到的回执仍对得上（recordProviderStatus 两种都认）。
  * 返回动了几行。调用方（privacy 模块）在同一个事务里和会员、预订的清理一起调用。
  */
 export async function anonymiseNotificationsByRecipient(exec: Executor, recipient: string, replacementRecipient: string): Promise<number> {
@@ -209,6 +214,7 @@ export async function anonymiseNotificationsByRecipient(exec: Executor, recipien
     .update(notificationOutbox)
     .set({
       recipient: replacementRecipient,
+      providerMessageId: sql`'sha256:' || encode(sha256(convert_to(${notificationOutbox.providerMessageId}, 'UTF8')), 'hex')`,
       params: sql`CASE WHEN ${notificationOutbox.params} ? 'guestName' THEN jsonb_set(${notificationOutbox.params}, '{guestName}', to_jsonb(${ANONYMISED_NAME}::text)) ELSE ${notificationOutbox.params} END`,
       status: sql`CASE WHEN ${notificationOutbox.status} = 'pending' THEN 'dead' ELSE ${notificationOutbox.status} END`,
       lastError: sql`CASE WHEN ${notificationOutbox.status} = 'pending' THEN 'recipient anonymised before delivery' ELSE replace(${notificationOutbox.lastError}, ${recipient}, '') END`,

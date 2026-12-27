@@ -345,6 +345,17 @@ describe("processDueNotifications", () => {
   });
 });
 
+// WhatsApp 的消息编号（wamid）是 base64，解开能看到收件人号码：匿名化后不能原样留着，晚到的回执又得对得上。
+test("匿名化后不留原消息编号（里面带着号码），晚到的回执照样记得上", async () => {
+  const wamid = `wamid.${Buffer.from(`6590001777:${prefix}`).toString("base64")}`;
+  const key = await enqueue({ recipient: "+6590001777" });
+  await processDueNotifications({ adapter: { send: async () => ({ providerMessageId: wamid }) }, now: later(), dedupeKeyPrefix: prefix });
+  await anonymiseNotificationsByRecipient(db, "+6590001777", "anon:1777");
+  expect((await row(key)).providerMessageId).not.toContain(wamid.slice("wamid.".length));
+  expect(await recordProviderStatus(wamid, "delivered")).toBe(true);
+  expect(await row(key)).toMatchObject({ recipient: "anon:1777", status: "sent", providerStatus: "delivered" });
+});
+
 describe("recordProviderStatus", () => {
   test("records the callback status against the delivered message; unknown ids are reported as not found", async () => {
     const key = await enqueue();

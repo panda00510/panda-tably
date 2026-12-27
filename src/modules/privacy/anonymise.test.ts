@@ -198,7 +198,8 @@ describe("anonymiseMemberData", () => {
     for (const row of outbox) expect((row.params as { guestName?: string }).guestName).toBe(ANONYMISED_NAME);
     expect(outbox.filter((r) => r.status === "pending")).toHaveLength(0);
     const sentRow = outbox.find((r) => r.dedupeKey === `reservation:${paidRes.id}:confirmed`)!;
-    expect(sentRow).toMatchObject({ status: "sent", attempts: 2, providerMessageId: `wamid.${suffix}` });
+    // 渠道消息编号换成哈希（原编号里带号码，M29）
+    expect(sentRow).toMatchObject({ status: "sent", attempts: 2, providerMessageId: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) });
     expect(sentRow.lastError).not.toContain(phone.slice(3));
     expect(outbox.filter((r) => r.status === "dead").every((r) => r.lastError === "recipient anonymised before delivery")).toBe(true);
     expect(outbox.filter((r) => r.status === "dead")).toHaveLength(pendingBefore);
