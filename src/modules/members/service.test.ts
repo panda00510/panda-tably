@@ -82,7 +82,7 @@ describe("upsertMember", () => {
     const [other] = await db.insert(members).values({ brandId: OTHER_BRAND, phone, name: "Other brand", locale: "en" }).returning();
     expect(other!.id).not.toBe(mine.id);
     expect((await getMemberByPhone(phone))?.name).toBe("Mine");
-    expect((await listMembers({ query: phone.slice(-6) })).rows.map((r) => r.id)).toEqual([mine.id]); // 别的品牌的不会被列出
+    expect((await listMembers({ query: phone })).rows.map((r) => r.id)).toEqual([mine.id]); // 别的品牌的不会被列出（按完整号码搜：后几位会撞上共享测试库里的旧数据）
     expect(await getMember(other!.id)).toBeNull();
   });
 });
