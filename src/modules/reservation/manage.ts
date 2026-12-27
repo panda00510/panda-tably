@@ -434,8 +434,8 @@ export async function getRescheduleSlots(branchId: number, id: number, date: str
   return staffSlotsOnLocalDay(branchId, date, r.partySize, now, { ignoreReservationId: id, durationMinutes: minutesOf(r) });
 }
 
-/** 这条预订的用餐时长（分钟）。改时间沿用它。 */
-const minutesOf = (r: { startAt: Date; endAt: Date }) => (r.endAt.getTime() - r.startAt.getTime()) / 60_000;
+/** 这条预订的用餐时长（分钟）。员工和客人改时间都沿用它。 */
+export const minutesOf = (r: { startAt: Date; endAt: Date }) => (r.endAt.getTime() - r.startAt.getTime()) / 60_000;
 
 /**
  * 员工口径下，门店本地自然日 date 里某人数能订的起点（取当天和前一个营业日两份，只留落在这个自然日里的；见 getRescheduleSlots）。

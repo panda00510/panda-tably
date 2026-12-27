@@ -124,6 +124,18 @@ describe("changeTimeByGuest", () => {
     expect(await changeTimeByGuest(r.publicCode, at("19:30"), friday)).toMatchObject({ ok: true });
   });
 
+  test("改时间沿用预订原来的用餐时长：之后改了订座规则，可选时段、结束时间和占桌都不变", async () => {
+    const branchId = await setup([2], { durationMinutes: 90 });
+    const r = await book(branchId, at("18:00"));
+    await updateBookingRules(branchId, { ...DEFAULT_BOOKING_RULES, turnoverMinutes: 0, durationMinutes: 60, minLeadMinutes: 0 });
+    // 90 分钟要在 22:00 前吃完，最晚 20:30 开始
+    expect((await getGuestChangeSlots(r.publicCode, "2026-12-18", NOW)).slots.at(-1)).toEqual(at("20:30"));
+    expect(await changeTimeByGuest(r.publicCode, at("21:00"), now)).toEqual({ ok: false, reason: "slot_unavailable" });
+    expect(await changeTimeByGuest(r.publicCode, at("19:00"), now)).toEqual({ ok: true, changed: true });
+    expect((await row(r.id)).endAt).toEqual(at("20:30"));
+    expect((await activeBlocks(branchId)).find((b) => b.refId === r.id)?.during.end).toEqual(at("20:30"));
+  });
+
   test("a taken time leaves the old booking exactly as it was and offers nearby times", async () => {
     const branchId = await setup([2]);
     const mine = await book(branchId, at("18:00"));

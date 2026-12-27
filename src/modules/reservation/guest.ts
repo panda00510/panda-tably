@@ -5,7 +5,7 @@ import { addDays, zonedParts, zonedToUtc } from "@/lib/time";
 import { getBranch, isStillOpen } from "@/modules/branches";
 import { nearestSlots } from "./availability";
 import { ACTIVE, LIMITS, type Reservation } from "./create";
-import { cancelReservation, moveReservation, NoTableLeft } from "./manage";
+import { cancelReservation, minutesOf, moveReservation, NoTableLeft } from "./manage";
 import { getNextAvailableDates } from "./next-dates";
 import { lockPhone } from "./phone-lock";
 import { isPublicCode } from "./public";
@@ -16,7 +16,7 @@ import { findBookableSlot, getBranchAvailability } from "./service";
 /*
  * 客人自助取消 / 改时间（D28）。凭确认页的公开编号操作，不另设密码。
  * 只有 confirmed 且还没到开始时间的预订能动。改时间按新订座的口径校验（营业时间、提前量、可订范围、在线人数、每号每天上限），
- * 占桌仍由数据库排他约束裁决；新时间被占时原预订原样保留。
+ * 但用餐时长沿用预订原来的（规则之后改了也一样，和员工改时间一致）。占桌仍由数据库排他约束裁决；新时间被占时原预订原样保留。
  */
 
 export type GuestResult =
@@ -52,7 +52,7 @@ export async function cancelByGuest(code: string, opts: { now?: Date } = {}): Pr
 export async function getGuestChangeSlots(code: string, date: string, now = new Date()): Promise<{ slots: Date[]; nextDates: string[] }> {
   const r = await findByCode(code);
   if (!r || locked(r, now) || r.guestChanges >= MAX_GUEST_CHANGES) return { slots: [], nextDates: [] };
-  const all = await getBranchAvailability(r.branchId, date, r.partySize, now, { ignoreReservationId: r.id });
+  const all = await getBranchAvailability(r.branchId, date, r.partySize, now, { ignoreReservationId: r.id, durationMinutes: minutesOf(r) });
   const slots = all.filter((s) => s.getTime() !== r.startAt.getTime());
   const nextDates = slots.length === 0 ? await getNextAvailableDates(r.branchId, date, r.partySize, { now, moving: r }) : [];
   return { slots, nextDates };
@@ -77,7 +77,8 @@ export async function changeTimeByGuest(code: string, newStartAt: Date, opts: { 
   const branch = await getBranch(r0.branchId);
   if (!branch?.isActive) return no("slot_unavailable");
   const tz = branch.timezone;
-  const found = await findBookableSlot(r0.branchId, tz, newStartAt, r0.partySize, now);
+  const durationMinutes = minutesOf(r0);
+  const found = await findBookableSlot(r0.branchId, tz, newStartAt, r0.partySize, now, { durationMinutes });
   if (!found) return no("slot_unavailable");
   const { date, ctx } = found;
   const localDate = (instant: Date) => zonedParts(instant, tz).date;
@@ -89,7 +90,7 @@ export async function changeTimeByGuest(code: string, newStartAt: Date, opts: { 
       if (!r) return no("not_found");
       const late = settled(r);
       if (late) return late;
-      const endAt = new Date(newStartAt.getTime() + ctx.rules.durationMinutes * 60_000);
+      const endAt = new Date(newStartAt.getTime() + durationMinutes * 60_000);
       if (!(await isStillOpen(tx, r.branchId, date, { start: newStartAt, end: endAt }))) return no("slot_unavailable");
 
       // 挪到另一天时，那天的「每号每店上限」和新订座一样算。
@@ -116,7 +117,7 @@ export async function changeTimeByGuest(code: string, newStartAt: Date, opts: { 
         branch,
         tables: ctx.tables,
         startAt: newStartAt,
-        durationMs: ctx.rules.durationMinutes * 60_000,
+        durationMs: durationMinutes * 60_000,
         turnoverMs: ctx.rules.turnoverMinutes * 60_000,
         guestChanges: r.guestChanges + 1,
       });
@@ -124,7 +125,7 @@ export async function changeTimeByGuest(code: string, newStartAt: Date, opts: { 
     });
   } catch (e) {
     if (!(e instanceof NoTableLeft)) throw e;
-    const next = await getBranchAvailability(r0.branchId, date, r0.partySize, now, { ignoreReservationId: r0.id });
+    const next = await getBranchAvailability(r0.branchId, date, r0.partySize, now, { ignoreReservationId: r0.id, durationMinutes });
     return { ok: false, reason: "slot_taken", alternatives: nearestSlots(next.filter((s) => s.getTime() !== r0.startAt.getTime()), newStartAt) };
   }
 }
