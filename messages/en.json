@@ -728,7 +728,8 @@
       "layoutFull": "The floor plan has no free spot left.",
       "tooSmall": "{count, plural, one {# unfinished booking on this table is} other {# unfinished bookings on this table are}} larger than the new max (earliest {time}). Change their table on the Reservations page first.",
       "hasUpcoming": "This table has a booking or seated party that hasn't ended. Cancel or finish it first.",
-      "hasLiveSession": "A party is seated at this table, or it still needs clearing. Close and clear it before archiving."
+      "hasLiveSession": "A party is seated at this table, or it still needs clearing. Close and clear it before archiving.",
+      "archived": "This table was just archived, so nothing was saved. Restore it first to change it."
     },
     "seatsUnit": "seats"
   },

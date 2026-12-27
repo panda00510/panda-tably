@@ -113,6 +113,20 @@ test.describe("桌台设置", () => {
     await page.getByRole("button", { name: t("TablesEditor.save"), exact: true }).click();
     await expect.poll(() => query("select capacity_max from dining_tables where code = 'ZQ2'")).toEqual([{ capacity_max: 6 }]);
   });
+
+  test("面板开着时同事归档了这张桌：这边保存不进去，并说明原因", async ({ page }) => {
+    const [area] = await query<{ id: number }>(`insert into dining_areas (brand_id, branch_id, name, sort_order) values (1, $1, '{"en":"Overlap"}', 999) returning id`, [branchId()]);
+    await query(`insert into dining_tables (brand_id, branch_id, area_id, code, capacity_min, capacity_max, qr_token, pos_x, pos_y) values (1, $1, $2, 'ZQ3', 1, 4, 'e2e-archived-token', 0, 0)`, [branchId(), area!.id]);
+    await page.goto(`/branch/${branchId()}/settings/tables`);
+    await page.getByRole("tab", { name: /^Overlap/ }).click();
+    await page.getByRole("button", { name: /(^|[^A-Za-z0-9])ZQ3(?![0-9])/ }).first().click();
+    await page.getByLabel(t("TablesEditor.code"), { exact: true }).fill("ZQ4");
+
+    await query("update dining_tables set is_active = false, pos_x = null, pos_y = null where code = 'ZQ3'"); // 「同事」归档了
+    await page.getByRole("button", { name: t("TablesEditor.save"), exact: true }).click();
+    await expect(page.getByText(t("TablesEditor.errors.archived"))).toBeVisible();
+    expect(await query("select code from dining_tables where area_id = $1", [area!.id])).toEqual([{ code: "ZQ3" }]);
+  });
 });
 
 test("登录过期：提示固定在顶部，并响一声", async ({ page }) => {

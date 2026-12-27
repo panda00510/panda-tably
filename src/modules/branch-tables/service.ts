@@ -52,6 +52,12 @@ export class TableHasLiveSessionError extends Error {
     super(`Table ${id} has a live session (${state})`);
   }
 }
+/** 编辑面板开着时别人把这张桌归档了：改动不写进已归档的桌，让改的人知道。 */
+export class TableArchivedError extends Error {
+  constructor(id: number) {
+    super(`Table ${id} has been archived`);
+  }
+}
 /** 这张桌上还有没结束、人数超过新容量的预订，不能改小（D45）。预订属于 reservation，由它的 updateTableGuarded 检查后抛出。 */
 export class TableTooSmallError extends Error {
   constructor(
@@ -248,6 +254,7 @@ export async function updateTable(
         .where(and(brandTables, eq(diningTables.branchId, branchId), eq(diningTables.id, id)))
         .for("update");
       if (!current) return null;
+      if (opened && !current.isActive) throw new TableArchivedError(id);
       const keep = <K extends keyof typeof data>(k: K) => (opened && data[k] === opened[k] ? current[k] : data[k]);
       // 合起来再校验一遍：两人各改一头容量时可能变成最少大于最多。
       const next = tableInput.parse({ areaId: keep("areaId"), code: keep("code"), capacityMin: keep("capacityMin"), capacityMax: keep("capacityMax") });
