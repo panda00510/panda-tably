@@ -1,5 +1,6 @@
 import { localize } from "@/i18n/localized-text";
 import type { Locale } from "@/i18n/routing";
+import { db } from "@/lib/db";
 import { requireRole } from "@/modules/auth";
 import { getChargeTotalsByBranch, getPaidSessionIds, getRevenueByBranchDay } from "@/modules/billing";
 import { countActiveTablesByBranch } from "@/modules/branch-tables";
@@ -20,9 +21,12 @@ export async function getDashboard(range: DateRange, locale: Locale, now = new D
   const windows = (
     await Promise.all(branches.map(async (b) => (await getBusinessDays(b, range.from, range.to)).map((d) => ({ branchId: b.id, timeZone: b.timezone, ...d }))))
   ).flat();
-  const [revenue, charges, bookings, sessions, tables, dishes] = await Promise.all([
-    getRevenueByBranchDay(windows),
-    getChargeTotalsByBranch(windows),
+  const [{ revenue, charges }, bookings, sessions, tables, dishes] = await Promise.all([
+    // 营业额和费用分项在同一个只读快照里读（和日结一样）：读到一半有人收款，两边不会对不上。
+    db.transaction(async (tx) => ({ revenue: await getRevenueByBranchDay(windows, tx), charges: await getChargeTotalsByBranch(windows, tx) }), {
+      isolationLevel: "repeatable read",
+      accessMode: "read only",
+    }),
     getBookingStatsByBranchDay(windows, now),
     getSessionStatsByBranchDay(windows),
     countActiveTablesByBranch(),

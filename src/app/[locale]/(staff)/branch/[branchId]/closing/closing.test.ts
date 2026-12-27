@@ -33,6 +33,12 @@ vi.mock("next/navigation", async (original) => ({
     throw new Error("NEXT_FORBIDDEN");
   },
 }));
+// 只为在看板读到一半时插一笔收款（M23），平时原样调用。
+vi.mock("@/modules/billing", async (original) => {
+  const m = await original<typeof import("@/modules/billing")>();
+  return { ...m, getChargeTotalsByBranch: vi.fn(m.getChargeTotalsByBranch) };
+});
+const { getChargeTotalsByBranch } = await import("@/modules/billing");
 const { loadClosing } = await import("./load");
 const { closingCsv, closingRows, CLOSING_LABELS } = await import("./export");
 const { getDashboard } = await import("../../../hq/_dashboard/dashboard");
@@ -311,6 +317,32 @@ describe("日结读到一半有人收款（M22）", () => {
     } finally {
       await blocker.query("rollback").catch(() => {});
       blocker.release();
+    }
+  });
+});
+
+describe("总部看板读到一半有人收款（M23）", () => {
+  test("营业额和费用分项是同一时刻的数", async () => {
+    const day = "2026-04-08";
+    const b = await newBranch();
+    const first = await table(b);
+    await pay(b, first.sessionId, "cash", sgt(day, "20:00:00"));
+    const second = await table(b);
+    const bill = await generateBill(b.id, second.sessionId);
+    session.token = admin.token;
+    const real = vi.mocked(getChargeTotalsByBranch).getMockImplementation()!;
+    const client = await pool.connect(); // 看板的事务里不能再向连接池要连接，先借好
+    try {
+      vi.mocked(getChargeTotalsByBranch).mockImplementationOnce(async (...args) => {
+        await new Promise((r) => setTimeout(r, 300)); // 营业额那条查询先跑完
+        await client.query("update bills set status = 'paid', payment_method = 'cash', paid_at = $2 where id = $1", [bill.id, sgt(day, "20:30:00")]);
+        return real(...args);
+      });
+      const data = await getDashboard(resolveRange({ range: "custom", from: day, to: day }, day), "en");
+      const m = data.branches.find((x) => x.branch.id === b.id)!.metrics;
+      expect(m.charges.reduce((sum, c) => sum + c.amountCents, 0)).toBe(m.revenueCents - m.subtotalCents);
+    } finally {
+      client.release();
     }
   });
 });

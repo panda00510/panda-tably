@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { localDay, windowsTable, withinWindows, type BranchWindow } from "@/lib/stats-window";
+import type { Executor } from "@/modules/branch-tables";
 import { bills } from "./schema";
 
 /*
@@ -22,8 +23,8 @@ export type DailyRevenue = {
 };
 
 /** 各店各日已付账单的小计与实收。走 (branch_id, paid_at) 部分索引，一条 GROUP BY。 */
-export async function getRevenueByBranchDay(windows: BranchWindow[]): Promise<DailyRevenue[]> {
-  const { rows } = await db.execute<DailyRevenue>(sql`
+export async function getRevenueByBranchDay(windows: BranchWindow[], exec: Executor = db): Promise<DailyRevenue[]> {
+  const { rows } = await exec.execute<DailyRevenue>(sql`
     SELECT b.branch_id AS "branchId", ${localDay(sql`b.paid_at`)} AS day, count(*)::int AS bills,
            sum(b.subtotal_cents)::int AS "subtotalCents", sum(b.total_cents)::int AS "totalCents"
     FROM ${bills} b
@@ -40,8 +41,8 @@ export type ChargeTotal = { branchId: number; name: string; amountCents: number 
  * 各店已付账单里每一项费用（Service Charge、GST……）的合计。费用名是门店税费规则里的名字（可配置），所以按名字分组，不硬编码「GST」。
  * 展开账单快照 jsonb 里的 charges，同一范围内规则改过名会分成两项，这是快照语义的必然结果。
  */
-export async function getChargeTotalsByBranch(windows: BranchWindow[]): Promise<ChargeTotal[]> {
-  const { rows } = await db.execute<ChargeTotal>(sql`
+export async function getChargeTotalsByBranch(windows: BranchWindow[], exec: Executor = db): Promise<ChargeTotal[]> {
+  const { rows } = await exec.execute<ChargeTotal>(sql`
     SELECT b.branch_id AS "branchId", c ->> 'name' AS name, sum((c ->> 'amountCents')::bigint)::int AS "amountCents"
     FROM ${bills} b
     JOIN ${windowsTable(windows)} ON w.branch_id = b.branch_id AND b.paid_at >= w.from_at AND b.paid_at < w.to_at
