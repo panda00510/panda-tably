@@ -309,3 +309,17 @@ test.describe("代点发送途中关掉面板", () => {
     expect(await panel.getByText("R1").count()).toBe(0);
   });
 });
+
+test("面板关闭动画期间，里面的按钮点不动", async ({ page }) => {
+  await page.goto(`/branch/${branchId()}/reservations`);
+  await page.getByRole("button", { name: t("Reservations.newBooking"), exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  const close = sheet.getByRole("button", { name: t("Reservations.closePanel") });
+  const clickable = () => close.evaluate((el) => getComputedStyle(el).pointerEvents);
+  await expect(close).toBeVisible();
+  expect(await clickable()).toBe("auto");
+  await page.addStyleTag({ content: "[data-slot=sheet-content]{transition-duration:5s !important}" }); // 把关闭动画放慢，好在中途看
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveAttribute("data-ending-style", "");
+  expect(await clickable()).toBe("none");
+});
