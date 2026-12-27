@@ -414,7 +414,6 @@ describe("anonymiseMemberData", () => {
     const targetPhone = nextPhone();
     const otherPhone = nextPhone();
     await book(branchId, "18:00", { phone: targetPhone, guestName: "Target" });
-    const member = (await getMemberByPhone(targetPhone))!;
     ok(await cancelReservation(branchId, (await rowsOf(targetPhone))[0]!.id, { now: NOW }));
     const live = await book(branchId, "20:00", { phone: otherPhone, guestName: "Live Guest" });
 

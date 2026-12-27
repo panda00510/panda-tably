@@ -13,7 +13,7 @@ import type { Locale } from "@/i18n/routing";
 import { isSignedOut } from "@/lib/post-json";
 import { cn } from "@/lib/utils";
 import type { Floor, UnservedBatch } from "@/modules/branch-tables";
-import type { BillActions, BillError, BillPayResult, BillView } from "../bill-types";
+import type { BillActions, BillError, BillLoadResult, BillPayResult, BillView } from "../bill-types";
 import { PAYMENT_METHODS, type PaymentMethod } from "../bill-types";
 
 const methodIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, card: CreditCard, other: Wallet };
