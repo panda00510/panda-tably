@@ -10,6 +10,7 @@ export {
   createTable,
   deleteArea,
   extendBlockEnd,
+  extendBlockStart,
   generateQrToken,
   getActiveBlockByRef,
   getBlock,

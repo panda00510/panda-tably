@@ -7,6 +7,7 @@ import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { addDays, zonedParts } from "@/lib/time";
 import {
   createBlock,
+  extendBlockStart,
   getActiveBlockByRef,
   listAreas,
   listBlocks,
@@ -543,13 +544,8 @@ export async function seatReservation(branchId: number, id: number, opts: { now?
 
       const block = await getActiveBlockByRef(branchId, "reservation", id, tx);
       if (!block) return reject("no_table");
-      if (now < block.during.start) {
-        // 先锁桌台行再查提前入座空档里的冲突（与 createBlock 同一把锁，加锁顺序：预订行 → 桌台行），
-        // 避免查完空档到开台之间被同时进来的预订插进同一张桌。
-        if (!(await lockTable(tx, block.tableId))) return reject("no_table");
-        const clash = (await listBlocks(branchId, { start: now, end: block.during.start }, {}, tx)).some((b) => b.tableId === block.tableId && b.id !== block.id);
-        if (clash) return reject("table_taken");
-      }
+      // 提前入座：占用从这一刻算起，[现在, 原开始时间) 这段别人也订不进来。空档里已经有别人的占用（排他约束拒绝）就不能入座。
+      if (now < block.during.start && !(await extendBlockStart(branchId, block.id, now, tx))) return reject("no_table");
 
       const session = await openTable(branchId, { tableId: block.tableId, blockId: block.id, partySize: r.partySize, openedBy: opts.openedBy ?? null }, now, tx);
       const [row] = await tx.update(reservations).set({ status: "seated", sessionId: session.id }).where(eq(reservations.id, id)).returning();
@@ -557,6 +553,7 @@ export async function seatReservation(branchId: number, id: number, opts: { now?
     });
   } catch (e) {
     if (e instanceof TableInUseError) return { ok: false, reason: "table_in_use", state: e.state };
+    if (e instanceof TableSlotTakenError) return reject("table_taken");
     if (e instanceof TableNotFoundError || e instanceof BlockNotUsableError) return reject("no_table");
     throw e;
   }

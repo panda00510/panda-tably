@@ -455,16 +455,16 @@ export async function createBlock(input: z.input<typeof blockInput>, exec: Execu
 }
 
 /**
- * 把一条 active 占用的结束时间改成 newEnd（延长用餐，D9）。开始时间不变；同样的 24 小时上限和半开区间校验。
- * 先锁桌台行（和 createBlock 同一把锁，同桌的占用改动排队），再 UPDATE：撞上后面的预订占用时数据库排他约束拒绝，抛 TableSlotTakenError，原占用不变。
+ * 改一条 active 占用的起点或终点（另一头不变）；同样的 24 小时上限和半开区间校验。
+ * 先锁桌台行（和 createBlock 同一把锁，同桌的占用改动排队），再 UPDATE：撞上同桌别的占用时数据库排他约束拒绝，抛 TableSlotTakenError，原占用不变。
  * 占用不存在、不属于本店或已释放返回 null。
  */
-export async function extendBlockEnd(branchId: number, blockId: number, newEnd: Date, exec: Executor = db): Promise<TableBlock | null> {
+async function resizeBlock(branchId: number, blockId: number, change: { start?: Date; end?: Date }, exec: Executor): Promise<TableBlock | null> {
   try {
     return await exec.transaction(async (tx) => {
       const block = await getBlock(branchId, blockId, tx);
       if (!block?.active) return null;
-      const { start, end } = blockInput.parse({ tableId: block.tableId, start: block.during.start, end: newEnd, source: block.source, refId: block.refId });
+      const { start, end } = blockInput.parse({ tableId: block.tableId, ...block.during, ...change, source: block.source, refId: block.refId });
       await tx.select({ id: diningTables.id }).from(diningTables).where(eq(diningTables.id, block.tableId)).for("no key update");
       const [row] = await tx
         .update(tableBlocks)
@@ -478,6 +478,13 @@ export async function extendBlockEnd(branchId: number, blockId: number, newEnd: 
     throw e;
   }
 }
+
+/** 延长用餐（D9）：把占用的结束时间改成 newEnd。见 resizeBlock。 */
+export const extendBlockEnd = (branchId: number, blockId: number, newEnd: Date, exec: Executor = db) => resizeBlock(branchId, blockId, { end: newEnd }, exec);
+
+/** 提前入座：把占用的起点提前到 newStart（实际入座时刻）。见 resizeBlock。 */
+export const extendBlockStart = (branchId: number, blockId: number, newStart: Date, exec: Executor = db) =>
+  resizeBlock(branchId, blockId, { start: newStart }, exec);
 
 /** 释放占用（取消预订、结账清台）：保留记录，active 置 false，时段立刻可以再订。重复调用没有副作用。传外层事务时一起提交 / 回滚。 */
 export async function releaseBlock(id: number, exec: Executor = db): Promise<boolean> {

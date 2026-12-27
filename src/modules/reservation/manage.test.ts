@@ -669,3 +669,84 @@ describe("early seatReservation lock order", () => {
     expect(await liveSessions(b2.tables[0]!.id)).toHaveLength(0);
   });
 });
+
+describe("提前入座：占用从入座那一刻算起", () => {
+  const tryBook = (branchId: number, startAt: Date) =>
+    createReservation({ branchId, startAt, partySize: 2, guestName: "Late Booker", phone: nextPhone(), locale: "en", idempotencyKey: nextKey() }, { now: NOW });
+  const during = async (branchId: number, id: number) => (await blockOf(branchId, id))!.during;
+  const sleep = () => new Promise((r) => setTimeout(r, 200));
+
+  test("原定时间之前的空档订不进这张桌了；不重叠的更早时段照常能订", async () => {
+    const { branchId } = await setup([2]);
+    const r = await book(branchId, "20:00");
+    succeeded(await seatReservation(branchId, r.reservation.id, { now: at("19:15") }));
+    expect(await during(branchId, r.reservation.id)).toEqual({ start: at("19:15"), end: at("21:00") });
+    expect((await tryBook(branchId, at("18:30"))).ok).toBe(false); // [18:30, 19:30) 碰到 19:15 起的占用
+    expect((await tryBook(branchId, at("18:00"))).ok).toBe(true);
+  });
+
+  test.each(["seat", "book"] as const)("入座和订座同时抢空档，%s 先排上队：恰好一边成", async (first) => {
+    const { branchId, tables } = await setup([2]);
+    const r = await book(branchId, "19:00");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    const holder = db.transaction(async (tx) => {
+      await tx.select({ id: diningTables.id }).from(diningTables).where(eq(diningTables.id, tables[0]!.id)).for("no key update");
+      locked();
+      await gate;
+    });
+    await holding;
+    const seat = () => seatReservation(branchId, r.reservation.id, { now: at("18:15") });
+    const grab = () => tryBook(branchId, at("18:00"));
+    const winner = (first === "seat" ? seat : grab)();
+    await sleep();
+    const loser = (first === "seat" ? grab : seat)();
+    await sleep();
+    release();
+    await holder;
+    expect([(await winner).ok, (await loser).ok]).toEqual([true, false]);
+  });
+
+  test("改桌：先改桌再提前入座，空档跟着新桌走；入座后再换桌，离开的桌放出来", async () => {
+    const { branchId, tables } = await setup([2, 2, 2]);
+    const r = await book(branchId, "19:00");
+    const id = r.reservation.id;
+    succeeded(await changeReservationTable(branchId, id, tables[1]!.id));
+    succeeded(await seatReservation(branchId, id, { now: at("18:15") }));
+    expect(await blockOf(branchId, id)).toMatchObject({ tableId: tables[1]!.id, during: { start: at("18:15"), end: at("20:00") } });
+
+    const [session] = await liveSessions(tables[1]!.id);
+    await moveSession(branchId, session!.id, tables[2]!.id, at("18:20"));
+    expect(await blockOf(branchId, id)).toMatchObject({ tableId: tables[2]!.id, during: { start: at("18:20"), end: at("20:00") } });
+    // T1、T2 空着，T3 从 18:20 占着：18:30 正好能订两单。
+    expect([(await tryBook(branchId, at("18:30"))).ok, (await tryBook(branchId, at("18:30"))).ok, (await tryBook(branchId, at("18:30"))).ok]).toEqual([true, true, false]);
+  });
+
+  test("撤销：入座没成整笔回滚，占用还是原定时段；入座后关台，空档和原时段都放出来", async () => {
+    const { branchId, tables } = await setup([2]);
+    const r = await book(branchId, "19:00");
+    const id = r.reservation.id;
+    const walkIn = await openTable(branchId, { tableId: tables[0]!.id, durationMinutes: 30 }, at("17:00")); // 超时还没走
+    expect(reasonOf(await seatReservation(branchId, id, { now: at("18:15") }))).toBe("table_in_use");
+    expect(await during(branchId, id)).toEqual({ start: at("19:00"), end: at("20:00") });
+
+    await closeSession(branchId, walkIn.id, at("18:16"));
+    await clearSession(branchId, walkIn.id, at("18:17"));
+    const seated = succeeded(await seatReservation(branchId, id, { now: at("18:20") }));
+    await closeSession(branchId, seated.reservation.sessionId!, at("18:25"));
+    expect((await tryBook(branchId, at("18:30"))).ok).toBe(true);
+  });
+
+  test("跨午夜：零点的订座 23:15 提前入座，占用从前一天 23:15 起", async () => {
+    const { branchId } = await setup([2], {}, { weekday: 5, opensAt: "18:00", closesAt: "02:00" });
+    const r = await book(branchId, "00:00", { startAt: at("00:00", "2026-12-19") });
+    succeeded(await seatReservation(branchId, r.reservation.id, { now: at("23:15") }));
+    expect(await during(branchId, r.reservation.id)).toEqual({ start: at("23:15"), end: at("01:00", "2026-12-19") });
+    expect((await tryBook(branchId, at("23:00"))).ok).toBe(false);
+    expect((await tryBook(branchId, at("22:00"))).ok).toBe(true);
+    expect((await listReservationsOnDate(branchId, DAY)).find((x) => x.id === r.reservation.id)?.table?.code).toBe("T1");
+  });
+});
+
