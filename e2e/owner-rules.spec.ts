@@ -313,13 +313,19 @@ test.describe("代点发送途中关掉面板", () => {
 test("面板关闭动画期间，里面的按钮点不动", async ({ page }) => {
   await page.goto(`/branch/${branchId()}/reservations`);
   await page.getByRole("button", { name: t("Reservations.newBooking"), exact: true }).click();
-  const sheet = page.getByRole("dialog");
-  const close = sheet.getByRole("button", { name: t("Reservations.closePanel") });
-  const clickable = () => close.evaluate((el) => getComputedStyle(el).pointerEvents);
-  await expect(close).toBeVisible();
-  expect(await clickable()).toBe("auto");
-  await page.addStyleTag({ content: "[data-slot=sheet-content]{transition-duration:5s !important}" }); // 把关闭动画放慢，好在中途看
+  // 按 data-slot 找、一次读全：关闭途中的面板按角色查时有时无。
+  const state = () =>
+    page.locator("[data-slot=sheet-close]").evaluate((el) => {
+      const panel = el.closest("[data-slot=sheet-content]")!;
+      return {
+        closing: panel.hasAttribute("data-ending-style"),
+        opening: panel.hasAttribute("data-starting-style") || panel.getAnimations().length > 0,
+        pointer: getComputedStyle(el).pointerEvents,
+      };
+    });
+  // 要等打开动画走完再关：中途反向时浏览器按已走的进度缩短过渡，面板几乎立刻就卸掉了。
+  await expect.poll(state).toEqual({ closing: false, opening: false, pointer: "auto" });
+  await page.addStyleTag({ content: "[data-slot=sheet-content]{transition-duration:30s !important}" }); // 把关闭动画放慢，好在中途看
   await page.keyboard.press("Escape");
-  await expect(sheet).toHaveAttribute("data-ending-style", "");
-  expect(await clickable()).toBe("none");
+  await expect.poll(state).toMatchObject({ closing: true, pointer: "none" });
 });
