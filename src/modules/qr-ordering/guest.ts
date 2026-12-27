@@ -1,5 +1,6 @@
 import { and, eq, gte, or } from "drizzle-orm";
 import { z } from "zod";
+import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { dbId, textInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { createRateLimiter } from "@/lib/rate-limit";
@@ -216,6 +217,7 @@ export async function getEndedVisit(token: unknown, sessionKey: unknown, now = n
     .from(tableSessions)
     .where(
       and(
+        eq(tableSessions.brandId, CURRENT_BRAND_ID),
         eq(tableSessions.branchId, table.branchId),
         eq(tableSessions.guestKey, key.data),
         // guest_key 没有索引：先收窄到还开着的和刚关的（各有索引），不扫这家店的全部历史。

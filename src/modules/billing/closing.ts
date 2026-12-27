@@ -24,7 +24,11 @@ export async function listPaidBills(branchId: number, from: Date, to: Date): Pro
 
 export async function listMethodChanges(billIds: number[]) {
   if (billIds.length === 0) return [];
-  return db.select().from(billMethodChanges).where(inArray(billMethodChanges.billId, billIds)).orderBy(asc(billMethodChanges.id));
+  return db
+    .select()
+    .from(billMethodChanges)
+    .where(and(eq(billMethodChanges.brandId, CURRENT_BRAND_ID), inArray(billMethodChanges.billId, billIds)))
+    .orderBy(asc(billMethodChanges.id));
 }
 
 const paid = alias(bills, "paid_bill");
@@ -50,8 +54,8 @@ export async function listUnpaidClosures(branchId: number, from: Date, to: Date)
 export async function settledSessionIds(sessionIds: number[]): Promise<Set<number>> {
   if (sessionIds.length === 0) return new Set();
   const rows = await Promise.all([
-    db.select({ id: bills.sessionId }).from(bills).where(and(eq(bills.status, "paid"), inArray(bills.sessionId, sessionIds))),
-    db.select({ id: unpaidClosures.sessionId }).from(unpaidClosures).where(inArray(unpaidClosures.sessionId, sessionIds)),
+    db.select({ id: bills.sessionId }).from(bills).where(and(eq(bills.brandId, CURRENT_BRAND_ID), eq(bills.status, "paid"), inArray(bills.sessionId, sessionIds))),
+    db.select({ id: unpaidClosures.sessionId }).from(unpaidClosures).where(and(eq(unpaidClosures.brandId, CURRENT_BRAND_ID), inArray(unpaidClosures.sessionId, sessionIds))),
   ]);
   return new Set(rows.flat().map((r) => r.id));
 }

@@ -232,13 +232,14 @@ export async function correctPaymentMethod(
       .for("update");
     if (!bill) return { ok: false, reason: "not_found" };
     const [prior] = await tx
-      .select({ id: billMethodChanges.id })
+      .select({ from: billMethodChanges.fromMethod, to: billMethodChanges.toMethod })
       .from(billMethodChanges)
       .where(and(eq(billMethodChanges.billId, billId), eq(billMethodChanges.requestKey, requestKey)));
-    if (prior) return { ok: true, replayed: true };
+    // 同一个 key 换了内容不是重试：当成「已被改过」，不能回成功让页面以为改成了新的方式。
+    if (prior) return prior.from === from && prior.to === to ? { ok: true, replayed: true } : { ok: false, reason: "changed" };
     if (bill.paidAt! < today.from || bill.paidAt! >= today.to) return { ok: false, reason: "not_today" };
     if (bill.paymentMethod !== from) return { ok: false, reason: "changed" };
-    await tx.insert(billMethodChanges).values({ billId, fromMethod: from, toMethod: to, changedBy, changedAt: now, requestKey });
+    await tx.insert(billMethodChanges).values({ brandId: CURRENT_BRAND_ID, billId, fromMethod: from, toMethod: to, changedBy, changedAt: now, requestKey });
     await tx.update(bills).set({ paymentMethod: to, updatedAt: now }).where(eq(bills.id, billId));
     return { ok: true, replayed: false };
   });

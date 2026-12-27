@@ -179,3 +179,20 @@ describe("an old page after the party moved tables (D41)", () => {
     expect(await getEndedVisit(other.token, session.guestKey)).toBeNull();
   });
 });
+
+describe("品牌隔离", () => {
+  test("别家品牌的呼叫和用餐：读不到，也动不了", async () => {
+    const { branchId, session, token } = await setup();
+    await setServiceRequest(session.id, "water", true);
+    const [asked] = await db.update(serviceRequests).set({ brandId: 2 }).where(eq(serviceRequests.sessionId, session.id)).returning();
+    expect(await listGuestRequests(session.id)).toEqual([]);
+    await expect(resolveRequest(branchId, asked!.id, null)).rejects.toBeInstanceOf(RequestNotFoundError);
+
+    await db.update(tableSessions).set({ brandId: 2 }).where(eq(tableSessions.id, session.id));
+    await expect(setServiceRequest(session.id, "water", false)).rejects.toThrow();
+    await db.update(tableSessions).set({ status: "closed", closedAt: new Date() }).where(eq(tableSessions.id, session.id));
+    expect(await getEndedVisit(token, session.guestKey)).toBeNull();
+    const [after] = await db.select().from(serviceRequests).where(eq(serviceRequests.id, asked!.id));
+    expect(after!.resolvedAt).toBeNull();
+  });
+});

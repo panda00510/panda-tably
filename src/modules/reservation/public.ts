@@ -33,7 +33,10 @@ export type PublicReservation = {
 /** 按公开编号取预订；格式不对（不查库）、不存在都返回 null——对外没有区别。 */
 export async function getReservationByPublicCode(code: string): Promise<PublicReservation | null> {
   if (!isPublicCode(code)) return null;
-  const [row] = await db.select().from(reservations).where(eq(reservations.publicCode, code));
+  const [row] = await db
+    .select()
+    .from(reservations)
+    .where(and(eq(reservations.brandId, CURRENT_BRAND_ID), eq(reservations.publicCode, code)));
   if (!row) return null;
   const branch = await getBranch(row.branchId);
   if (!branch) return null;

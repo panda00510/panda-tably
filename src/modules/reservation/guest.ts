@@ -30,7 +30,10 @@ const no = (reason: Exclude<Reason, "slot_taken">): GuestResult => ({ ok: false,
 
 async function findByCode(code: string): Promise<Reservation | null> {
   if (!isPublicCode(code)) return null;
-  const [row] = await db.select().from(reservations).where(eq(reservations.publicCode, code));
+  const [row] = await db
+    .select()
+    .from(reservations)
+    .where(and(eq(reservations.brandId, CURRENT_BRAND_ID), eq(reservations.publicCode, code)));
   return row ?? null;
 }
 

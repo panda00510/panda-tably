@@ -51,7 +51,11 @@ export async function setServiceRequest(sessionId: number, kind: ServiceKind, on
 
 /** 客人看到的：每种只看最新一条。撤回的、清掉的、处理很久的不出现。 */
 export async function listGuestRequests(sessionId: number, now = new Date()): Promise<GuestRequest[]> {
-  const rows = await db.select().from(serviceRequests).where(eq(serviceRequests.sessionId, sessionId)).orderBy(desc(serviceRequests.id));
+  const rows = await db
+    .select()
+    .from(serviceRequests)
+    .where(and(eq(serviceRequests.brandId, CURRENT_BRAND_ID), eq(serviceRequests.sessionId, sessionId)))
+    .orderBy(desc(serviceRequests.id));
   const latest = new Map<ServiceKind, (typeof rows)[number]>();
   for (const r of rows) if (!latest.has(r.kind)) latest.set(r.kind, r);
   return [...latest.values()].flatMap((r): GuestRequest[] => {

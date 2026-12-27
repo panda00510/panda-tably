@@ -8,8 +8,9 @@ import { orderBatches, tableSessions } from "@/modules/qr-ordering/schema"; // e
 import { createArea, createTable } from "@/modules/branch-tables";
 import { createCategory, createItem, updateItem } from "@/modules/hq-menu";
 import { addCartLine, clearSession, closeSession, listLiveSessions, openTable, SessionClosedError, SessionNotFoundError, SessionStateError, submitCart } from "@/modules/qr-ordering";
-import { bills, taxRules } from "./schema";
-import { calculateBill, closeWithoutPayment, DEFAULT_TAX_RULES, generateBill, getBill, getTaxRules, hasUnpaidOrders, listTaxRules, markBillPaid, MissingTaxRulesError, replaceTaxRules, seedDefaultTaxRules } from "./index";
+import { listMethodChanges, settledSessionIds } from "./closing";
+import { billMethodChanges, bills, taxRules } from "./schema";
+import { calculateBill, closeWithoutPayment, correctPaymentMethod, DEFAULT_TAX_RULES, generateBill, getBill, getTaxRules, hasUnpaidOrders, listTaxRules, markBillPaid, MissingTaxRulesError, replaceTaxRules, seedDefaultTaxRules } from "./index";
 
 // 测试库在各测试文件间共享：只建、只删自己的数据。
 const suffix = Math.random().toString(36).slice(2, 8);
@@ -29,6 +30,8 @@ beforeAll(async () => {
 afterAll(async () => {
   if (branchIds.length) {
     const sessions = await db.select({ id: tableSessions.id }).from(tableSessions).where(inArray(tableSessions.branchId, branchIds));
+    const made = await db.select({ id: bills.id }).from(bills).where(inArray(bills.branchId, branchIds));
+    if (made.length) await db.delete(billMethodChanges).where(inArray(billMethodChanges.billId, made.map((b) => b.id)));
     await db.delete(bills).where(inArray(bills.branchId, branchIds));
     if (sessions.length) await db.delete(orderBatches).where(inArray(orderBatches.sessionId, sessions.map((s) => s.id)));
     await db.delete(tableSessions).where(inArray(tableSessions.branchId, branchIds));
@@ -382,5 +385,38 @@ describe("tax rules", () => {
     await expect(db.insert(bills).values({ ...base, paymentMethod: "cash" })).rejects.toThrow(); // 未付不能带方式
     await db.insert(bills).values(base);
     await expect(db.insert(bills).values(base)).rejects.toThrow(); // 一个会话一张账单
+  });
+});
+
+describe("品牌隔离", () => {
+  test("别家品牌的账单：日结的改付记录和已结名单里读不到，也改不了付款方式", async () => {
+    const { branchId, area } = await newBranch();
+    const { session } = await seat(branchId, area.id);
+    await order(session.id, [{ itemId: feast }]);
+    await generateBill(branchId, session.id);
+    await markBillPaid(branchId, session.id, { method: "cash" });
+    const [bill] = await db.select().from(bills).where(eq(bills.sessionId, session.id));
+    expect(await correctPaymentMethod(branchId, bill!.id, { from: "cash", to: "card", requestKey: "brand-key-1" }, null)).toEqual({ ok: true, replayed: false });
+    expect(await listMethodChanges([bill!.id])).toHaveLength(1);
+
+    await db.update(bills).set({ brandId: 2 }).where(eq(bills.id, bill!.id));
+    await db.update(billMethodChanges).set({ brandId: 2 }).where(eq(billMethodChanges.billId, bill!.id));
+    expect(await listMethodChanges([bill!.id])).toEqual([]);
+    expect([...(await settledSessionIds([session.id]))]).toEqual([]);
+    expect(await correctPaymentMethod(branchId, bill!.id, { from: "card", to: "other", requestKey: "brand-key-2" }, null)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  test("同一个 requestKey 换了内容再发：不当成功，付款方式保持第一次改的", async () => {
+    const { branchId, area } = await newBranch();
+    const { session } = await seat(branchId, area.id);
+    await order(session.id, [{ itemId: feast }]);
+    await generateBill(branchId, session.id);
+    await markBillPaid(branchId, session.id, { method: "cash" });
+    const [bill] = await db.select().from(bills).where(eq(bills.sessionId, session.id));
+    const change = (to: "card" | "other") => correctPaymentMethod(branchId, bill!.id, { from: "cash", to, requestKey: "same-key-1" }, null);
+    expect(await change("card")).toEqual({ ok: true, replayed: false });
+    expect(await change("card")).toEqual({ ok: true, replayed: true });
+    expect(await change("other")).toEqual({ ok: false, reason: "changed" });
+    expect((await db.select().from(bills).where(eq(bills.id, bill!.id)))[0]!.paymentMethod).toBe("card");
   });
 });

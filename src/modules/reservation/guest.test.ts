@@ -245,3 +245,16 @@ describe("concurrency", () => {
     expect(await holdsOf(branchId, r.id)).toHaveLength(1);
   });
 });
+
+describe("品牌隔离", () => {
+  test("别家品牌的预订：凭公开编号查不到，也改不了、取消不了", async () => {
+    const branchId = await setup([2]);
+    const r = await book(branchId, at("19:00"));
+    await db.update(reservations).set({ brandId: 2 }).where(eq(reservations.id, r.id));
+    expect(await getReservationByPublicCode(r.publicCode)).toBeNull();
+    expect(await getGuestChangeSlots(r.publicCode, "2026-12-18", NOW)).toEqual({ slots: [], nextDates: [] });
+    expect(await changeTimeByGuest(r.publicCode, at("19:30"), now)).toEqual({ ok: false, reason: "not_found" });
+    expect(await cancelByGuest(r.publicCode, now)).toEqual({ ok: false, reason: "not_found" });
+    expect(await row(r.id)).toMatchObject({ status: "confirmed", startAt: at("19:00") });
+  });
+});
