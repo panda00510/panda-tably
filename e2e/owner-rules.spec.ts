@@ -67,3 +67,31 @@ test.describe("桌台设置", () => {
     await expect.poll(() => query("select capacity_max from dining_tables where code = 'ZQ2'")).toEqual([{ capacity_max: 4 }]);
   });
 });
+
+test("登录过期：提示固定在顶部，并响一声", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __notes: number };
+    w.__notes = 0;
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (when) {
+      w.__notes++;
+      start.call(this, when);
+    };
+  });
+  let expired = false;
+  await page.route("**/api/branch/*/kitchen*", (route) => (expired ? route.fulfill({ status: 401, json: { error: "unauthorized" } }) : route.continue()));
+  await page.goto(`/branch/${branchId()}/kitchen`);
+  await page.getByRole("heading").first().click(); // 浏览器要有过点击才给出声
+  const notes = () => page.evaluate(() => (window as unknown as { __notes: number }).__notes);
+  expect(await notes()).toBe(0);
+  expired = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const banner = page.getByRole("alert").filter({ hasText: t("SessionExpired.body") });
+  await expect(banner).toBeVisible();
+  await expect.poll(notes).toBe(2); // 一声「叮」是两个音
+  await banner.evaluate((el) => {
+    el.parentElement!.append(Object.assign(document.createElement("div"), { style: "height: 3000px" }));
+    window.scrollTo(0, 2000);
+  });
+  await expect.poll(async () => (await banner.boundingBox())?.y).toBe(0);
+});

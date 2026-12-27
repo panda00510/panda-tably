@@ -63,7 +63,7 @@ export function TableOrders({
         <SheetDescription>{t("description")}</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-2">
-        {problem === "expired" && <SessionExpired />}
+        {problem === "expired" && <SessionExpired className="top-0" />}
         {problem === "offline" && (
           <div role="alert" className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
             <p>{t("loadFailed")}</p>

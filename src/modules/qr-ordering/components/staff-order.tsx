@@ -301,7 +301,7 @@ export function StaffOrderPicker({
       </div>
 
       <SheetFooter className="gap-2 border-t pb-[max(1rem,env(safe-area-inset-bottom))]">
-        {expired && <SessionExpired />}
+        {expired && <SessionExpired className="static" />}
         {locked && !sending && (
           <p role="status" className="text-sm font-medium text-status-dining-foreground">
             {t("locked")}

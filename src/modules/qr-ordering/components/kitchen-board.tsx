@@ -183,7 +183,7 @@ export function KitchenBoard({ initial, url }: { initial: KitchenState; url: str
 
   return (
     <div className={cn("space-y-4", full && "fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background p-4")}>
-      {problem === "expired" && <SessionExpired className={cn(full && "sticky top-0 z-10")} />}
+      {problem === "expired" && <SessionExpired className={cn(full && "top-0")} />}
       {problem === "offline" && (
         <p role="status" className="flex items-center gap-2 rounded-lg border bg-muted px-3 py-2 text-sm text-muted-foreground">
           <WifiOff aria-hidden className="size-4 shrink-0" />

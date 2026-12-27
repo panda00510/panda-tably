@@ -173,7 +173,7 @@ export function BillPanel({
       </SheetHeader>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-2">
-        {expired && <SessionExpired />}
+        {expired && <SessionExpired className="top-0" />}
         {error && (
           <div role="alert" className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
             <p>{t(`errors.${error}`)}</p>
