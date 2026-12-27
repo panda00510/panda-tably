@@ -293,6 +293,19 @@ describe("moveSession", () => {
     expect(block!.during.end.getTime()).toBe(after(now, 105).getTime());
   });
 
+  test("moving a seated reservation whose hold ended more than 24 hours ago still keeps its reservation source and refId", async () => {
+    const { branchId, t1, t2 } = await setup();
+    const pastStart = new Date(Date.now() - 30 * 60 * MIN);
+    const pastEnd = new Date(Date.now() - 28 * 60 * MIN);
+    const resvBlock = await createBlock({ tableId: t1.id, start: pastStart, end: pastEnd, source: "reservation", refId: 4242 });
+    const s = await openTable(branchId, { tableId: t1.id, blockId: resvBlock.id, partySize: 4 }, pastStart);
+    const now = new Date();
+    const moved = await moveSession(branchId, s.id, t2.id, now);
+    const [block] = await activeBlocks(branchId, t2.id);
+    expect(block).toMatchObject({ id: moved.blockId, source: "reservation", refId: 4242, active: true });
+    expect(block!.during.end.getTime()).toBe(after(now, 30).getTime());
+  });
+
   test("moving onto the table you're already on does nothing", async () => {
     const { branchId, t1 } = await setup();
     const s = await openTable(branchId, { tableId: t1.id });
