@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { getEnv } from "@/lib/env";
+import { textInput } from "@/lib/input";
 import { PROVIDER_STATUSES, recordProviderStatus, type ProviderStatus } from "./service";
 
 /**
@@ -15,7 +16,7 @@ export const SIGNATURE_HEADER = "x-hub-signature-256";
 const MIN_SECRET_LENGTH = 16;
 export const MAX_BODY_BYTES = 64_000;
 
-const eventSchema = z.object({ messageId: z.string().min(1).max(200), status: z.enum(PROVIDER_STATUSES) });
+const eventSchema = z.object({ messageId: textInput().min(1).max(200), status: z.enum(PROVIDER_STATUSES) });
 export const inboundStatusSchema = z.object({ events: z.array(eventSchema).min(1).max(100) });
 
 // Meta 的载荷：只关心 statuses；其余字段（客人发来的消息等）一律忽略。
@@ -24,7 +25,7 @@ const metaPayloadSchema = z.looseObject({
   entry: z.array(
     z.looseObject({
       changes: z.array(
-        z.looseObject({ value: z.looseObject({ statuses: z.array(z.looseObject({ id: z.string().min(1).max(200), status: z.string() })).optional() }) }),
+        z.looseObject({ value: z.looseObject({ statuses: z.array(z.looseObject({ id: textInput().min(1).max(200), status: z.string() })).optional() }) }),
       ),
     }),
   ),

@@ -51,7 +51,8 @@ export const noteField = textInput()
 export const createReservationInput = z.object({
   branchId: dbId,
   /** 预订开始的瞬间，必须正好是可订时段的一个起点。接受 Date 或带时区的 ISO 字符串。 */
-  startAt: z.union([z.date(), z.iso.datetime({ offset: true }).transform((s) => new Date(s))]),
+  // 字符串只认本世纪（同 dateInput）：年份离谱时后面的日期运算会抛错。
+  startAt: z.union([z.date(), z.iso.datetime({ offset: true }).startsWith("20").transform((s) => new Date(s))]),
   partySize: z.int().min(1).max(100),
   guestName: textInput().trim().min(1).max(80),
   phone: phoneField,
