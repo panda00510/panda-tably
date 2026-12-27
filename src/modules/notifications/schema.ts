@@ -4,7 +4,7 @@ import { brandScope, timestamps } from "@/lib/db/columns";
 
 export const OUTBOX_CHANNELS = ["whatsapp"] as const;
 export type OutboxChannel = (typeof OUTBOX_CHANNELS)[number];
-/** pending = 等待投递（含等待重试）；sent = 已交给渠道；dead = 重试用尽或永久失败，需要人工看。 */
+/** pending = 等待投递（含等待重试）；sent = 已交给渠道；dead = 重试用尽、永久失败（需要人工看），或订座时间已过没发（last_error 以 expired 开头，不用处理）。 */
 export const OUTBOX_STATUSES = ["pending", "sent", "dead"] as const;
 export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
 

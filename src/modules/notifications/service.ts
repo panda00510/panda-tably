@@ -15,6 +15,8 @@ export const MAX_ATTEMPTS = 5;
 const BASE_BACKOFF_MS = 60_000;
 const MAX_BACKOFF_MS = 60 * 60_000;
 const DEFAULT_SEND_TIMEOUT_MS = 15_000;
+/** 订座开始超过这么久，关于它的通知就过时了（和订座页算「迟到」同一个口径，也容得下临时来电、当场开始的订座）。 */
+const STALE_AFTER_START_MS = 15 * 60_000;
 
 /** 第 n 次失败后等多久再试：1、2、4、8 分钟…封顶 1 小时。 */
 export const backoffMs = (failedAttempts: number) => Math.min(BASE_BACKOFF_MS * 2 ** (failedAttempts - 1), MAX_BACKOFF_MS);
@@ -114,6 +116,7 @@ function claimNext(dueAt: Date, leaseUntil: Date, dedupeKeyPrefix: string | unde
  * worker 在发送途中崩溃：行仍是 pending，租约到期后被重新领取（至少一次投递，重复靠适配器的 idempotencyKey 去重）。
  * 回写带着自己的租约时间：租约已经过期、被别人领走时，迟到的结果不覆盖别人的。
  * 失败：按 backoffMs 退避重试，满 MAX_ATTEMPTS 次或遇到 PermanentDeliveryError 进入 dead（保留 last_error，等人工处理）。
+ * 过时（params.startAt 过了 STALE_AFTER_START_MS，比如停机很久才启动、或一直重试到订座时间之后）：不发，直接 dead，last_error 写明。
  * ponytail: 串行发送，一批最慢 limit × 发送超时；吞吐不够时并发处理几条，或多开几个 worker。
  * dedupeKeyPrefix 只处理该前缀的行（按业务分流，测试里用来隔离别的测试写进来的行）。
  * signal 中止后不再领新的：停机时只等正在发的那一条，不会因为整批发不完被强杀、把发到一半的再发一遍。
@@ -131,6 +134,14 @@ export async function processDueNotifications(
     const row = await claimNext(now, leaseUntil, dedupeKeyPrefix);
     if (!row) break;
     const mine = and(eq(notificationOutbox.id, row.id), eq(notificationOutbox.nextAttemptAt, leaseUntil));
+    if (Date.parse(String(row.params.startAt)) + STALE_AFTER_START_MS < clock().getTime()) {
+      await db
+        .update(notificationOutbox)
+        .set({ status: "dead", lastError: "expired: the booking time had passed, not sent" })
+        .where(and(mine, eq(notificationOutbox.status, "pending")));
+      result.dead++;
+      continue;
+    }
     const attempts = row.attempts + 1;
 
     let providerMessageId: string;

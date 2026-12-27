@@ -126,7 +126,7 @@ describe("applyStatusCallback", () => {
         recipient: OWN_PHONE,
         template: "reservation_confirmed",
         locale: "en",
-        params: { guestName: "A", branchName: "B", startAt: "2026-12-18T11:00:00.000Z", timeZone: "Asia/Singapore", partySize: 2, publicCode: "0123456789abcdef01234567" },
+        params: { guestName: "A", branchName: "B", startAt: "2099-12-18T11:00:00.000Z", timeZone: "Asia/Singapore", partySize: 2, publicCode: "0123456789abcdef01234567" },
         dedupeKey,
       },
       db,

@@ -12,7 +12,7 @@ import { logAdapter } from "./adapter";
 const prefix = `wk${Math.random().toString(36).slice(2, 8)}:`;
 const PHONE = "+6590000303"; // 只有本文件使用的号码
 let n = 0;
-const params = { guestName: "A", branchName: "B", startAt: "2026-12-18T11:00:00.000Z", timeZone: "Asia/Singapore", partySize: 2, publicCode: "0123456789abcdef01234567" };
+const params = { guestName: "A", branchName: "B", startAt: "2099-12-18T11:00:00.000Z", timeZone: "Asia/Singapore", partySize: 2, publicCode: "0123456789abcdef01234567" };
 const enqueue = async (recipient = PHONE) => {
   const dedupeKey = `${prefix}${++n}`;
   await enqueueNotification({ channel: "whatsapp", recipient, template: "reservation_confirmed", locale: "en", params, dedupeKey }, db);

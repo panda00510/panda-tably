@@ -10,8 +10,8 @@ import { logAdapter } from "./adapter";
 // 收件号码也不和别的文件共用（订座 action 的测试按 +6591234567 清理发件箱，会把这里的行一起删掉）。
 const prefix = `t${Math.random().toString(36).slice(2, 8)}:`;
 let n = 0;
-const params = { guestName: "Alex", branchName: "Chinatown", startAt: "2026-12-18T11:00:00.000Z", timeZone: "Asia/Singapore", partySize: 2, publicCode: "0123456789abcdef01234567" };
-const enqueue = (over: { locale?: string; recipient?: string } = {}) => {
+const params = { guestName: "Alex", branchName: "Chinatown", startAt: "2099-12-18T11:00:00.000Z", timeZone: "Asia/Singapore", partySize: 2, publicCode: "0123456789abcdef01234567" };
+const enqueue = (over: { locale?: string; recipient?: string; params?: typeof params } = {}) => {
   const dedupeKey = `${prefix}${++n}`;
   return enqueueNotification(
     { channel: "whatsapp", recipient: "+6590000101", template: "reservation_confirmed", locale: "en", params, dedupeKey, ...over },
@@ -291,6 +291,18 @@ describe("processDueNotifications", () => {
     expect(await processDueNotifications({ adapter, dedupeKeyPrefix: prefix, signal: stop.signal })).toEqual({ sent: 1, retried: 0, dead: 0 });
     expect((await row(first)).status).toBe("sent");
     expect(await row(second)).toMatchObject({ status: "pending", attempts: 0 });
+  });
+
+  // M23：停了很久再启动，订座时间已经过了的通知不补发；过了 15 分钟才算（临时来电订的座，发送时刚开始的照发）。
+  test("a notification for a booking that started more than 15 minutes ago is dropped with a reason and unblocks the next one", async () => {
+    const at = (startAt: string) => ({ params: { ...params, startAt } });
+    const stale = await enqueue(at("2099-12-18T11:44:00.000Z"));
+    const justStarted = await enqueue(at("2099-12-18T11:46:00.000Z"));
+    const sent: OutboundMessage[] = [];
+    const result = await processDueNotifications({ adapter: okAdapter(sent), now: new Date("2099-12-18T12:00:00.000Z"), dedupeKeyPrefix: prefix });
+    expect(result).toEqual({ sent: 1, retried: 0, dead: 1 });
+    expect(sent.map((m) => m.idempotencyKey)).toEqual([justStarted]);
+    expect(await row(stale)).toMatchObject({ status: "dead", attempts: 0, lastError: expect.stringContaining("expired") });
   });
 
   test("the default log adapter is a no-op that does not print the phone number or the message body", async () => {

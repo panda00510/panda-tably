@@ -674,6 +674,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - 渠道回执只进不退：sent < failed < delivered < read，乱序晚到的旧状态忽略。
 - 失败：指数退避 1、2、4、8 分钟（封顶 1 小时，`backoffMs`），共 `MAX_ATTEMPTS = 5` 次，第 5 次失败进 `dead`；适配器抛 `PermanentDeliveryError`（号码没有 WhatsApp、模板被拒等）直接进 `dead`。单次发送 15 秒超时（视为可重试失败），避免一个卡死的适配器拖住整批。
 - **同一收件人按入队顺序发**（D42，M9.4）：前面还有 `pending` 的（没发、发送中、退避中）就不领后面的，前一条 `sent` 或 `dead` 后放行；别的收件人不受影响。代价：一条一直失败的通知最多挡住同一号码后面的通知约 15 分钟（退避合计）加发送时间。
+- **过时的通知不发**（M23）：按通知里的订座开始时间判断，过了开始时间 15 分钟就丢弃，不补发；行标 `dead`，`last_error` 以 `expired` 开头作记录，后面的照常放行。停机很久再启动、或一直重试到订座之后都走这条。改订过的订座，旧时间的那条过时就丢，新时间的照发。候位名单不发通知（D33），以后要是发，按同样的规则用候位时间。
 - 返回 `{ sent, retried, dead }`。`dedupeKeyPrefix` 选项只处理某个前缀的行（测试隔离、以后按业务分流）。
 - **谁来调用它**：M5.5 已接线——常驻进程 `pnpm worker`（`scripts/worker.mts`，见 §33）。不跑这个进程，通知会一直停在 `pending`。
 
