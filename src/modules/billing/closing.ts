@@ -5,7 +5,7 @@ import type { Executor } from "@/modules/branch-tables";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { listLiveSessions, listOrders } from "@/modules/qr-ordering";
 import { billMethodChanges, bills, PAYMENT_METHODS, unpaidClosures, type PaymentMethod } from "./schema";
-import { calculateBill, type BillCharge } from "./tax";
+import { calculateBill, MAX_SUBTOTAL_CENTS, type BillCharge } from "./tax";
 import { getTaxRules, MissingTaxRulesError } from "./tax-rules";
 
 /*
@@ -61,7 +61,7 @@ export async function settledSessionIds(sessionIds: number[], exec: Executor = d
 
 export type OpenTab = { tableId: number; subtotalCents: number; totalCents: number | null };
 
-/** 现在还开着、欠着钱的桌。含费用的应收按当前税费规则算；规则缺失时为 null。 */
+/** 现在还开着、欠着钱的桌。含费用的应收按当前税费规则算；规则缺失、或超过账单金额上限时为 null。 */
 export async function listOpenTabs(branchId: number, exec: Executor = db): Promise<OpenTab[]> {
   const rules = await getTaxRules(branchId, "dine_in", exec).catch((e) => {
     if (e instanceof MissingTaxRulesError) return null;
@@ -72,7 +72,7 @@ export async function listOpenTabs(branchId: number, exec: Executor = db): Promi
   for (const s of await listLiveSessions(branchId, exec)) {
     if (s.status !== "open") continue;
     const subtotalCents = (await listOrders(s.id, exec)).reduce((n, b) => n + b.remainingSubtotalCents, 0);
-    if (subtotalCents > 0) out.push({ tableId: s.tableId, subtotalCents, totalCents: rules && calculateBill(subtotalCents, rules).totalCents });
+    if (subtotalCents > 0) out.push({ tableId: s.tableId, subtotalCents, totalCents: rules && subtotalCents <= MAX_SUBTOTAL_CENTS ? calculateBill(subtotalCents, rules).totalCents : null });
   }
   return out;
 }

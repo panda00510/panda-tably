@@ -115,6 +115,16 @@ describe("getChargeTotalsByBranch", () => {
   });
 });
 
+test("合计超过 int4（21 亿分）时照样算得出，是数字不是字符串", async () => {
+  const big = await newBranch("Asia/Singapore");
+  // 账单金额列是 int4，单张放得下，两张加起来放不下。
+  const a = await bill(big, 1_200_000_000, "2026-12-17T04:00:00Z");
+  const b = await bill(big, 1_200_000_000, "2026-12-17T05:00:00Z");
+  const window = [day(big.id, "2026-12-17", "2026-12-17", "Asia/Singapore")];
+  expect(await getRevenueByBranchDay(window)).toEqual([{ branchId: big.id, day: "2026-12-17", bills: 2, subtotalCents: 2_400_000_000, totalCents: a.total + b.total }]);
+  expect((await getChargeTotalsByBranch(window)).map((r) => r.amountCents)).toEqual([237_600_000, 240_000_000]);
+});
+
 describe("getPaidTotalsBySessions", () => {
   test("returns the paid total per session and skips unpaid bills and unknown sessions", async () => {
     const m = await getPaidTotalsBySessions([paidSession.sessionId, openSession.sessionId, 2_000_000_000]);

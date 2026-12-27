@@ -124,6 +124,8 @@ describe("GET /hq/export", () => {
       "kind=daily&range=custom&from=2026-02-30&to=2026-03-01",
       "kind=daily&range=custom&from=2026-01-01&to=2026-12-31",
       "kind=daily&range=custom",
+      "kind=daily&range=90d",
+      "kind=daily&range=",
     ];
     for (const qs of bad) expect((await call(qs)).status, qs).toBe(400);
     // 刚好 92 天可以；presets 可以

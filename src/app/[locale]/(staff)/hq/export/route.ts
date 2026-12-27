@@ -6,7 +6,7 @@ import { getCurrentStaff, hasRole } from "@/modules/auth";
 import { getDashboard } from "../_dashboard/dashboard";
 import { exportCsv, exportFilename, type ExportLabels } from "../_dashboard/export";
 import { EXPORT_KINDS } from "../_dashboard/export-href";
-import { resolveRange, todayIn } from "../_dashboard/range";
+import { PRESETS, resolveRange, todayIn } from "../_dashboard/range";
 
 // 总部看板的 CSV 导出（M6.6）：GET /hq/export?kind=daily|branches|ledger|dishes&range=7d|today|30d|custom[&from=&to=]。
 // 路径在 proxy 的 /hq 拦截范围内（非总部账号得到 403 页面），这里仍自己再查一次登录和角色；数据函数里还有一道。
@@ -23,7 +23,9 @@ export async function GET(request: Request, ctx: RouteContext<"/[locale]/hq/expo
   if (!kind) return Response.json({ error: "invalid_kind" }, { status: 400, headers: NO_STORE });
   const now = new Date();
   const range = resolveRange({ range: params.get("range") ?? undefined, from: params.get("from") ?? undefined, to: params.get("to") ?? undefined }, todayIn(defaultTimeZone, now));
-  if (range.problem) return Response.json({ error: range.problem === "tooLong" ? "range_too_long" : "invalid_range" }, { status: 400, headers: NO_STORE });
+  // 认不出的 range 值 resolveRange 会当成近 7 天、不带 problem，这里单独拦。
+  const unknownPreset = params.has("range") && !PRESETS.some((p) => p === params.get("range"));
+  if (unknownPreset || range.problem) return Response.json({ error: range.problem === "tooLong" ? "range_too_long" : "invalid_range" }, { status: 400, headers: NO_STORE });
 
   const { locale: raw } = await ctx.params;
   const locale = hasLocale(routing.locales, raw) ? raw : routing.defaultLocale;

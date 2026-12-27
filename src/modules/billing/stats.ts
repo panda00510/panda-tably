@@ -7,6 +7,7 @@ import { bills } from "./schema";
 
 /*
  * 营业额统计（M5.2，ARCHITECTURE 第 30 节）。只算已付账单（status = paid），按付款时刻 paid_at 归日（门店本地日历日）。
+ * 金额合计转 float8：超过 int4 不报错，驱动给的是数字（bigint / numeric 会给字符串）。
  * 窗口由调用方（app 层）按每店时区给出，见 lib/stats-window.ts。没有数据的日子不返回行，由调用方补零。
  */
 
@@ -26,7 +27,7 @@ export type DailyRevenue = {
 export async function getRevenueByBranchDay(windows: BranchWindow[], exec: Executor = db): Promise<DailyRevenue[]> {
   const { rows } = await exec.execute<DailyRevenue>(sql`
     SELECT b.branch_id AS "branchId", ${localDay(sql`b.paid_at`)} AS day, count(*)::int AS bills,
-           sum(b.subtotal_cents)::int AS "subtotalCents", sum(b.total_cents)::int AS "totalCents"
+           sum(b.subtotal_cents)::float8 AS "subtotalCents", sum(b.total_cents)::float8 AS "totalCents"
     FROM ${bills} b
     JOIN ${windowsTable(windows)} ON w.branch_id = b.branch_id AND b.paid_at >= w.from_at AND b.paid_at < w.to_at
     WHERE b.status = 'paid' AND b.brand_id = ${CURRENT_BRAND_ID} AND ${withinWindows(sql`b.paid_at`, windows)}
@@ -43,7 +44,7 @@ export type ChargeTotal = { branchId: number; name: string; amountCents: number 
  */
 export async function getChargeTotalsByBranch(windows: BranchWindow[], exec: Executor = db): Promise<ChargeTotal[]> {
   const { rows } = await exec.execute<ChargeTotal>(sql`
-    SELECT b.branch_id AS "branchId", c ->> 'name' AS name, sum((c ->> 'amountCents')::bigint)::int AS "amountCents"
+    SELECT b.branch_id AS "branchId", c ->> 'name' AS name, sum((c ->> 'amountCents')::bigint)::float8 AS "amountCents"
     FROM ${bills} b
     JOIN ${windowsTable(windows)} ON w.branch_id = b.branch_id AND b.paid_at >= w.from_at AND b.paid_at < w.to_at
     CROSS JOIN LATERAL jsonb_array_elements(b.charges) AS c
