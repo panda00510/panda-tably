@@ -2,7 +2,7 @@
 
 import { MessageSquarePlus, Minus, Plus, RefreshCw, Search, Send, TriangleAlert, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { SessionExpired } from "@/components/session-expired";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,46 @@ function writeDraft(sessionId: number, draft: Draft | null): void {
   } catch {}
 }
 
+export type StaffOrderDraft = Draft;
+
+/** 发送拿到服务端结果后的收尾（和 React 无关，可单测）：面板在途中关掉时只清/解锁草稿并弹提示，不调 onSent 抢走当前面板。 */
+export function settleStaffOrder(
+  sessionId: number,
+  draft: Draft,
+  r: StaffOrderResult,
+  mounted: boolean,
+  cb: {
+    setDraft: (d: Draft) => void;
+    onSent: () => void;
+    onToastSent: () => void;
+    onUnavailable: (bad: { index: number; why: "unavailable" | "soldOut" | "badOptions" }[]) => void;
+    onToastFail: (reason: Exclude<StaffOrderResult, { ok: true }>["reason"]) => void;
+    nextKey: () => string;
+  },
+) {
+  if (r.ok || r.reason === "closed" || r.reason === "not_found") {
+    writeDraft(sessionId, null);
+    if (mounted) cb.setDraft({ picks: [], key: cb.nextKey() });
+  } else {
+    const unlocked = { ...draft, locked: false };
+    writeDraft(sessionId, unlocked);
+    if (mounted) cb.setDraft(unlocked);
+  }
+  if (r.ok) {
+    cb.onToastSent();
+    if (mounted) cb.onSent();
+    return;
+  }
+  if (r.reason === "unavailable") {
+    if (mounted) cb.onUnavailable(r.bad);
+    cb.onToastFail("unavailable");
+    return;
+  }
+  cb.onToastFail(r.reason);
+}
+
+export { readDraft as readStaffOrderDraft, writeDraft as writeStaffOrderDraft };
+
 /**
  * 员工代点（D35）：左边挑菜（搜索、分类），右边是这一单；没有选项的菜点一下就加一份，有选项的开和客人一样的详情弹层。
  * 窄屏（手机）两块轮流显示。售罄和价格的规则、服务端计价都和客人扫码一样；被拒时已挑的菜保留，标出点不了的。
@@ -87,6 +127,13 @@ export function StaffOrderPicker({
   const [dishOpen, setDishOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [expired, setExpired] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const picks = draft.picks;
   useEffect(() => writeDraft(sessionId, picks.length > 0 ? draft : null), [sessionId, draft, picks.length]);
@@ -161,28 +208,28 @@ export function StaffOrderPicker({
     } catch (e) {
       // 登录过期和轮询那套一样提示。草稿继续锁着，重新登录回来原样重发。
       const status = (e as { status?: number }).status;
-      if (status === 401 || status === 403) return setExpired(true);
+      if (status === 401 || status === 403) {
+        if (mounted.current) setExpired(true);
+        return;
+      }
       return void fail(t("errors.network"));
     } finally {
-      setSending(false);
+      if (mounted.current) setSending(false);
     }
-    // 有明确结果了。下成了，或这一拨客人已经走了：草稿清掉。
-    if (r.ok || r.reason === "closed" || r.reason === "not_found") {
-      writeDraft(sessionId, null);
-      setDraft({ picks: [], key: newKey() });
-    } else keep({ ...draft, locked: false });
-    if (r.ok) {
-      toast.success(t("sent", { code: tableCode, count }));
-      return onSent();
-    }
-    if (r.reason === "unavailable") {
-      const why = new Map(r.bad.map((b) => [picks[b.index]?.id, b.why]));
-      change((list) => list.map((p) => ({ ...p, why: why.get(p.id) })));
-      setShowPicks(true);
-      void loadMenu();
-      return void fail(t("errors.unavailable"));
-    }
-    fail(t(`errors.${r.reason}`));
+    // 有明确结果了。下成了，或这一拨客人已经走了：草稿清掉；面板在途中已关掉就不再调 onSent 抢走别的面板。
+    settleStaffOrder(sessionId, draft, r, mounted.current, {
+      setDraft,
+      onSent,
+      onToastSent: () => toast.success(t("sent", { code: tableCode, count })),
+      onUnavailable: (bad) => {
+        const why = new Map(bad.map((b) => [picks[b.index]?.id, b.why]));
+        change((list) => list.map((p) => ({ ...p, why: why.get(p.id) })));
+        setShowPicks(true);
+        void loadMenu();
+      },
+      onToastFail: (reason) => fail(t(`errors.${reason}`)),
+      nextKey: newKey,
+    });
   };
 
   const dish = dishId === null ? null : (dishes.get(dishId) ?? null);

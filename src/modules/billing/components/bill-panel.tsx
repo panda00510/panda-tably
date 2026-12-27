@@ -18,6 +18,18 @@ import { PAYMENT_METHODS, type PaymentMethod } from "../bill-types";
 
 const methodIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, card: CreditCard, other: Wallet };
 
+export type BillLoadState = { kind: "bill"; bill: BillView } | { kind: "expired" } | { kind: "error"; error: BillError | "failed" };
+
+/** 结账面板打开时读账单的结果归类：401 / 403 只记登录过期，不再同时报成「网络错误」。 */
+export async function resolveBillLoad(load: () => Promise<BillLoadResult>): Promise<BillLoadState> {
+  try {
+    const r = await load();
+    return r.ok ? { kind: "bill", bill: r.bill } : { kind: "error", error: r.error };
+  } catch (e) {
+    return isSignedOut(e) ? { kind: "expired" } : { kind: "error", error: "failed" };
+  }
+}
+
 /**
  * 看板上「结账」面板的内容（放在 FloorSheet 的侧边面板里）：打开时现算一次账单（付款前每次都按最新下单重算），
  * 明细 → 小计 → 每项税费（带费率）→ 合计；选付款方式后「标记已付」，成功后会话关台（桌变待清台），面板关闭。
@@ -58,21 +70,16 @@ export function BillPanel({
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
-    actions
-      .load(sessionId)
-      .catch((e) => {
-        if (alive && isSignedOut(e)) setExpired(true);
-        return null;
-      })
-      .then((r) => {
-        if (!alive) return;
-        if (!r) setError("failed");
-        else if (r.ok) {
-          // 账单换了，之前看过的未出菜名单就作废：下次付款由服务端重新检查。
-          setBill(r.bill);
-          setUnserved(null);
-        } else setError(r.error);
-      });
+    void resolveBillLoad(() => actions.load(sessionId)).then((state) => {
+      if (!alive) return;
+      if (state.kind === "expired") setExpired(true);
+      else if (state.kind === "error") setError(state.error);
+      else {
+        // 账单换了，之前看过的未出菜名单就作废：下次付款由服务端重新检查。
+        setBill(state.bill);
+        setUnserved(null);
+      }
+    });
     return () => {
       alive = false;
     };
@@ -186,7 +193,7 @@ export function BillPanel({
           </div>
         )}
 
-        {!bill && !error && (
+        {!bill && !error && !expired && (
           <div aria-busy className="space-y-3">
             <Skeleton className="h-5 w-1/3" />
             <Skeleton className="h-12 w-full" />
