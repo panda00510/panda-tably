@@ -22,6 +22,7 @@ import {
   addToWaitlist,
   getWaitlist,
   cancelReservation,
+  changeReservationTime,
   completeReservationForSession,
   createReservation,
   DEFAULT_BOOKING_RULES,
@@ -474,6 +475,56 @@ describe("anonymiseMemberData", () => {
     expect(results.filter((r) => r.ok && !r.already)).toHaveLength(1);
     expect(await auditFor(member.id)).toHaveLength(1);
     expect(await getMember(member.id)).toMatchObject({ name: ANONYMISED_NAME, phone: anonymisedPhone(member.id) });
+  });
+
+  // M24：匿名化之后（或同时）还有人改这条预订。18:00 那条没人标未到店，23:00 起不算进行中。
+  const stale = async () => {
+    const branchId = await setup();
+    const phone = nextPhone();
+    const booking = await book(branchId, "18:00", { phone });
+    const member = (await getMemberByPhone(phone))!;
+    return { branchId, phone, booking, member };
+  };
+  const later = { now: at("23:00") };
+  const nextFriday = at("18:00", "2026-12-25");
+
+  test("an edit panel opened before anonymisation cannot write the name back", async () => {
+    const { branchId, booking, member } = await stale();
+    const opened = { partySize: 2, guestName: booking.guestName, phone: booking.phone, note: booking.note ?? "" };
+    expect(await anon(member.id, later)).toMatchObject({ ok: true });
+    // 只改备注（原来会写进已匿名的预订），再试改姓名（原来撞数据库约束、整个报错）
+    expect(await updateReservationDetails(branchId, booking.id, { ...opened, note: `${PAT} allergy`, opened })).toMatchObject({ ok: false, reason: "bad_state" });
+    expect(await updateReservationDetails(branchId, booking.id, { ...opened, guestName: `${PAT} again`, opened })).toMatchObject({ ok: false, reason: "bad_state" });
+    expect(await getMember(member.id)).toMatchObject({ name: ANONYMISED_NAME });
+    expect((await rowsOf(anonymisedPhone(member.id)))[0]).toMatchObject({ guestName: ANONYMISED_NAME, note: null });
+  });
+
+  test("an anonymised booking cannot be rescheduled (no message queued to a tombstone)", async () => {
+    const { branchId, booking, member } = await stale();
+    expect(await anon(member.id, later)).toMatchObject({ ok: true });
+    const queued = (await outboxOf(anonymisedPhone(member.id))).length;
+    expect(await changeReservationTime(branchId, booking.id, nextFriday, later)).toMatchObject({ ok: false, reason: "bad_state" });
+    expect(await outboxOf(anonymisedPhone(member.id))).toHaveLength(queued);
+  });
+
+  test("a reschedule already in flight: anonymisation waits for it and then sees a live booking", async () => {
+    const { branchId, phone, booking, member } = await stale();
+    const pause = () => new Promise((r) => setTimeout(r, 300));
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      await client.query("select 1 from reservations where id = $1 for update", [booking.id]); // 让改时间停在行锁上
+      const moving = changeReservationTime(branchId, booking.id, nextFriday, later);
+      await pause();
+      const anonymising = anon(member.id, later);
+      await pause();
+      await client.query("commit");
+      expect(await moving).toMatchObject({ ok: true });
+      expect(await anonymising).toEqual({ ok: false, error: "live_bookings", live: 1 });
+      expect((await rowsOf(phone))[0]).toMatchObject({ guestName: "Alex Tan" });
+    } finally {
+      client.release();
+    }
   });
 
   test("the database refuses a real-looking phone on an anonymised member and a tombstone on a normal one", async () => {

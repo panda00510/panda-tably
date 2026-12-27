@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, gte, inArray, lt } from "drizzle-orm";
 import { localize } from "@/i18n/localized-text";
 import { routing, type Locale } from "@/i18n/routing";
+import { isAnonymisedPhone } from "@/lib/anonymised";
 import { textInput } from "@/lib/input";
 import { db } from "@/lib/db";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
@@ -191,7 +192,8 @@ export async function updateReservationDetails(branchId: number, id: number, raw
       if (row0) await lockPhone(tx, opened && next.phone === opened.phone ? row0.phone : next.phone);
       const r = await lockReservation(tx, branchId, id);
       if (!r) return reject("not_found");
-      if (r.status !== "confirmed") return reject("bad_state");
+      // 匿名化过的预订（D24）不再能改：改备注会把个人信息写回去。
+      if (r.status !== "confirmed" || isAnonymisedPhone(r.phone)) return reject("bad_state");
       const pick = <K extends keyof typeof next>(k: K) => (opened && next[k] === opened[k] ? (r[k] as (typeof next)[K]) : next[k]);
       const input = { partySize: pick("partySize"), guestName: pick("guestName"), phone: pick("phone"), note: pick("note") };
       if (r.partySize === input.partySize && r.guestName === input.guestName && r.phone === input.phone && r.note === input.note) return done(r, false);
@@ -491,9 +493,11 @@ export async function changeReservationTime(branchId: number, id: number, newSta
 
   try {
     return await db.transaction(async (tx) => {
+      // 和匿名化排队（手机号 → 预订行）：改到将来就是进行中的预订，不能同时被清掉姓名和号码。
+      await lockPhone(tx, r0.phone);
       const r = await lockReservation(tx, branchId, id);
       if (!r) return reject("not_found");
-      if (r.status !== "confirmed") return reject("bad_state");
+      if (r.status !== "confirmed" || isAnonymisedPhone(r.phone)) return reject("bad_state");
       if (r.startAt.getTime() === newStartAt.getTime()) return done(r, false); // 排队期间另一位员工已经改成了这个时间
 
       const endAt = new Date(newStartAt.getTime() + (r.endAt.getTime() - r.startAt.getTime()));
