@@ -38,3 +38,36 @@ export async function lookupBooking(slug: string, key: string): Promise<string |
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return ((await res.json()) as { code: string }).code;
 }
+
+/**
+ * 提交订座并在内容变动或重放冲突（员工刚改过时间 / 资料）时按原键回查，防止回信丢失后订出两条。
+ * 断网 / 超时抛错时保留记录，再点一次仍安全。
+ */
+export async function submitWithPending<T extends { ok: true } | { ok: false; reason: string }>(
+  slug: string,
+  hash: string,
+  deps: {
+    newKey: () => string;
+    lookup: (slug: string, key: string) => Promise<string | null>;
+    post: (key: string) => Promise<T>;
+  },
+): Promise<{ kind: "recovered"; code: string } | { kind: "result"; result: T }> {
+  let pending = readPending(slug);
+  if (pending && pending.hash !== hash) {
+    // 上一次结果不明、这次内容变了：先确认上一次没订上，免得一个人订出两条。
+    const code = await deps.lookup(slug, pending.key);
+    if (code) return { kind: "recovered", code };
+    pending = null;
+  }
+  pending ??= { hash, key: deps.newKey() };
+  writePending(slug, pending);
+  const result = await deps.post(pending.key);
+  if (!result.ok && result.reason === "idempotency_conflict") {
+    // 上一次其实订上了、之后被员工改了时间或资料，重放校验会报冲突：按原键回查，避免清掉记录后订出第二条。
+    const code = await deps.lookup(slug, pending.key);
+    if (code) return { kind: "recovered", code };
+  }
+  // 限流时这次什么都没做，同样内容的上一次结果仍然不明，记录留着。
+  if (result.ok || result.reason !== "rate_limited") writePending(slug, null);
+  return { kind: "result", result };
+}

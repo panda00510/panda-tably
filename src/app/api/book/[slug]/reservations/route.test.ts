@@ -5,7 +5,7 @@ import { createArea, createTable, listBlocks } from "@/modules/branch-tables";
 import { diningTables, tableBlocks } from "@/modules/branch-tables/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createBranch, replaceWeeklyHours } from "@/modules/branches";
 import { branches } from "@/modules/branches/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
-import { getBranchAvailability, RESERVATION_LIMITS, updateBookingRules, DEFAULT_BOOKING_RULES } from "@/modules/reservation";
+import { changeReservationTime, getBranchAvailability, RESERVATION_LIMITS, updateBookingRules, DEFAULT_BOOKING_RULES } from "@/modules/reservation";
 import { notificationOutbox } from "@/modules/notifications/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { reservations } from "@/modules/reservation/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { GET, POST } from "./route";
@@ -131,6 +131,21 @@ describe("POST /api/book/[slug]/reservations", () => {
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await rows()).toHaveLength(before);
+  });
+
+  test("a retry after staff rescheduled the booking returns idempotency_conflict, and GET ?key= still resolves the booking code", async () => {
+    const k = key("edited-after-lost");
+    const body = input({ startAt: slots[15], phone: "+6587654321", idempotencyKey: k });
+    const first = await book(body);
+    expect(first).toMatchObject({ ok: true });
+    const [made] = await db.select().from(reservations).where(and(eq(reservations.branchId, branchId), eq(reservations.idempotencyKey, k)));
+    const moved = await changeReservationTime(branchId, made!.id, new Date(slots[17]!));
+    expect(moved.ok).toBe(true);
+    // 原样重发：时间已变，服务端拒重放，但按原键回查仍找得到这条预订。
+    expect(await book(body)).toEqual({ ok: false, reason: "idempotency_conflict" });
+    const hit = await find(slug, k);
+    expect(hit.status).toBe(200);
+    expect(await hit.json()).toEqual({ code: made!.publicCode });
   });
 
   test("attempts from one IP are rate limited; a replay of a made booking still answers", async () => {

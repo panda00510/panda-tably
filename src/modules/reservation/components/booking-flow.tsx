@@ -17,7 +17,7 @@ import { normalizePhone } from "../phone";
 import { newIdempotencyKey } from "./booking-dates";
 import type { BookingBranch, BookingLimits, BookingResult, BookingSubmit, SlotsResponse } from "./booking-types";
 import { rememberBooking } from "./my-bookings";
-import { fingerprintHash, lookupBooking, readPending, writePending } from "./pending-booking";
+import { fingerprintHash, lookupBooking, readPending, submitWithPending, writePending } from "./pending-booking";
 import { callArgs, chip, chipIdle, chipOn, DatePicker, Notice, SlotPanel, useDayText, useSlots } from "./slot-picker";
 
 /** 备注最长多少字（和服务端 NOTE_MAX 一致；这个文件在客户端，不能导入服务端模块）。 */
@@ -186,20 +186,17 @@ export function BookingFlow({
       window.scrollTo({ top: 0 });
     };
     try {
-      let pending = readPending(branch.slug);
-      if (pending && pending.hash !== hash) {
-        // 上一次结果不明、这次内容变了：先确认上一次没订上，免得一个人订出两条。
-        const code = await lookupBooking(branch.slug, pending.key);
-        if (code) return alreadyBooked(code);
-        pending = null;
-      }
-      pending ??= { hash, key: newIdempotencyKey() };
-      writePending(branch.slug, pending);
-      const body: BookingSubmit = { slug: branch.slug, startAt: booking, partySize: party, guestName, phone, note: guestNote, locale, idempotencyKey: pending.key };
-      const r = await postJson<BookingResult>(`/api/book/${encodeURIComponent(branch.slug)}/reservations`, body, SUBMIT_TIMEOUT_MS);
+      const outcome = await submitWithPending(branch.slug, hash, {
+        newKey: newIdempotencyKey,
+        lookup: lookupBooking,
+        post: (idempotencyKey) => {
+          const body: BookingSubmit = { slug: branch.slug, startAt: booking, partySize: party, guestName, phone, note: guestNote, locale, idempotencyKey };
+          return postJson<BookingResult>(`/api/book/${encodeURIComponent(branch.slug)}/reservations`, body, SUBMIT_TIMEOUT_MS);
+        },
+      });
+      if (outcome.kind === "recovered") return alreadyBooked(outcome.code);
+      const r = outcome.result;
       if (r.ok) return goToBooking(r.code);
-      // 限流时这次什么都没做，同样内容的上一次结果仍然不明，记录留着。
-      if (r.reason !== "rate_limited") writePending(branch.slug, null);
       switch (r.reason) {
         case "invalid":
           setErrors({ name: r.field === "name", phone: r.field === "phone", note: r.field === "note" });
