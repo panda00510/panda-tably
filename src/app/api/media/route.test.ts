@@ -61,6 +61,16 @@ describe("POST /api/media", () => {
     expect([svg.status, await svg.json()]).toEqual([422, { error: "unsupported" }]);
   });
 
+  test("refuses a cross-origin upload and stores nothing; same origin is fine", async () => {
+    upload.mockClear();
+    for (const origin of ["https://evil.example", "null"]) expect((await post(await jpeg(), { origin, host: "test" })).status, origin).toBe(403);
+    expect(upload).not.toHaveBeenCalled();
+    // 同源（经反向代理时看 x-forwarded-host）照常上传。
+    const ok = await post(await jpeg(), { origin: "https://eat.example", host: "127.0.0.1:3000", "x-forwarded-host": "eat.example" });
+    expect(ok.status).toBe(200);
+    hashes.push(mediaHash(((await ok.json()) as { url: string }).url)!);
+  });
+
   test("stores the photo and serves it as immutable WebP", async () => {
     const res = await post(await jpeg());
     expect(res.status).toBe(200);

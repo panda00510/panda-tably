@@ -24,7 +24,7 @@ export async function jsonPost(request: Request, handle: (body: unknown) => Prom
 }
 
 /** 有 Origin 时，它的 host 要等于 x-forwarded-host 的第一个值（没有则 host）；`Origin: null` 不放行。没有 Origin 放行（不是浏览器跨站发的）。 */
-function sameOrigin(headers: Headers): boolean {
+export function sameOrigin(headers: Headers): boolean {
   const origin = headers.get("origin");
   if (origin === null) return true;
   const host = headers.get("x-forwarded-host")?.split(",")[0]!.trim() || headers.get("host");
