@@ -186,6 +186,8 @@ Start-ScheduledTask -TaskName PandaTablyBackup                                  
 Get-ScheduledTaskInfo -TaskName PandaTablyBackup | Select-Object LastRunTime, LastTaskResult   # LastTaskResult 为 0 才算成功
 ```
 
+脚本会把默认备份目录 `C:\panda-tably\backups` 的权限收紧到只有 SYSTEM 和 Administrators（里面有客人手机号和员工密码哈希）；用 `-BackupDir` 指定别的目录时不改权限，只提醒。拷到别处的任务要用这两类账号运行。
+
 没有提供 `schtasks` 命令行写法：`schtasks` 不能给任务设置工作目录，而 `--import tsx` 要从应用目录解析，所以统一用上面的脚本（它调用的是 PowerShell 的 `Register-ScheduledTask`，并把工作目录设为应用目录）。
 
 **备份文件只在这台机器上不算备份**：磁盘坏了、被勒索、被误删都会一起没。至少再拷一份到另一台机器 / 云盘（例如任务计划里加一条 `robocopy C:\panda-tably\backups \\NAS\panda-tably /E` 或用 rclone 同步到对象存储）。恢复演练的完整流程见根目录 README「备份与恢复演练」。

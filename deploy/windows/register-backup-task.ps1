@@ -43,6 +43,15 @@ $EnvFile = (Resolve-Path -LiteralPath $EnvFile).Path
 $nodeExe = (Get-Command node -ErrorAction Stop).Source
 New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
 
+# 备份里有客人手机号和员工密码哈希。默认备份目录只留 SYSTEM 和 Administrators（和 install-services.ps1 对环境变量文件一样），
+# 里面已有的备份跟着继承。自己指定的目录可能还有别的用途，不替你改权限，只提醒。
+if ($BackupDir -eq (Join-Path $BaseDir 'backups')) {
+    & icacls.exe $BackupDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls 失败（退出码 $LASTEXITCODE）" }
+} else {
+    Write-Warning "备份目录 $BackupDir 的权限没有改动。里面有客人手机号和员工密码哈希，请自己确认只有该看的账号能读。"
+}
+
 # 任务计划程序会把 Argument 原样当命令行用，所以路径自己加引号。
 $arguments = "--env-file=`"$EnvFile`" --import tsx scripts\backup.mts --dir `"$BackupDir`" --keep $Keep"
 $action = New-ScheduledTaskAction -Execute $nodeExe -Argument $arguments -WorkingDirectory $AppDir
