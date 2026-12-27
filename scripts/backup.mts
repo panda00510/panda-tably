@@ -34,6 +34,8 @@ async function main() {
   if (!Number.isInteger(keep) || keep < 1) throw new UsageError("--keep 必须是 ≥1 的整数");
 
   const { env: pgEnv, dbName } = pgTarget(env.DATABASE_URL);
+  // 备份里有客人手机号和员工密码哈希：新建的目录和文件只有属主能读（pg_dump 子进程跟着这个 umask；和 docker/backup.sh 一样）。Windows 上无效。
+  process.umask(0o077);
   mkdirSync(dir, { recursive: true });
   const target = join(dir, backupFileName(dbName, new Date()));
   const partial = `${target}.partial`;

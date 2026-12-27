@@ -379,7 +379,7 @@ Docker 部署看上面的「备份」和「恢复」，本节其余内容针对�
 
 **多久一次、留多久**：每天一次（选打烊后），保留最近 14 份以上（`BACKUP_KEEP`，默认 14）；每次更新版本前也备一次（Windows 的 `update.ps1` 默认会做）。**备份文件必须再复制到这台机器之外**（另一台机器 / 对象存储 / NAS），这一步脚本不做，由你选工具。
 
-**怎么备**：`pnpm backup [--dir <目录>] [--keep <份数>]`。用 `pg_dump -Fc --no-owner --no-acl` 生成 `<库名>_<UTC 时间>.dump`（目录默认 `BACKUP_DIR`，再默认 `./backups`），先写 `.partial` 成功后改名，不覆盖已有文件，成功后只保留最近 N 份。连接串取 `DATABASE_URL`，通过 `PG*` 环境变量交给 `pg_dump`（不进命令行、不打印）。`pg_dump` 不在 PATH 里（Windows）设 `PG_BIN_DIR`；`pg_dump` 版本不能低于服务器版本（本项目用 PostgreSQL 18）。退出码：0 成功、1 备份失败、2 配置 / 参数有误，可直接给任务计划 / cron 判断。
+**怎么备**：`pnpm backup [--dir <目录>] [--keep <份数>]`。用 `pg_dump -Fc --no-owner --no-acl` 生成 `<库名>_<UTC 时间>.dump`（目录默认 `BACKUP_DIR`，再默认 `./backups`），先写 `.partial` 成功后改名，不覆盖已有文件，成功后只保留最近 N 份。连接串取 `DATABASE_URL`，通过 `PG*` 环境变量交给 `pg_dump`（不进命令行、不打印）。备份里有客人手机号和员工密码哈希，所以新写的文件（和脚本自己新建的目录）只有属主能读（Linux / macOS；要别的账号来拷走，用属主账号拷或自己放开权限）。`pg_dump` 不在 PATH 里（Windows）设 `PG_BIN_DIR`；`pg_dump` 版本不能低于服务器版本（本项目用 PostgreSQL 18）。退出码：0 成功、1 备份失败、2 配置 / 参数有误，可直接给任务计划 / cron 判断。
 
 定时执行：
 
