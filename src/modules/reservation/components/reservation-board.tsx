@@ -378,7 +378,7 @@ export function ReservationBoard({
       )}
 
       {view === "waitlist" ? (
-        <WaitlistView data={waitlist} now={now} timeZone={timeZone} busy={waitBusy} onAdd={addWaiting} onSeat={seatWaiting} onLeave={leaveWaiting} />
+        <WaitlistView data={waitlist} now={now} timeZone={timeZone} busy={waitBusy} onAdd={addWaiting} onSeat={seatWaiting} onLeave={leaveWaiting} draftScope={draftScope} keepDraft={problem === "expired"} />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">

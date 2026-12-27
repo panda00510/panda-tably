@@ -1,8 +1,8 @@
-// 员工订座面板里还没提交完的内容：登录过期会被送去登录页，回来要能接着填。
+// 员工订座面板和候位登记表单里还没提交完的内容：登录过期会被送去登录页，回来要能接着填。
 // 只存本标签页（sessionStorage，关掉就没了）。scope = 员工 id + 门店 id，换账号、换门店读不到别人的。
 // 订上 / 存上、或员工主动返回后清掉。
 
-export type DraftKind = "new" | "edit";
+export type DraftKind = "new" | "edit" | "wait";
 
 const keyOf = (scope: string, kind: DraftKind) => `staff-draft:${scope}:${kind}`;
 

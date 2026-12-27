@@ -3,7 +3,7 @@
 // 现场候位（D33）：门口等位的散客。不发任何通知，叫号靠人喊。
 import { DoorOpen, Phone, StickyNote, UserCheck, UserPlus, Users } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { FormField } from "@/components/form-section";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -15,8 +15,13 @@ import { cn } from "@/lib/utils";
 import { normalizePhone } from "../phone";
 import { fittingFree, quoteWait, suggestSeats, type WaitEntry, type WaitInput, type Waitlist, type WaitTable } from "../waitlist-types";
 import { newIdempotencyKey } from "./booking-dates";
+import { readDraft, writeDraft } from "./drafts";
 
 type Panel = { kind: "add" } | { kind: "seat"; id: number } | { kind: "leave"; id: number };
+
+type Values = { name: string; party: string; phone: string; note: string };
+/** 重试用的编号跟着草稿走：回信丢了又刷新过，原样再登记也只有一条。 */
+type WaitDraft = { values: Values; tryKey: { fingerprint: string; key: string } | null };
 
 export function WaitlistView({
   data,
@@ -26,7 +31,12 @@ export function WaitlistView({
   onAdd,
   onSeat,
   onLeave,
+  draftScope,
+  keepDraft,
 }: {
+  draftScope: string;
+  /** 登录过期提示挂着：关掉面板只是为了去登录，草稿留着。 */
+  keepDraft: boolean;
   data: Waitlist;
   now: number;
   timeZone: string;
@@ -42,6 +52,15 @@ export function WaitlistView({
   const [last, setLast] = useState(panel);
   if (panel && panel !== last) setLast(panel);
   const view = panel ?? last;
+  // 回到这一页（登录过期后重新登录、刷新）时打开没登记完的表单。
+  useEffect(() => {
+    if (readDraft(draftScope, "wait")) queueMicrotask(() => setPanel((p) => p ?? { kind: "add" }));
+  }, [draftScope]);
+  // 主动返回或关掉 = 不要这份草稿了。
+  const dismiss = () => {
+    if (panel?.kind === "add" && !keepDraft) writeDraft(draftScope, "wait", null);
+    setPanel(null);
+  };
 
   const waiting = data.entries.filter((e) => e.status === "waiting");
   const closed = data.entries.filter((e) => e.status !== "waiting").sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0));
@@ -83,9 +102,9 @@ export function WaitlistView({
 
       {closed.length > 0 && <Closed entries={closed} timeZone={timeZone} />}
 
-      <Sheet open={panel !== null && (panel.kind === "add" || entry !== undefined)} onOpenChange={(open) => !open && setPanel(null)}>
+      <Sheet open={panel !== null && (panel.kind === "add" || entry !== undefined)} onOpenChange={(open) => !open && dismiss()}>
         <SheetContent side="right" closeLabel={t("closePanel")} className="data-[side=right]:w-full data-[side=right]:sm:max-w-sm">
-          {view?.kind === "add" && <AddPanel data={data} onAdd={onAdd} onDone={() => setPanel(null)} />}
+          {view?.kind === "add" && <AddPanel data={data} draftScope={draftScope} onAdd={onAdd} onDone={dismiss} />}
           {view?.kind === "seat" && entry && (
             <SeatPanel
               e={entry}
@@ -247,14 +266,19 @@ function Closed({ entries, timeZone }: { entries: WaitEntry[]; timeZone: string 
   );
 }
 
-function AddPanel({ data, onAdd, onDone }: { data: Waitlist; onAdd: (input: WaitInput) => Promise<boolean>; onDone: () => void }) {
+function AddPanel({ data, draftScope, onAdd, onDone }: { data: Waitlist; draftScope: string; onAdd: (input: WaitInput) => Promise<boolean>; onDone: () => void }) {
   const t = useTranslations("Waitlist");
   const duration = useTranslations("Duration");
   const uid = useId();
-  const [values, setValues] = useState({ name: "", party: "2", phone: "", note: "" });
+  const [draft] = useState(() => readDraft<WaitDraft>(draftScope, "wait"));
+  const [values, setValues] = useState<Values>(draft?.values ?? { name: "", party: "2", phone: "", note: "" });
   const [errors, setErrors] = useState<{ name?: boolean; party?: boolean; phone?: boolean }>({});
   const [submitting, setSubmitting] = useState(false);
-  const tryKey = useRef<{ fingerprint: string; key: string } | null>(null); // 同一份内容重试只登记一次，改了内容换新键
+  const tryKey = useRef(draft?.tryKey ?? null); // 同一份内容重试只登记一次，改了内容换新键
+  useEffect(() => {
+    const typed = Boolean(values.name || values.phone || values.note);
+    writeDraft(draftScope, "wait", typed ? ({ values, tryKey: tryKey.current } satisfies WaitDraft) : null);
+  }, [draftScope, values]);
   const set = (patch: Partial<typeof values>) => setValues((v) => ({ ...v, ...patch }));
 
   const party = /^\d{1,3}$/.test(values.party.trim()) ? Number(values.party) : NaN;
@@ -269,9 +293,13 @@ function AddPanel({ data, onAdd, onDone }: { data: Waitlist; onAdd: (input: Wait
     const input = { name: values.name.trim(), partySize: party, phone: values.phone.trim(), note: values.note.trim() };
     const fingerprint = JSON.stringify(input);
     if (tryKey.current?.fingerprint !== fingerprint) tryKey.current = { fingerprint, key: newIdempotencyKey() };
+    writeDraft(draftScope, "wait", { values, tryKey: tryKey.current } satisfies WaitDraft); // 发请求前存编号：这次可能收不到回信
     const ok = await onAdd({ ...input, key: tryKey.current.key });
     setSubmitting(false);
-    if (ok) onDone();
+    if (ok) {
+      writeDraft(draftScope, "wait", null);
+      onDone();
+    }
   };
 
   return (

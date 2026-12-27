@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { query } from "./db";
 import { ACCOUNTS, authFile, type AccountKey } from "./env";
-import { raceBranchId } from "./helpers";
+import { loseReplies, raceBranchId } from "./helpers";
 import { msg } from "./i18n";
 
 // 员工订座面板的草稿（M21）：登录过期被送去登录页，回来内容还在；按账号和门店分开；订上、存上或主动返回后清掉。
@@ -137,4 +137,93 @@ test("修改：保存时登录过期，回来改动还在；只写改过的字�
   await page.reload();
   await openEdit();
   await expect(field(page, "note")).toHaveValue("birthday cake");
+});
+
+// 候位登记表单（M23）：和订座面板同一套草稿。
+test.describe("候位登记", () => {
+  const rows = () => query<{ name: string; party_size: number; phone: string | null; note: string | null }>("select name, party_size, phone, note from waitlist_entries where name like $1", [`${name}%`]);
+  test.afterEach(async () => {
+    await query("delete from waitlist_entries where name like $1", [`${name}%`]);
+  });
+
+  async function openWaitlist(page: Page, branch = branchId()) {
+    await page.goto(`/branch/${branch}/reservations`);
+    await page.getByRole("button", { name: new RegExp(`^${t("Reservations.views.waitlist")}`) }).click();
+  }
+  const openAdd = (page: Page) => page.getByRole("button", { name: t("Waitlist.add"), exact: true }).first().click();
+  const input = (page: Page, key: "name" | "phone" | "note" | "guests") => sheetOf(page).getByLabel(t(`Waitlist.${key}`), { exact: key === "name" || key === "guests" });
+  const add = (page: Page) => sheetOf(page).getByRole("button", { name: t("Waitlist.submit"), exact: true });
+  async function fill(page: Page) {
+    await openAdd(page);
+    await input(page, "name").fill(name);
+    await input(page, "guests").fill("3");
+    await input(page, "phone").fill("91230009");
+    await input(page, "note").fill("by the door");
+  }
+
+  for (const reloaded of [false, true]) {
+    test(`提交时登录过期${reloaded ? "、页面又被刷新过" : ""}，重新登录后内容都在；登记上后不再留着`, async ({ page, context }) => {
+      await openWaitlist(page);
+      await fill(page);
+      await expireAndSubmit(page, context, add(page));
+      if (reloaded) await page.reload();
+      await login(page, "manager-en");
+
+      await expect(input(page, "name")).toHaveValue(name);
+      await expect(input(page, "guests")).toHaveValue("3");
+      await expect(input(page, "phone")).toHaveValue("91230009");
+      await expect(input(page, "note")).toHaveValue("by the door");
+      await add(page).click();
+      await expect(sheetOf(page)).toHaveCount(0);
+      expect(await rows()).toEqual([{ name, party_size: 3, phone: "+6591230009", note: "by the door" }]);
+
+      await page.reload();
+      await openAdd(page);
+      await expect(input(page, "name")).toHaveValue("");
+    });
+  }
+
+  test("回信丢了、刷新后原样再登记：只有一条", async ({ page }) => {
+    const net = await loseReplies(page, "**/reservations**");
+    await openWaitlist(page);
+    await fill(page);
+    net.on = true;
+    await add(page).click();
+    await expect.poll(rows).toHaveLength(1);
+    net.on = false;
+    await page.reload();
+    await expect(input(page, "name")).toHaveValue(name);
+    await add(page).click();
+    await expect(sheetOf(page)).toHaveCount(0);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("换账号、换门店看不到；返回或关掉就清掉", async ({ page, context }) => {
+    await openWaitlist(page);
+    await fill(page);
+    await expireAndSubmit(page, context, add(page));
+    await login(page, "admin");
+    await expect(page).toHaveURL(new RegExp(`/branch/${branchId()}/reservations`));
+    await openAdd(page); // 面板要是自己弹出来了，这里会被遮住点不到
+    await expect(input(page, "name")).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(sheetOf(page)).toHaveCount(0);
+
+    await openWaitlist(page, raceBranchId());
+    await openAdd(page);
+    await expect(input(page, "name")).toHaveValue("");
+    await page.keyboard.press("Escape");
+
+    for (const leave of [() => sheetOf(page).getByRole("button", { name: t("Waitlist.back"), exact: true }).click(), () => page.keyboard.press("Escape")]) {
+      await openWaitlist(page);
+      await fill(page);
+      await leave();
+      await expect(sheetOf(page)).toHaveCount(0);
+      await page.reload();
+      await openAdd(page);
+      await expect(input(page, "name")).toHaveValue("");
+      await page.keyboard.press("Escape");
+      await expect(sheetOf(page)).toHaveCount(0);
+    }
+  });
 });
