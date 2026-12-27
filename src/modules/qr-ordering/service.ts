@@ -309,8 +309,8 @@ export async function clearSession(branchId: number, sessionId: number, now = ne
 }
 
 /** 本店还没清台的会话（用餐中 + 待清台）。 */
-export async function listLiveSessions(branchId: number): Promise<TableSession[]> {
-  return db
+export async function listLiveSessions(branchId: number, exec: Executor = db): Promise<TableSession[]> {
+  return exec
     .select()
     .from(tableSessions)
     .where(and(inBranch(branchId), inArray(tableSessions.status, ["open", "closed"])));

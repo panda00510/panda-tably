@@ -288,6 +288,33 @@ describe("daily closing", () => {
   });
 });
 
+describe("日结读到一半有人收款（M22）", () => {
+  test("这笔钱只算一次，不会已收和未结两边都没有", async () => {
+    const b = await newBranch();
+    const t = await table(b);
+    const bill = await generateBill(b.id, t.sessionId);
+    session.token = (await account("branch_manager", b.id)).token;
+    // 拿住 table_sessions：日结读完已付账单后会停在读桌台会话上，这时提交一笔收款。
+    const blocker = await pool.connect();
+    try {
+      await blocker.query("begin");
+      await blocker.query("lock table table_sessions in access exclusive mode");
+      const { pid } = (await blocker.query("select pg_backend_pid() as pid")).rows[0];
+      const reading = loadClosing(b.id, undefined);
+      await expect.poll(async () => (await pool.query("select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", [pid])).rowCount).toBeGreaterThan(0);
+      await new Promise((r) => setTimeout(r, 200)); // 不挡着的那几个查询先读完
+      await blocker.query("update bills set status = 'paid', payment_method = 'cash', paid_at = now() where id = $1", [bill.id]);
+      await blocker.query("update table_sessions set status = 'closed', closed_at = now() where id = $1", [t.sessionId]);
+      await blocker.query("commit");
+      const c = await reading;
+      expect(c.takings.totalCents + c.open.reduce((sum, o) => sum + (o.totalCents ?? 0), 0)).toBe(bill.totalCents);
+    } finally {
+      await blocker.query("rollback").catch(() => {});
+      blocker.release();
+    }
+  });
+});
+
 describe("payment method correction (D37)", () => {
   const DAY = "2026-08-11";
   const NOW = sgt(DAY, "22:00:00");

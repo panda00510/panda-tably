@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import type { LocalizedText } from "@/i18n/localized-text";
 import { db } from "@/lib/db";
+import type { Executor } from "@/modules/branch-tables";
 import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { localDay, windowsTable, withinWindows, type BranchWindow } from "@/lib/stats-window";
 import type { CancelReason } from "./cancel-types";
@@ -59,9 +60,9 @@ export type CancelledDish = {
 };
 
 /** 本店这段时间里的退菜记录（日结用），按时间先后。 */
-export async function listCancellations(branchId: number, from: Date, to: Date): Promise<CancelledDish[]> {
+export async function listCancellations(branchId: number, from: Date, to: Date, exec: Executor = db): Promise<CancelledDish[]> {
   const c = orderLineCancellations;
-  return db
+  return exec
     .select({
       id: c.id,
       cancelledAt: c.cancelledAt,
@@ -83,8 +84,8 @@ export async function listCancellations(branchId: number, from: Date, to: Date):
 }
 
 /** 本店这段时间里关掉的桌（会话 id）。 */
-export async function listClosedSessionIds(branchId: number, from: Date, to: Date): Promise<number[]> {
-  const rows = await db
+export async function listClosedSessionIds(branchId: number, from: Date, to: Date, exec: Executor = db): Promise<number[]> {
+  const rows = await exec
     .select({ id: tableSessions.id })
     .from(tableSessions)
     .where(and(eq(tableSessions.brandId, CURRENT_BRAND_ID), eq(tableSessions.branchId, branchId), gte(tableSessions.closedAt, from), lt(tableSessions.closedAt, to)));

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import type { LocalizedText } from "@/i18n/localized-text";
+import { db } from "@/lib/db";
 import { dateInput } from "@/lib/input";
 import { getStaffNames, requireBranchAccess, requireRole } from "@/modules/auth";
 import {
@@ -72,15 +73,22 @@ export async function loadClosing(branchId: number, requested: unknown, now = ne
   const date = parsed.success && parsed.data <= today ? parsed.data : today;
   const { from, to } = (await getBusinessDays(branch, date, date))[0]!;
 
-  const [paid, writeOffs, cancellations, closedIds, tables, open] = await Promise.all([
-    listPaidBills(branchId, from, to),
-    listUnpaidClosures(branchId, from, to),
-    listCancellations(branchId, from, to),
-    listClosedSessionIds(branchId, from, to),
-    listTables(branchId, { includeArchived: true }),
-    date === today ? listOpenTabs(branchId) : [],
-  ]);
-  const [changes, settled] = await Promise.all([listMethodChanges(paid.map((b) => b.id)), settledSessionIds(closedIds)]);
+  // 钱相关的几项在同一个只读快照里读：读到一半有人收款、退菜、改付款方式时，不会已收和未结两边都没有、或两边都算。
+  const { paid, writeOffs, cancellations, closedIds, open, changes, settled } = await db.transaction(
+    async (tx) => {
+      // 事务只有一个连接：一条一条查。
+      const paid = await listPaidBills(branchId, from, to, tx);
+      const writeOffs = await listUnpaidClosures(branchId, from, to, tx);
+      const cancellations = await listCancellations(branchId, from, to, tx);
+      const closedIds = await listClosedSessionIds(branchId, from, to, tx);
+      const open = date === today ? await listOpenTabs(branchId, tx) : [];
+      const changes = await listMethodChanges(paid.map((b) => b.id), tx);
+      const settled = await settledSessionIds(closedIds, tx);
+      return { paid, writeOffs, cancellations, closedIds, open, changes, settled };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+  const tables = await listTables(branchId, { includeArchived: true });
   const names = await getStaffNames(
     [...new Set([...changes.map((c) => c.changedBy), ...cancellations.map((c) => c.cancelledBy), ...writeOffs.map((w) => w.closedBy)])].filter((id) => id !== null),
   );
