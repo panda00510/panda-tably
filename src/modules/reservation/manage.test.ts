@@ -615,31 +615,34 @@ describe("旧平板上改订座资料", () => {
     const saved = succeeded(await updateReservationDetails(branchId, reservation.id, { ...opened, note: "booth", opened }));
     expect(saved.reservation.note).toBe("booth");
   });
+
+  test("只改姓名、同事期间改了电话：等的是现在这个号码的手机号锁", async () => {
+    const { branchId } = await setup([2]);
+    const { reservation } = await book(branchId, "19:00");
+    const opened = { partySize: 2, guestName: "Alex Tan", phone: reservation.phone, note: "" };
+    const phone = nextPhone();
+    succeeded(await updateReservationDetails(branchId, reservation.id, { ...opened, phone, opened }));
+
+    // 「匿名化」正握着新号码的锁。
+    const other = await pool.connect();
+    try {
+      await other.query("begin");
+      await other.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`reservation-phone:${phone}`]);
+      let settled = false;
+      const edit = updateReservationDetails(branchId, reservation.id, { ...opened, guestName: "Alex Tan Jr", opened }).finally(() => (settled = true));
+      await new Promise((r) => setTimeout(r, 200));
+      expect(settled).toBe(false);
+      await other.query("rollback");
+      expect(succeeded(await edit).reservation).toMatchObject({ guestName: "Alex Tan Jr", phone });
+    } finally {
+      other.release(true);
+    }
+  });
 });
 
 describe("early seatReservation lock order", () => {
-  test("concurrent early seat and booking in the pre-start gap never both succeed", async () => {
-    const { branchId, tables } = await setup([2]);
-    const late = await book(branchId, "19:00");
-    // 18:00 有一段 60 分钟空档，同时尝试提前入座 19:00 的预订与新订 18:00：
-    // 锁住桌台行后，若 18:00 先订上则提前入座必须返回 table_taken。
-    const [seatRes, earlyBook] = await Promise.all([
-      seatReservation(branchId, late.reservation.id, { now: at("18:15") }),
-      createReservation(
-        { branchId, startAt: at("18:00"), partySize: 2, guestName: "Early", phone: nextPhone(), locale: "en", idempotencyKey: nextKey() },
-        { now: at("17:50") },
-      ),
-    ]);
-    if (earlyBook.ok) {
-      // 18:00 先占了桌：提前入座不能跳过冲突检查直接开台（若提前入座先提交，则 18:00 与开台时段无关但 table_sessions 已开台）
-      if (seatRes.ok) {
-        // 只有在提前入座先于 18:00 预订提交时才可能两者都 ok；下面用明确持锁测试验证 18:00 先占桌时提前入座必被拒
-        expect(await liveSessions(tables[0]!.id)).toHaveLength(1);
-      } else {
-        expect(reasonOf(seatRes)).toBe("table_taken");
-      }
-    }
-    // 确定性验证：事务持有桌台行锁写入 [18:00, 19:00) 占用，提前入座必须等锁并在锁后看到冲突返回 table_taken。
+  test("提前入座等桌台行锁，锁后看到空档里刚订上的占用", async () => {
+    // 另一个事务握着桌台行锁写入 [18:00, 19:00) 占用，提前入座必须等锁并在锁后看到冲突返回 table_taken。
     const b2 = await setup([2]);
     const r2 = await book(b2.branchId, "19:00");
     let release!: () => void;

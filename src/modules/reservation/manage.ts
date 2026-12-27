@@ -184,8 +184,10 @@ export async function updateReservationDetails(branchId: number, id: number, raw
   const tables = await listTables(branchId);
   try {
     return await db.transaction(async (tx) => {
-      // 和订座、匿名化同一把手机号锁、同样的加锁顺序（手机号 → 预订行 → 桌台行），改号或改名时不会和匿名化撞车。
-      if (!opened || next.phone !== opened.phone || next.guestName !== opened.guestName) await lockPhone(tx, next.phone);
+      // 和订座、匿名化同一把手机号锁、同样的加锁顺序（手机号 → 预订行 → 桌台行）。锁的是最终落库、建会员用的号码：
+      // 员工没动过电话就取现值（同事可能刚改过），不是打开面板时的旧号码。
+      const [row0] = await tx.select({ phone: reservations.phone }).from(reservations).where(and(inBranch(branchId), eq(reservations.id, id)));
+      if (row0) await lockPhone(tx, opened && next.phone === opened.phone ? row0.phone : next.phone);
       const r = await lockReservation(tx, branchId, id);
       if (!r) return reject("not_found");
       if (r.status !== "confirmed") return reject("bad_state");
