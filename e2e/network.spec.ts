@@ -386,6 +386,8 @@ test("登录过期时开账单、开台：提示重新登录，不重发", async
     await context.clearCookies();
     await tableCard(staff, "R1", "dining").getByRole("button", { name: t("FloorBoard.bill"), exact: true }).click();
     await expect(staff.getByRole("dialog").getByText(t("SessionExpired.body"))).toBeVisible();
+    // 只说登录过期，不能同时报「加载失败，检查网络」。当场数，toHaveCount(0) 会等它消失。
+    expect(await staff.getByRole("dialog").getByText(t("Billing.errors.failed")).count()).toBe(0);
     expect(sent).toBe(1);
 
     await context.addCookies(cookies);

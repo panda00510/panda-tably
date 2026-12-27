@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { query } from "./db";
 import { authFile } from "./env";
-import { loseReplies, openTable, tableCard } from "./helpers";
+import { loseReplies, openTable, raceBranchId, resetTable, tableCard, timeButtons } from "./helpers";
 import { msg } from "./i18n";
 
 // 负责人定下的几条规则（TASKS.md M17）。
@@ -208,5 +208,81 @@ test.describe("超过座位数", () => {
     expect(
       await query(`select d.code, s.party_size from table_sessions s join dining_tables d on d.id = s.table_id where d.area_id = $1 and s.status = 'open' order by d.code`, [area!.id]),
     ).toEqual([{ code: "ZS1", party_size: 3 }, { code: "ZS2", party_size: 2 }]);
+  });
+});
+
+test.describe("食客订座回信丢了", () => {
+  const name = `E2E guest ${Date.now() % 100000}`;
+  test.afterEach(async () => {
+    await query("delete from table_blocks where source = 'reservation' and ref_id in (select id from reservations where guest_name = $1)", [name]);
+    await query("delete from reservations where guest_name = $1", [name]);
+  });
+
+  test("期间员工改了时间，原样再点：转到原来那条，不订第二条", async ({ page }) => {
+    let lose = true;
+    await page.route("**/api/book/*/reservations", async (route) => {
+      if (!lose) return route.fallback();
+      lose = false;
+      await route.fetch();
+      await route.abort("failed");
+    });
+    await page.goto("/book/e2e-busy");
+    await page.getByRole("button", { name: new RegExp(`^${t("Booking.tomorrow")}`) }).click();
+    await timeButtons(page).nth(3).click();
+    await page.getByLabel(t("Booking.name"), { exact: true }).fill(name);
+    await page.getByLabel(t("Booking.phone"), { exact: true }).fill(`9${String(Date.now()).slice(-7)}`);
+    const confirm = page.getByRole("button", { name: t("Booking.confirm"), exact: true });
+    await confirm.click();
+    await expect(page.getByText(t("Booking.alerts.networkTitle"), { exact: true })).toBeVisible();
+
+    await query("update reservations set start_at = start_at + interval '1 day', end_at = end_at + interval '1 day' where guest_name = $1", [name]);
+    await confirm.click();
+    await expect(page).toHaveURL(/\/book\/r\/[0-9a-f]{24}/);
+    expect(await query("select count(*)::int as n from reservations where guest_name = $1", [name])).toEqual([{ n: 1 }]);
+  });
+});
+
+test.describe("代点发送途中关掉面板", () => {
+  test.use({ storageState: authFile("admin") });
+  const second = `(select id from dining_tables where code = 'ZR2')`;
+  test.beforeEach(async () => {
+    // 单桌测试店只有 R1，这里临时加一张。
+    await query(`insert into dining_tables (brand_id, branch_id, area_id, code, capacity_min, capacity_max, qr_token) select 1, branch_id, area_id, 'ZR2', 1, 4, 'e2e-hijack-zr2' from dining_tables where branch_id = $1 and code = 'R1'`, [raceBranchId()]);
+  });
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await resetTable(page, raceBranchId(), "R1");
+    await query(`delete from table_sessions where table_id in ${second}`);
+    await query(`delete from table_blocks where table_id in ${second}`);
+    await query(`delete from dining_tables where code = 'ZR2'`);
+  });
+
+  test("发成功后不把后来打开的另一桌面板抢走", async ({ page }) => {
+    await openTable(page, raceBranchId(), "R1");
+    await openTable(page, raceBranchId(), "ZR2");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/branch/*/orders", async (route) => {
+      if (route.request().method() === "POST") await gate;
+      await route.continue();
+    });
+    const details = (code: string) => page.getByRole("button", { name: msg("en", "FloorBoard.details", { code }), exact: true });
+    const panel = page.getByRole("dialog");
+
+    await details("R1").click();
+    await panel.getByRole("button", { name: t("FloorBoard.addDishes"), exact: true }).click();
+    await panel.getByRole("button", { name: /^Barley Water / }).click();
+    await panel.getByRole("button", { name: t("Guest.send") }).click();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await details("ZR2").click();
+    await expect(panel).toContainText("ZR2");
+
+    const sent = page.waitForResponse((r) => r.url().endsWith("/orders") && r.request().method() === "POST");
+    release();
+    await sent;
+    await page.waitForTimeout(500); // 成功回调若要抢面板，这时已经抢了
+    await expect(panel).toContainText("ZR2");
+    expect(await panel.getByText("R1").count()).toBe(0);
   });
 });
