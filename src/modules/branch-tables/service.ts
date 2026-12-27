@@ -52,7 +52,7 @@ export class TableHasLiveSessionError extends Error {
     super(`Table ${id} has a live session (${state})`);
   }
 }
-/** 编辑面板开着时别人把这张桌归档了：改动不写进已归档的桌，让改的人知道。 */
+/** 已归档的桌不接受修改（常见于编辑面板开着时别人归档了它）：让改的人知道。 */
 export class TableArchivedError extends Error {
   constructor(id: number) {
     super(`Table ${id} has been archived`);
@@ -254,13 +254,13 @@ export async function updateTable(
         .where(and(brandTables, eq(diningTables.branchId, branchId), eq(diningTables.id, id)))
         .for("update");
       if (!current) return null;
-      if (opened && !current.isActive) throw new TableArchivedError(id);
+      if (!current.isActive) throw new TableArchivedError(id);
       const keep = <K extends keyof typeof data>(k: K) => (opened && data[k] === opened[k] ? current[k] : data[k]);
       // 合起来再校验一遍：两人各改一头容量时可能变成最少大于最多。
       const next = tableInput.parse({ areaId: keep("areaId"), code: keep("code"), capacityMin: keep("capacityMin"), capacityMax: keep("capacityMax") });
       if (next.capacityMax < current.capacityMax) await opts.beforeShrink?.(tx, next.capacityMax);
       const moved = current.areaId !== next.areaId;
-      const spot = moved && current.isActive ? findFreeSpot(await placedCells(tx, next.areaId)) : null;
+      const spot = moved ? findFreeSpot(await placedCells(tx, next.areaId)) : null;
       const [row] = await tx
         .update(diningTables)
         .set(moved ? { ...next, posX: spot?.x ?? null, posY: spot?.y ?? null } : next)

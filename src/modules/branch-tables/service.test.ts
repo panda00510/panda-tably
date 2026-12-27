@@ -26,7 +26,7 @@ import {
   regenerateQrToken,
   releaseBlock,
   setTableActive,
-  TableCodeTakenError,
+  TableArchivedError, TableCodeTakenError,
   TableHasUpcomingBlocksError,
   TableNotFoundError,
   TableSlotTakenError,
@@ -550,7 +550,8 @@ describe("floor plan positions", () => {
 
     const restoring = setTableActive(branchId, table.id, true);
     await new Promise((r) => setTimeout(r, 150));
-    await updateTable(branchId, table.id, { areaId: patio.id, code: "A1", capacityMax: 2 });
+    // 归档的桌服务层改不了区域；这里直接改库，模拟「恢复、换区、又归档」赶在加锁之前完成。
+    await db.update(diningTables).set({ areaId: patio.id }).where(eq(diningTables.id, table.id));
     release();
     await holder;
 
@@ -558,6 +559,13 @@ describe("floor plan positions", () => {
     const restored = (await getTable(branchId, table.id))!;
     expect(restored.areaId).toBe(patio.id);
     expect(pos(restored)).toEqual({ x: 2, y: 0 }); // 不压住 P1 的 (0,0)
+  });
+
+  test("an archived table can't be edited, with or without the opened snapshot", async () => {
+    const { branchId, area, table } = await setup("A1");
+    await setTableActive(branchId, table.id, false);
+    await expect(updateTable(branchId, table.id, { areaId: area.id, code: "Z9", capacityMax: 8 })).rejects.toBeInstanceOf(TableArchivedError);
+    expect(await getTable(branchId, table.id)).toMatchObject({ code: "A1" });
   });
 
   test("the database refuses positions outside the plan or a half-set position, even around the service", async () => {
