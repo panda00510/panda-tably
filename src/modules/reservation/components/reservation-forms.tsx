@@ -271,10 +271,12 @@ export function NewPanel({
       toast.success(t("new.created", { name: c.details.guestName, time: time(selected) }));
       return onCreated(r.rows);
     }
-    if (r.reason === "already_booked") {
+    if (r.reason === "already_booked" || r.reason === "earlier_cancelled") {
       const at = `${format.dateTime(new Date(r.startAt), "date", { timeZone })} ${time(r.startAt)}`;
-      toast.warning(t("new.alreadyBooked", { name: r.guestName, time: at }), { duration: 15_000 });
-      return onCreated(r.rows);
+      const booked = r.reason === "already_booked";
+      toast.warning(t(booked ? "new.alreadyBooked" : "new.earlierCancelled", { name: r.guestName, time: at }), { duration: 15_000 });
+      // 那条已经不作数：面板留着，记录清掉了，再按一次就是新订。
+      return booked ? onCreated(r.rows) : undefined;
     }
     if (r.reason === "invalid")
       return setErrors({ name: r.field === "name", phone: r.field === "phone", note: r.field === "note", party: r.field === "party" });

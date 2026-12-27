@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { query } from "./db";
 import { authFile } from "./env";
 import { loseReplies, tableCard } from "./helpers";
@@ -44,6 +44,53 @@ test.describe("员工电话订座", () => {
     await expect(page.getByText(/The earlier attempt did go through/)).toBeVisible();
     await expect(sheet).toHaveCount(0);
     expect(await booked()).toBe(1);
+  });
+});
+
+test.describe("电话订座回查：上一次订的那条后来变了", () => {
+  const name = `E2E changed ${Date.now() % 100000}`;
+  const mine = `(select id from reservations where guest_name = $1)`;
+  const statuses = async () => (await query<{ status: string }>("select status from reservations where guest_name = $1 order by id", [name])).map((r) => r.status);
+  test.afterEach(async () => {
+    await query(`delete from table_blocks where source = 'reservation' and ref_id in ${mine}`, [name]);
+    await query("delete from reservations where guest_name = $1", [name]);
+  });
+
+  /** 订一条、回信丢掉，再让「别人」改一下它，然后原样再按一次提交。 */
+  async function resendAfter(page: Page, change: string) {
+    const net = await loseReplies(page, "**/reservations**");
+    await page.goto(`/branch/${branchId()}/reservations`);
+    await page.getByRole("button", { name: t("Reservations.nextDay"), exact: true }).click();
+    await page.getByRole("button", { name: t("Reservations.newBooking"), exact: true }).first().click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByLabel(t("Reservations.form.name"), { exact: true }).fill(name);
+    await sheet.getByLabel(t("Reservations.form.phone"), { exact: true }).fill("91230001");
+    await sheet.getByRole("button", { name: /^\d{1,2}:\d{2}\s[AP]M$/ }).first().click();
+    const submit = sheet.getByRole("button", { name: /^Book \d/ });
+    net.on = true;
+    await submit.click();
+    await expect(page.getByText(t("Reservations.errors.failed"))).toBeVisible();
+    net.on = false;
+    await query(change, [name]);
+    await submit.click();
+    return { sheet, submit };
+  }
+
+  test("已取消：不说订上了，面板留着，再按一次才订", async ({ page }) => {
+    const { sheet, submit } = await resendAfter(page, `with gone as (update reservations set status = 'cancelled' where guest_name = $1 returning id) delete from table_blocks where source = 'reservation' and ref_id in (select id from gone)`);
+    await expect(page.getByText(/has since been cancelled/)).toBeVisible();
+    expect(await statuses()).toEqual(["cancelled"]);
+    await expect(sheet).toBeVisible();
+    await submit.click();
+    await expect(sheet).toHaveCount(0);
+    expect(await statuses()).toEqual(["cancelled", "confirmed"]);
+  });
+
+  test("已改期：报现在记的时间，不订第二条", async ({ page }) => {
+    const { sheet } = await resendAfter(page, `update reservations set start_at = start_at + interval '1 day', end_at = end_at + interval '1 day' where guest_name = $1`);
+    await expect(page.getByText(/The earlier attempt did go through/)).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+    expect(await statuses()).toEqual(["confirmed"]);
   });
 });
 

@@ -121,12 +121,17 @@ export async function createReservationAction(branchId: number, date: string, in
   const parsed = staffBookingInput.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid", field: null, rows: await rowsNow() };
   const { key, previousKeys = [], startAt, ...rest } = parsed.data;
-  // 上一次回信丢了、内容又改过：先按原键回查，订上过就不再订。
-  for (const previous of previousKeys) {
-    const code = await findCodeByIdempotencyKey(branchId, `staff:${previous}`);
+  // 上一次回信丢了：先按键回查，这次的键也查（内容没改的重发；那条之后可能被取消或改过期，不能交给 createReservation 的重放）。
+  let dropped: { guestName: string; startAt: number } | null = null;
+  for (const k of [key, ...previousKeys]) {
+    const code = await findCodeByIdempotencyKey(branchId, `staff:${k}`);
     const made = code ? await getReservationByPublicCode(code) : null;
-    if (made) return { ok: false, reason: "already_booked", guestName: made.guestName, startAt: made.startAt.getTime(), rows: await rowsNow() };
+    if (!made) continue;
+    const found = { guestName: made.guestName, startAt: made.startAt.getTime() };
+    if (made.status === "cancelled" || made.status === "no_show") dropped = found;
+    else return { ok: false, reason: "already_booked", ...found, rows: await rowsNow() };
   }
+  if (dropped) return { ok: false, reason: "earlier_cancelled", ...dropped, rows: await rowsNow() };
   try {
     const r = await createReservationByStaff({ ...rest, branchId, startAt: new Date(startAt), idempotencyKey: `staff:${key}` });
     if (r.ok) return { ok: true, rows: await rowsNow() };

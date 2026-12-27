@@ -79,7 +79,7 @@ export type StaffBookingResult =
   | { ok: false; reason: "invalid"; field: "name" | "phone" | "note" | "party" | null; rows: ReservationView[] }
   | { ok: false; reason: "slot_taken"; alternatives: number[]; rows: ReservationView[] }
   | { ok: false; reason: "slot_unavailable"; rows: ReservationView[] }
-  | { ok: false; reason: "already_booked"; guestName: string; startAt: number; rows: ReservationView[] };
+  | { ok: false; reason: "already_booked" | "earlier_cancelled"; guestName: string; startAt: number; rows: ReservationView[] };
 
 export type ReservationActions = {
   /** 员工代客订座（电话订座，D12）。 */
