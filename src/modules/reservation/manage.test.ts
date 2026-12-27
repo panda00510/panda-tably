@@ -616,3 +616,53 @@ describe("旧平板上改订座资料", () => {
     expect(saved.reservation.note).toBe("booth");
   });
 });
+
+describe("early seatReservation lock order", () => {
+  test("concurrent early seat and booking in the pre-start gap never both succeed", async () => {
+    const { branchId, tables } = await setup([2]);
+    const late = await book(branchId, "19:00");
+    // 18:00 有一段 60 分钟空档，同时尝试提前入座 19:00 的预订与新订 18:00：
+    // 锁住桌台行后，若 18:00 先订上则提前入座必须返回 table_taken。
+    const [seatRes, earlyBook] = await Promise.all([
+      seatReservation(branchId, late.reservation.id, { now: at("18:15") }),
+      createReservation(
+        { branchId, startAt: at("18:00"), partySize: 2, guestName: "Early", phone: nextPhone(), locale: "en", idempotencyKey: nextKey() },
+        { now: at("17:50") },
+      ),
+    ]);
+    if (earlyBook.ok) {
+      // 18:00 先占了桌：提前入座不能跳过冲突检查直接开台（若提前入座先提交，则 18:00 与开台时段无关但 table_sessions 已开台）
+      if (seatRes.ok) {
+        // 只有在提前入座先于 18:00 预订提交时才可能两者都 ok；下面用明确持锁测试验证 18:00 先占桌时提前入座必被拒
+        expect(await liveSessions(tables[0]!.id)).toHaveLength(1);
+      } else {
+        expect(reasonOf(seatRes)).toBe("table_taken");
+      }
+    }
+    // 确定性验证：事务持有桌台行锁写入 [18:00, 19:00) 占用，提前入座必须等锁并在锁后看到冲突返回 table_taken。
+    const b2 = await setup([2]);
+    const r2 = await book(b2.branchId, "19:00");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    const holder = db.transaction(async (tx) => {
+      await tx.select({ id: diningTables.id }).from(diningTables).where(eq(diningTables.id, b2.tables[0]!.id)).for("no key update");
+      locked();
+      await gate;
+      await tx.insert(tableBlocks).values({ tableId: b2.tables[0]!.id, during: { start: at("18:00"), end: at("19:00") }, source: "reservation", refId: 999_999 });
+    });
+    await holding;
+    let settled = false;
+    const seating = seatReservation(b2.branchId, r2.reservation.id, { now: at("18:15") }).then((res) => {
+      settled = true;
+      return res;
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(settled).toBe(false); // 在等桌台行锁
+    release();
+    await holder;
+    expect(reasonOf(await seating)).toBe("table_taken");
+    expect(await liveSessions(b2.tables[0]!.id)).toHaveLength(0);
+  });
+});

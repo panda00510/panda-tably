@@ -30,7 +30,7 @@ import { businessDayRange } from "./business-day";
 import { confirmationUrl, noteField, phoneField, type Reservation } from "./create";
 import { z } from "zod";
 import { EARLY_SEAT_MINUTES, type ManageReason, type ReservationView, type TableOption } from "./manage-types";
-import type { Tx } from "./phone-lock";
+import { lockPhone, type Tx } from "./phone-lock";
 import { reservations } from "./schema";
 import { findBookableSlot, getBranchAvailability } from "./service";
 
@@ -184,6 +184,8 @@ export async function updateReservationDetails(branchId: number, id: number, raw
   const tables = await listTables(branchId);
   try {
     return await db.transaction(async (tx) => {
+      // 和订座、匿名化同一把手机号锁、同样的加锁顺序（手机号 → 预订行 → 桌台行），改号或改名时不会和匿名化撞车。
+      if (!opened || next.phone !== opened.phone || next.guestName !== opened.guestName) await lockPhone(tx, next.phone);
       const r = await lockReservation(tx, branchId, id);
       if (!r) return reject("not_found");
       if (r.status !== "confirmed") return reject("bad_state");
@@ -540,6 +542,9 @@ export async function seatReservation(branchId: number, id: number, opts: { now?
       const block = await getActiveBlockByRef(branchId, "reservation", id, tx);
       if (!block) return reject("no_table");
       if (now < block.during.start) {
+        // 先锁桌台行再查提前入座空档里的冲突（与 createBlock 同一把锁，加锁顺序：预订行 → 桌台行），
+        // 避免查完空档到开台之间被同时进来的预订插进同一张桌。
+        if (!(await lockTable(tx, block.tableId))) return reject("no_table");
         const clash = (await listBlocks(branchId, { start: now, end: block.during.start }, {}, tx)).some((b) => b.tableId === block.tableId && b.id !== block.id);
         if (clash) return reject("table_taken");
       }

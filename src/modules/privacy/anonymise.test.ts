@@ -28,6 +28,7 @@ import {
   getBookingStatsByBranchDay,
   getMemberHistory,
   getReservationStatsByPhones,
+  updateReservationDetails,
   markNoShow,
   seatReservation,
   updateBookingRules,
@@ -406,6 +407,60 @@ describe("anonymiseMemberData", () => {
     expect(await waiting).toEqual({ ok: false, error: "live_bookings", live: 1 });
     expect(await getMember(member.id)).toMatchObject({ phone, name: "Waiter", anonymisedAt: null });
     expect((await rowsOf(phone)).map((r) => r.guestName).sort()).toEqual(["Late booker", "Waiter"]);
+  });
+
+  test("editing a live booking onto a member's phone waits on the shared phone lock with anonymisation", async () => {
+    const branchId = await setup();
+    const targetPhone = nextPhone();
+    const otherPhone = nextPhone();
+    await book(branchId, "18:00", { phone: targetPhone, guestName: "Target" });
+    const member = (await getMemberByPhone(targetPhone))!;
+    ok(await cancelReservation(branchId, (await rowsOf(targetPhone))[0]!.id, { now: NOW }));
+    const live = await book(branchId, "20:00", { phone: otherPhone, guestName: "Live Guest" });
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    const inflight = db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`reservation-phone:${targetPhone}`}, 0))`);
+      locked();
+      await gate;
+    });
+    await holding;
+
+    let edited = false;
+    const edit = updateReservationDetails(branchId, live.id, { partySize: 2, guestName: "Live Guest", phone: targetPhone, note: "" }).then((r) => {
+      edited = true;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(edited).toBe(false); // 改号在等手机号锁，不会插进匿名化的检查和清理之间
+    release();
+    await inflight;
+    expect((await edit).ok).toBe(true);
+
+    // 并发跑真实匿名化 vs 改号：要么匿名化被 live_bookings 拒绝（原会员保留），要么匿名化先完、改号之后建出全新活跃会员。
+    const targetPhone2 = nextPhone();
+    const otherPhone2 = nextPhone();
+    await book(branchId, "18:00", { phone: targetPhone2, guestName: "Target 2" });
+    const member2 = (await getMemberByPhone(targetPhone2))!;
+    ok(await cancelReservation(branchId, (await rowsOf(targetPhone2))[0]!.id, { now: NOW }));
+    const live2 = await book(branchId, "20:00", { phone: otherPhone2, guestName: "Live Guest 2" });
+    const [anonRes, editRes] = await Promise.all([
+      anon(member2.id),
+      updateReservationDetails(branchId, live2.id, { partySize: 2, guestName: "Live Guest 2", phone: targetPhone2, note: "" }),
+    ]);
+    expect(editRes.ok).toBe(true);
+    const activeMember = await getMemberByPhone(targetPhone2);
+    expect(activeMember).not.toBeNull();
+    expect(activeMember!.anonymisedAt).toBeNull();
+    if (anonRes.ok) {
+      expect(activeMember!.id).not.toBe(member2.id); // 匿名化先提交：改号建了新会员
+    } else {
+      expect(anonRes).toEqual({ ok: false, error: "live_bookings", live: 1 });
+      expect(activeMember!.id).toBe(member2.id);
+    }
   });
 
   test("two simultaneous anonymisations: one does the work, the other sees it done; one audit row", async () => {
