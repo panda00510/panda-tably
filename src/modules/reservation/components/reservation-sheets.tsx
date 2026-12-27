@@ -20,7 +20,7 @@ import { StatusBadge } from "./status-badge";
 export type SheetState =
   | { kind: "new"; prefill?: Prefill }
   | { kind: "view"; id: number }
-  | { kind: "edit"; id: number }
+  | { kind: "edit"; id: number; restored?: number }
   | { kind: "time"; id: number; conflict?: { alternatives: number[] } }
   | { kind: "table"; id: number }
   | { kind: "cancel"; id: number }
@@ -83,7 +83,7 @@ export function ReservationSheets({
         )}
         {view && view.kind !== "new" && r && (
           // key：换了预订或换了操作就重新挂载，草稿不会带到下一次。
-          <div key={`${view.kind}-${r.id}`} className="flex min-h-0 flex-1 flex-col">
+          <div key={`${view.kind}-${r.id}-${"restored" in view ? view.restored : 0}`} className="flex min-h-0 flex-1 flex-col">
             {view.kind === "view" && <ViewPanel r={r} now={now} timeZone={timeZone} onSeat={onSeat} onSheet={onSheet} />}
             {view.kind === "edit" && <EditPanel r={r} draftScope={draftScope} onSave={(d) => handlers.update(r, d)} onCancel={onDismiss} />}
             {view.kind === "time" && (

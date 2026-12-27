@@ -117,6 +117,11 @@ test("修改：保存时登录过期，回来改动还在；只写改过的字�
   await query("update reservations set party_size = 1 where guest_name = $1", [name]); // 「同事」改了人数
   const save = sheetOf(page).getByRole("button", { name: t("Reservations.edit.submit"), exact: true });
   await expireAndSubmit(page, context, save);
+  // 列表晚一点才到：页面手里还是过期前的旧数据时，面板不能按旧数据打开。
+  await page.route("**/api/branch/*/reservations*", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue().catch(() => {});
+  });
   await login(page, "manager-en");
 
   await expect(field(page, "note")).toHaveValue("birthday cake");

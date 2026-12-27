@@ -96,11 +96,27 @@ export function ReservationBoard({
 
   /** 服务端时间减本机时间。 */
   const offset = useRef(0);
-  const sync = useCallback((next: ReservationBoardData) => {
-    offset.current = next.now - Date.now();
-    setNow(next.now);
-    setData(next);
-  }, []);
+  // 回到这一页（登录过期后重新登录、刷新）时打开没做完的订座面板。等拿到这一刻的列表再开：保活的页面里可能还是过期前的旧数据。
+  const restore = useRef(false);
+  useEffect(() => {
+    restore.current = true;
+  }, [draftScope]);
+  const sync = useCallback(
+    (next: ReservationBoardData) => {
+      offset.current = next.now - Date.now();
+      setNow(next.now);
+      setData(next);
+      if (!restore.current) return;
+      restore.current = false;
+      const edit = readDraft<EditDraftRef>(draftScope, "edit");
+      const r = edit && next.rows.find((x) => x.id === edit.id);
+      if (r && r.status !== "confirmed") writeDraft(draftScope, "edit", null); // 那条已经入座 / 取消，改不了了
+      // restored：提交后关到一半就被送去登录页的面板没来得及卸载，换个 key 让它按现在的数据重新挂载。
+      const open: SheetState | null = r?.status === "confirmed" ? { kind: "edit", id: r.id, restored: next.now } : readDraft(draftScope, "new") ? { kind: "new" } : null;
+      if (open) setSheet((s) => s ?? open); // 已经开着的不动
+    },
+    [draftScope],
+  );
   const { problem, gate, poll } = usePoll(pollUrl, sync, REFRESH_MS);
 
   // 马上重新拉一次（操作之后时间轴、候位跟着变）。在路上的那次是旧的，扔掉；地址取最新的，免得等结果时换了日期又拉回旧的一天。
@@ -124,15 +140,6 @@ export function ReservationBoard({
     if (gate.inflight === 0 || initial.date !== latest.current.date) sync(initial);
     refresh(); // 后退时拿到的可能是缓存里的旧数据；在路上的那次轮询也作废
   }, [initial, gate, sync, refresh]);
-
-  // 回到这一页（登录过期后重新登录、刷新）时，把没做完的订座面板打开。已经开着的不动。
-  useEffect(() => {
-    const edit = readDraft<EditDraftRef>(draftScope, "edit");
-    const r = edit && latest.current.rows.find((x) => x.id === edit.id);
-    if (r && r.status !== "confirmed") writeDraft(draftScope, "edit", null); // 那条已经入座 / 取消，改不了了
-    const next: SheetState | null = r?.status === "confirmed" ? { kind: "edit", id: r.id } : readDraft(draftScope, "new") ? { kind: "new" } : null;
-    if (next) queueMicrotask(() => setSheet((s) => s ?? next));
-  }, [draftScope]);
 
   // 「迟到」随时间变化。
   useEffect(() => {
