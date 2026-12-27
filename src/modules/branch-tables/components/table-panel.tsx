@@ -24,9 +24,11 @@ export type PanelTable = {
   qrToken: string;
 };
 export type TableInput = { areaId: number; code: string; capacityMin: number; capacityMax: number };
+/** 改桌：连同打开时看到的值一起送，服务端只写改过的字段。 */
+export type TableEdit = TableInput & { opened?: TableInput };
 export type PanelActions = {
   createTable: (input: TableInput) => Promise<TablesActionResult>;
-  updateTable: (id: number, input: TableInput) => Promise<TablesActionResult>;
+  updateTable: (id: number, input: TableEdit) => Promise<TablesActionResult>;
   setActive: (id: number, isActive: boolean) => Promise<TablesActionResult>;
   placeTable: (id: number) => Promise<TablesActionResult>;
   regenerateQr: (id: number) => Promise<TablesActionResult>;
@@ -113,7 +115,11 @@ export function TablePanel({
     if (invalid) return focusFirstInvalid(e.currentTarget as Element);
     const input: TableInput = { areaId: Number(areaId), code: code.trim(), capacityMin: Number(min), capacityMax: Number(max) };
     run(
-      () => (table ? actions.updateTable(table.id, input) : actions.createTable(input)),
+      () =>
+        table
+          ? // 面板按桌台内容换 key 重挂，所以 table 就是打开时看到的值。
+            actions.updateTable(table.id, { ...input, opened: { areaId: table.areaId, code: table.code, capacityMin: table.capacityMin, capacityMax: table.capacityMax } })
+          : actions.createTable(input),
       (r) => {
         toast.success(t(table ? "tableSaved" : "tableCreated", { code: input.code }));
         onSaved(r.id ?? table!.id);

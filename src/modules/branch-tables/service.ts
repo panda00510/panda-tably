@@ -232,25 +232,31 @@ export async function createTable(branchId: number, input: z.input<typeof tableI
 export async function updateTable(
   branchId: number,
   id: number,
-  input: z.input<typeof tableInput>,
+  /** `opened`：打开编辑面板时看到的值。带了就只写改过的字段，别处刚改的其他字段不盖掉。 */
+  input: z.input<typeof tableInput> & { opened?: z.input<typeof tableInput> },
   opts: { beforeShrink?: (tx: Executor, capacityMax: number) => Promise<void> } = {},
 ): Promise<DiningTable | null> {
   const data = tableInput.parse(input);
+  const opened = input.opened ? tableInput.parse(input.opened) : null;
   try {
     return await db.transaction(async (tx) => {
-      await lockArea(tx, branchId, data.areaId);
+      // 没换区域就不锁打开时的那个区域（别人可能已经把桌挪走、把它删了）。
+      if (!opened || opened.areaId !== data.areaId) await lockArea(tx, branchId, data.areaId);
       const [current] = await tx
         .select()
         .from(diningTables)
         .where(and(brandTables, eq(diningTables.branchId, branchId), eq(diningTables.id, id)))
         .for("update");
       if (!current) return null;
-      if (data.capacityMax < current.capacityMax) await opts.beforeShrink?.(tx, data.capacityMax);
-      const moved = current.areaId !== data.areaId;
-      const spot = moved && current.isActive ? findFreeSpot(await placedCells(tx, data.areaId)) : null;
+      const keep = <K extends keyof typeof data>(k: K) => (opened && data[k] === opened[k] ? current[k] : data[k]);
+      // 合起来再校验一遍：两人各改一头容量时可能变成最少大于最多。
+      const next = tableInput.parse({ areaId: keep("areaId"), code: keep("code"), capacityMin: keep("capacityMin"), capacityMax: keep("capacityMax") });
+      if (next.capacityMax < current.capacityMax) await opts.beforeShrink?.(tx, next.capacityMax);
+      const moved = current.areaId !== next.areaId;
+      const spot = moved && current.isActive ? findFreeSpot(await placedCells(tx, next.areaId)) : null;
       const [row] = await tx
         .update(diningTables)
-        .set(moved ? { ...data, posX: spot?.x ?? null, posY: spot?.y ?? null } : data)
+        .set(moved ? { ...next, posX: spot?.x ?? null, posY: spot?.y ?? null } : next)
         .where(eq(diningTables.id, id))
         .returning();
       return row ?? null;
