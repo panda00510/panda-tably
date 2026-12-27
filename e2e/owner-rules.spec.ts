@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { query } from "./db";
 import { authFile } from "./env";
-import { loseReplies, tableCard } from "./helpers";
+import { loseReplies, openTable, tableCard } from "./helpers";
 import { msg } from "./i18n";
 
 // 负责人定下的几条规则（TASKS.md M17）。
@@ -186,5 +186,27 @@ test.describe("超过座位数", () => {
     await sheet.getByRole("button", { name: /^ZS2/ }).click();
     await expect(warning("ZS2")).toBeVisible();
     await expect(tableCard(page, "ZS2", "dining")).toBeVisible();
+  });
+
+  test("换桌时目标桌刚被别的平板开台：只说桌上有客人，两桌都不动", async ({ page }) => {
+    const [area] = await query<{ id: number }>(`insert into dining_areas (brand_id, branch_id, name, sort_order) values (1, $1, '{"en":"Small"}', 998) returning id`, [branchId()]);
+    for (const code of ["ZS1", "ZS2"])
+      await query(`insert into dining_tables (brand_id, branch_id, area_id, code, capacity_min, capacity_max, qr_token) values (1, $1, $2, $3, 1, 2, $4)`, [branchId(), area!.id, code, `e2e-over-${code}`]);
+    const other = await page.context().newPage();
+    await openTable(page, branchId(), "ZS1");
+    await query(`update table_sessions set party_size = 3 where table_id = (select id from dining_tables where code = 'ZS1' and area_id = $1)`, [area!.id]);
+    await page.reload();
+    await page.route("**/api/branch/*/floor*", (route) => route.abort()); // 这台平板的看板停在旧样子
+    await page.getByRole("button", { name: msg("en", "FloorBoard.details", { code: "ZS1" }), exact: true }).click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: t("FloorBoard.move"), exact: true }).click();
+    await openTable(other, branchId(), "ZS2");
+    await sheet.getByRole("button", { name: /^ZS2/ }).click();
+    await expect(page.getByText(msg("en", "FloorBoard.errors.targetInUse", { code: "ZS2" }))).toBeVisible();
+    // 当场数：toHaveCount(0) 会一直等到提示自己消失，永远通过。
+    expect(await page.getByText(msg("en", "FloorBoard.overSeats", { code: "ZS2", count: 2, party: 3 })).count()).toBe(0);
+    expect(
+      await query(`select d.code, s.party_size from table_sessions s join dining_tables d on d.id = s.table_id where d.area_id = $1 and s.status = 'open' order by d.code`, [area!.id]),
+    ).toEqual([{ code: "ZS1", party_size: 3 }, { code: "ZS2", party_size: 2 }]);
   });
 });

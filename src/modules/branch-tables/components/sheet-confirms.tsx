@@ -1,7 +1,6 @@
 "use client";
 
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { localize } from "@/i18n/localized-text";
@@ -87,10 +86,7 @@ export function MovePicker({ table, floor, onPick }: { table: FloorTable; floor:
               <li key={x.id}>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!fits(x)) toast.warning(t("overSeats", { code: x.code, count: x.capacityMax, party: party! }), { duration: 10_000 });
-                    onPick(x.id);
-                  }}
+                  onClick={() => onPick(x.id)}
                   className={cn(
                     "flex min-h-16 w-full flex-col items-start justify-center gap-0.5 rounded-lg border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
                     !fits(x) && "text-muted-foreground",

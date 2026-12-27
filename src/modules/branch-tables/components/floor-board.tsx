@@ -219,7 +219,13 @@ export function FloorBoard({
       if (!target) return;
       void run(table, (f) => applyMove(f, table.id, toId), () => actions.move(sessionId, toId, table.id)).then((r) => {
         if (!r) return;
-        if (r.ok) return void toast.success(t("moved", { from: table.code, to: target.code }));
+        if (r.ok) {
+          toast.success(t("moved", { from: table.code, to: target.code }));
+          // 超座只提醒、不拦；换成了才说，被拒（目标桌刚被占）时不能同时弹「可以继续」。
+          const party = table.session?.partySize;
+          if (party && party > target.capacityMax) toast.warning(t("overSeats", { code: target.code, count: target.capacityMax, party }), { duration: 10_000 });
+          return;
+        }
         if (r.error === "booked") toast.error(t("errors.targetBooked", { code: target.code }), { id: `floor-${table.id}` });
         else if (r.error === "inUse") toast.error(t("errors.targetInUse", { code: target.code }), { id: `floor-${table.id}` });
         else explain(table, r);
