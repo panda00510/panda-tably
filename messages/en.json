@@ -1485,7 +1485,8 @@
       "notFound": "This table session no longer exists. The board is up to date now.",
       "badState": "This table was already cleared, so it can't be billed any more.",
       "invalid": "Something in the request was invalid. Reopen the bill and try again.",
-      "nothingDue": "Nothing is owed: close the table without payment."
+      "nothingDue": "Nothing is owed: close the table without payment.",
+      "tooLarge": "This is over the limit for a single bill, so a bill can't be made. Cancel any dishes ordered by mistake, or ask a manager to close the table without payment and settle it offline."
     },
     "unservedTitle": "{count, plural, one {# order hasn't} other {# orders haven't}} been served yet",
     "unservedHint": "Check with the kitchen. You can still take payment and close the table.",

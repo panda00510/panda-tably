@@ -548,6 +548,8 @@ const taxRuleInput, taxRulesInput; // zod
 const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 ```
 
+菜品金额超过 `MAX_SUBTOTAL_CENTS` 时，打开账单和收款返回业务错误 `tooLarge`；经理仍可不收款关台，核销记录的含费用合计留空（M29）。
+
 ### 后续要处理
 
 - 折扣功能若以后加入，需约定「折后小计再算税费」，本模块签名无需改动。
@@ -949,7 +951,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - **qr-ordering 不认识预订**：`openTable(branchId, { tableId, blockId, … }, now, exec?)` 多了一个可选的 `blockId`：给了它，就**采用这条占用**（不再新建 walk-in 占用），并校验它是本店这张桌上仍有效的预订占用（来源 `reservation`、`active`、桌号一致，否则 `BlockNotUsableError`）。校验只用 branch-tables 的新接口 `getBlock`。不给 `blockId` 时走原来的散客路径，行为没动。`exec` 让会话和预订状态能在 reservation 的事务里一起提交 / 回滚。
 - **reservation 调 qr-ordering**：`seatReservation` 在一个事务里「锁预订行 → 校验 → `openTable(…blockId…, tx)` → 预订改 seated、写 `session_id`」。
 - **看板上要显示预订的客人**：`getStaffFloor(branchId)`（reservation 导出）= qr-ordering 的 `getFloor` + 按 `FloorTable.reservationId` 补客人姓名和人数（`FloorTable.reservation`）。看板页、轮询接口、所有看板操作接口都改用它；`runFloorAction` 多了第三个参数 `load`。
-- **关台要把预订标为已完成**：qr-ordering 的 `closeSession` 不能反过来调 reservation，所以由 app 层的 `floor/close` 接口先关台（M8.1 起走 billing 的 `closeWithoutPayment`，见 §51）再 `completeReservationForSession(branchId, sessionId)`（按 `reservations.session_id` 找，不是 seated 或没有对应预订就什么也不做）。**M4.6 结账完成时也要调同一个函数**，别漏。这一步在付款 / 关台的事务之外：失败只记日志，不影响付款或关台的结果，清台（`floor/clear`）时会再补一次（M10.2）。换桌（`moveSession`）会换占用，所以链接放在会话上而不是占用上。
+- **关台要把预订标为已完成**：qr-ordering 的 `closeSession` 不能反过来调 reservation，所以由 app 层的 `floor/close` 接口先关台（M8.1 起走 billing 的 `closeWithoutPayment`，见 §51）再 `completeReservationForSession(branchId, sessionId)`（按 `reservations.session_id` 找，不是 seated 或没有对应预订就什么也不做）。**M4.6 结账完成时也要调同一个函数**，别漏。这一步在付款 / 关台的事务之外：失败只记日志，不影响付款或关台的结果，清台（`floor/clear`）时会再补一次（M10.2）；两次都失败的，由通知 worker 每小时调 `completeEndedSeatedReservations` 把会话已关台或清台的 `seated` 预订标为 `completed`（只改状态，不发通知，M29）。换桌（`moveSession`）会换占用，所以链接放在会话上而不是占用上。
 
 ### 状态机
 `confirmed →（入座）seated →（关台）completed`；`confirmed →（取消）cancelled`；`confirmed →（未到店）no_show`。其余转换一律 `bad_state`。重复同一个操作（取消已取消的、入座已入座的、未到店已未到店的）原样成功，`changed = false`，不重复发通知。没有单独的「已到店、等位」状态：到了就入座（`schema` 的状态集没改）。
@@ -1064,7 +1066,7 @@ const MAX_SUBTOTAL_CENTS, MAX_RULES, MAX_RATE_BP;
 - 一个会话一张（`session_id` 唯一）。行和费用都是快照（jsonb），价格来自订单行快照，税费来自当时的门店规则（`calculateBill`）。
 - 付款前每次打开都按当前全部批次重算，新加的菜会进来；付款后冻结。
 - `markBillPaid` 一个事务：锁会话行 → 重算 → 合计和员工看到的 `expectedTotalCents` 对不上就返回 `stale`（账单已刷新、不付款）→ 冻结为已付（记付款方式：现金 / 刷卡 / 其他，没有真实支付）→ 关台（释放占用）。多个员工同时点只改一次，其余拿到同一张已付账单；`floor/pay` 接口带回 `alreadyPaid`，记下的付款方式和这次选的不一样时，界面说明实际记的方式（M11）。
-- 关台之后由 app 层调 `completeReservationForSession`（预订标为已完成）。关台只有一条路径（`floor/close` 和 `floor/pay` 接口共用这一步）；这一步失败时由清台补上（§26）。
+- 关台之后由 app 层调 `completeReservationForSession`（预订标为已完成）。关台只有一条路径（`floor/close` 和 `floor/pay` 接口共用这一步）；这一步失败时由清台补上，再漏的由 worker 补扫（§26）。
 - 下过单却没付款时，普通「关台」被拦截，提示先结账；只有分店经理及以上可以「不收款关台」（免单、客人跑单）。没点过菜的桌可以直接关。
 - 没有接支付通道，`markBillPaid` 只记店员选的付款方式。原来的 `PaymentProvider` 占位接口没有实现也没有调用方，M10.2 已删；真接通道时按它的回调模型设计，异步确认大概率要多一个 pending 状态。
 

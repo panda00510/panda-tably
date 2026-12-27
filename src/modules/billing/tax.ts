@@ -27,6 +27,8 @@ export const taxRulesInput = z.array(taxRuleInput).max(MAX_RULES);
  * 基数 × 10_000bp ≈ 1e8 × 1024 × 1e4 ≈ 1e15，仍低于 Number.MAX_SAFE_INTEGER（≈9e15），整数乘法不丢精度。
  */
 export const MAX_SUBTOTAL_CENTS = 100_000_000;
+/** 一桌的菜品金额超过了上面的上限（标价多打几个 0 时做得到），出不了账单：业务错误，不是调用方的 bug。 */
+export class BillTooLargeError extends Error {}
 
 export type BillCharge = { name: string; rateBp: number; baseCents: number; amountCents: number };
 export type BillTotals = { subtotalCents: number; charges: BillCharge[]; totalCents: number };

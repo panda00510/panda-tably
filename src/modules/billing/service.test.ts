@@ -7,10 +7,10 @@ import { menuCategories, menuItems } from "@/modules/hq-menu/schema"; // eslint-
 import { orderBatches, tableSessions } from "@/modules/qr-ordering/schema"; // eslint-disable-line no-restricted-imports -- 测试清理数据
 import { createArea, createTable } from "@/modules/branch-tables";
 import { createCategory, createItem, updateItem } from "@/modules/hq-menu";
-import { addCartLine, clearSession, closeSession, listLiveSessions, openTable, SessionClosedError, SessionNotFoundError, SessionStateError, submitCart } from "@/modules/qr-ordering";
+import { addCartLine, clearSession, closeSession, listLiveSessions, listOrders, openTable, SessionClosedError, SessionNotFoundError, SessionStateError, submitCart } from "@/modules/qr-ordering";
 import { listMethodChanges, settledSessionIds } from "./closing";
-import { billMethodChanges, bills, taxRules } from "./schema";
-import { calculateBill, closeWithoutPayment, correctPaymentMethod, DEFAULT_TAX_RULES, generateBill, getBill, getTaxRules, hasUnpaidOrders, listTaxRules, markBillPaid, MissingTaxRulesError, replaceTaxRules, seedDefaultTaxRules } from "./index";
+import { billMethodChanges, bills, taxRules, unpaidClosures } from "./schema";
+import { billError, calculateBill, cancelDish, closeWithoutPayment, correctPaymentMethod, DEFAULT_TAX_RULES, generateBill, getBill, getTaxRules, hasUnpaidOrders, listTaxRules, markBillPaid, MissingTaxRulesError, replaceTaxRules, seedDefaultTaxRules } from "./index";
 
 // 测试库在各测试文件间共享：只建、只删自己的数据。
 const suffix = Math.random().toString(36).slice(2, 8);
@@ -418,5 +418,47 @@ describe("品牌隔离", () => {
     expect(await change("card")).toEqual({ ok: true, replayed: true });
     expect(await change("other")).toEqual({ ok: false, reason: "changed" });
     expect((await db.select().from(bills).where(eq(bills.id, bill!.id)))[0]!.paymentMethod).toBe("card");
+  });
+});
+
+describe("单桌欠款超过账单金额上限", () => {
+  /** 一行 20 份 × $100,000 = $2,000,000，已超过单张账单上限 $1,000,000。 */
+  async function overLimit(lines = 1) {
+    const gold = (await createItem({ categoryId, name: { en: "Gold", zh: "金" }, priceCents: 10_000_000 })).id;
+    const { branchId, area } = await newBranch();
+    const { session } = await seat(branchId, area.id);
+    await order(session.id, [{ itemId: tea }]);
+    await generateBill(branchId, session.id); // 超限之前已经打开过账单
+    for (let i = 0; i < lines; i++) await order(session.id, [{ itemId: gold, quantity: 20 }]);
+    return { branchId, sessionId: session.id };
+  }
+  const closureOf = async (sessionId: number) => (await db.select().from(unpaidClosures).where(eq(unpaidClosures.sessionId, sessionId)))[0]!;
+
+  test("打开账单和收款返回业务错误 tooLarge，桌子仍开着", async () => {
+    const { branchId, sessionId } = await overLimit();
+    await expect(generateBill(branchId, sessionId).catch(billError)).resolves.toBe("tooLarge");
+    await expect(markBillPaid(branchId, sessionId, { method: "cash" }).catch(billError)).resolves.toBe("tooLarge");
+    expect(await statusOf(sessionId)).toBe("open");
+  });
+
+  test("超限的桌仍能退菜，退掉超限的菜后账单可以打开", async () => {
+    const { branchId, sessionId } = await overLimit();
+    const lineId = (await listOrders(sessionId))[1]!.lines[0]!.id;
+    await expect(cancelDish(branchId, sessionId, { lineId, quantity: 1, expectedRemaining: 20, reason: "sold_out", requestKey: key() }, { staffId: null, canCancelServed: true })).resolves.toMatchObject({ ok: true });
+    await cancelDish(branchId, sessionId, { lineId, quantity: 19, expectedRemaining: 19, reason: "sold_out", requestKey: key() }, { staffId: null, canCancelServed: true });
+    await expect(generateBill(branchId, sessionId)).resolves.toMatchObject({ subtotalCents: 200 });
+  });
+
+  test("经理强制关台照常关，核销的含费用合计留空", async () => {
+    const { branchId, sessionId } = await overLimit();
+    await expect(closeWithoutPayment(branchId, sessionId, { force: true })).resolves.toBe(true);
+    expect(await statusOf(sessionId)).toBe("closed");
+    expect(await closureOf(sessionId)).toMatchObject({ subtotalCents: 200_000_200, totalCents: null });
+  });
+
+  test("欠款超过 int4 时也能强制关台，菜品金额记到 int4 上限", async () => {
+    const { branchId, sessionId } = await overLimit(11);
+    await expect(closeWithoutPayment(branchId, sessionId, { force: true })).resolves.toBe(true);
+    expect(await closureOf(sessionId)).toMatchObject({ subtotalCents: 2_147_483_647, totalCents: null });
   });
 });

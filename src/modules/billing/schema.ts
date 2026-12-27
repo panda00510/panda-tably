@@ -146,7 +146,7 @@ export const unpaidClosures = pgTable(
     closedBy: integer("closed_by").references(() => staffUsers.id, { onDelete: "set null" }),
     /** 菜品金额（不含费用，退掉的份数不算）。 */
     subtotalCents: integer("subtotal_cents").notNull(),
-    /** 含服务费和税的应收；关台时税费规则缺失、或补录的老数据为空。 */
+    /** 含服务费和税的应收；关台时税费规则缺失、超过账单金额上限、或补录的老数据为空。 */
     totalCents: integer("total_cents"),
     backfilled: boolean("backfilled").notNull().default(false),
   },

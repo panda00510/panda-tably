@@ -21,7 +21,7 @@ export type BillView = {
   paidAt: number | null;
 };
 
-export type BillError = "missingRules" | "notFound" | "badState" | "invalid" | "nothingDue";
+export type BillError = "missingRules" | "notFound" | "badState" | "invalid" | "nothingDue" | "tooLarge";
 
 export type BillLoadResult = { ok: true; bill: BillView } | { ok: false; error: BillError };
 /**

@@ -6,7 +6,7 @@ import { getTable, type Executor } from "@/modules/branch-tables";
 import { currentBusinessDate, getBranch, getBusinessDays } from "@/modules/branches";
 import { cancelInput, cancelOrderLine, closeSession, listOrders, lockSession, SessionStateError, type CancelActor, type CancelLineResult, type TableSession } from "@/modules/qr-ordering";
 import { billMethodChanges, bills, PAYMENT_METHODS, unpaidClosures, type BillLine } from "./schema";
-import { calculateBill, type OrderType } from "./tax";
+import { BillTooLargeError, calculateBill, MAX_SUBTOTAL_CENTS, type OrderType } from "./tax";
 import { getTaxRules, MissingTaxRulesError } from "./tax-rules";
 
 export type Bill = typeof bills.$inferSelect;
@@ -22,6 +22,7 @@ async function findBill(exec: Executor, branchId: number, sessionId: number): Pr
 /**
  * 按会话当前的全部下单批次重算并保存「未付」账单（调用方已锁住会话行，所以和食客提交、其他员工的生成 / 付款都串行）。
  * 价格全来自订单行快照，税费来自当前门店规则：缺规则抛 MissingTaxRulesError，不会出一张没税的账单。
+ * 菜品金额超过单张账单上限抛 BillTooLargeError。
  * 已付的账单不会走到这里（调用方先判断）。
  */
 async function saveOpenBill(tx: Executor, s: TableSession, orderType: OrderType): Promise<Bill> {
@@ -43,10 +44,9 @@ async function saveOpenBill(tx: Executor, s: TableSession, orderType: OrderType)
         note: l.note,
       })),
   );
-  const totals = calculateBill(
-    lines.reduce((n, l) => n + l.lineTotalCents, 0),
-    rules,
-  );
+  const subtotalCents = lines.reduce((n, l) => n + l.lineTotalCents, 0);
+  if (subtotalCents > MAX_SUBTOTAL_CENTS) throw new BillTooLargeError();
+  const totals = calculateBill(subtotalCents, rules);
   const values = {
     orderType,
     tableCode: table?.code ?? String(s.tableId),
@@ -90,10 +90,10 @@ export async function cancelDish(branchId: number, sessionId: number, input: z.i
     const r = await cancelOrderLine(tx, branchId, sessionId, input, actor, now);
     if (!r.ok || r.replayed) return r;
     const bill = await findBill(tx, branchId, sessionId);
-    // 税费规则被清空时退菜照样成立（账单下次打开会报缺规则）；缺规则是在任何写入之前抛的。
+    // 税费规则被清空、或金额仍超过账单上限时退菜照样成立（账单下次打开会报错）；两种都是在任何写入之前抛的。
     if (bill?.status === "open")
       await saveOpenBill(tx, r.session, bill.orderType).catch((e) => {
-        if (!(e instanceof MissingTaxRulesError)) throw e;
+        if (!(e instanceof MissingTaxRulesError || e instanceof BillTooLargeError)) throw e;
       });
     return r;
   });
@@ -189,8 +189,9 @@ async function recordUnpaidClosure(tx: Executor, s: TableSession, closedBy: numb
     tableCode: table?.code ?? String(s.tableId),
     closedAt: now,
     closedBy,
-    subtotalCents,
-    totalCents: rules && calculateBill(subtotalCents, rules).totalCents,
+    // ponytail: 列是 int4，超过约 $2147 万只记到上限（不能让桌子关不掉）；要记准数得把列改成 bigint。
+    subtotalCents: Math.min(subtotalCents, 2_147_483_647),
+    totalCents: rules && subtotalCents <= MAX_SUBTOTAL_CENTS ? calculateBill(subtotalCents, rules).totalCents : null,
   });
 }
 
