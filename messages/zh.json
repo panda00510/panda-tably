@@ -1328,6 +1328,7 @@
       "submit": "订 {time}",
       "submitting": "订座中…",
       "created": "已为 {name} 订好 {time}。",
+      "alreadyBooked": "上一次提交其实已经订上了：{name}，{time}。这一次没有再订；要改就改那一条，是另一单请重新录。",
       "languageHintManual": "系统不会自动发确认，请在电话里和客人核对。语言会记下来，以后发消息时用。",
       "atTable": "{code} 号桌",
       "tableTooSmall": "{code} 号桌只坐 {count} 位，会另挑一张桌。",

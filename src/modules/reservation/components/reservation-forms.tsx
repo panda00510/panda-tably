@@ -2,7 +2,7 @@
 
 import { Loader2 } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { FormField } from "@/components/form-section";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import type { ReservationActions, ReservationDetails, ReservationEdit, ReservationView } from "../manage-types";
 import { normalizePhone } from "../phone";
 import { newIdempotencyKey } from "./booking-dates";
+import { fingerprintHash, readPending, writePending } from "./pending-booking";
 import { DatePicker } from "./slot-picker";
 
 /** 备注最长多少字（和服务端 NOTE_MAX 一致；客户端文件不能导入服务端模块）。 */
@@ -184,7 +185,7 @@ export type Prefill = { startAt?: number; partySize?: number; table?: { id: numb
 /**
  * 员工代客订座（电话订座，D12）：日期 → 人数 → 时间 → 客人信息。时间格是员工口径（不受最短提前量 / 最远天数 / 在线人数限制）。
  * 提交后由服务端和线上订座走同一套选桌和防撞单；时间刚被占 / 不可订时留在面板里重新取时间格，已填内容不丢。
- * 防连点：同一份内容复用同一个幂等键，内容变了才换新键。
+ * 防连点：同一份内容复用同一个幂等键，内容变了才换新键。上一次结果不明时连旧键一起带上，服务端查到订上过就不再订。
  */
 export function NewPanel({
   prefill,
@@ -220,7 +221,6 @@ export function NewPanel({
   const [attempt, setAttempt] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<"taken" | "unavailable" | null>(null);
-  const tryKey = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const party = /^\d{1,3}$/.test(values.partySize.trim()) ? Number(values.partySize) : NaN;
   const partyOk = party >= 1 && party <= 100;
@@ -254,15 +254,26 @@ export function NewPanel({
     if (c.bad || selected === null || submitting) return;
     const tableId = tableFits ? table.id : undefined;
     const fingerprint = [selected, c.details.partySize, c.details.guestName, normalizePhone(values.phone), c.details.note, locale, tableId].join("|");
-    if (tryKey.current?.fingerprint !== fingerprint) tryKey.current = { fingerprint, key: newIdempotencyKey() };
+    // 结果不明的提交记在 sessionStorage：关掉面板再开、刷新页面后仍认得出。
+    const slot = `staff:${window.location.pathname}`;
+    const hash = fingerprintHash(fingerprint);
+    const last = readPending(slot);
+    const pending = last?.hash === hash ? last : { hash, key: newIdempotencyKey(), older: last ? [...(last.older ?? []), last.key].slice(-20) : [] };
+    writePending(slot, pending);
     setSubmitting(true);
     setNotice(null);
-    const r = await actions.create(listDate, { ...c.details, startAt: selected, locale, key: tryKey.current.key, tableId }).catch(() => null);
+    const r = await actions.create(listDate, { ...c.details, startAt: selected, locale, key: pending.key, previousKeys: pending.older, tableId }).catch(() => null);
     setSubmitting(false);
-    if (!r) return void toast.error(t("errors.failed")); // 断网：键保留，再点一次不会订两份
+    if (!r) return void toast.error(t("errors.failed")); // 断网：记录保留，再点一次不会订两份
+    // 「填得不对」时记录留着：这次什么都没订，更早那几次还没核对过。
+    if (r.ok || r.reason !== "invalid") writePending(slot, null);
     if (r.ok) {
       toast.success(t("new.created", { name: c.details.guestName, time: time(selected) }));
-      tryKey.current = null;
+      return onCreated(r.rows);
+    }
+    if (r.reason === "already_booked") {
+      const at = `${format.dateTime(new Date(r.startAt), "date", { timeZone })} ${time(r.startAt)}`;
+      toast.warning(t("new.alreadyBooked", { name: r.guestName, time: at }), { duration: 15_000 });
       return onCreated(r.rows);
     }
     if (r.reason === "invalid")

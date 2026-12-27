@@ -1328,6 +1328,7 @@
       "submit": "Book {time}",
       "submitting": "Booking…",
       "created": "Booked {name} at {time}.",
+      "alreadyBooked": "The earlier attempt did go through: {name}, {time}. Nothing new was booked. Edit that booking, or enter this one again if it's a different one.",
       "languageHintManual": "No confirmation is sent automatically, so confirm the details on the call. The language is kept for later messages.",
       "atTable": "Table {code}",
       "tableTooSmall": "Table {code} seats {count}, so another table will be picked.",

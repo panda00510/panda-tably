@@ -1,7 +1,7 @@
 // 「发出去了、还不知道结果」的那一次订座。发送前记下内容指纹的哈希和幂等键（不存姓名、电话原文），有明确结果就清掉。
 // 超时、断网、刷新之后凭它：同样的内容沿用同一个键，换了内容先问服务端上一次订上没有——两种情况都不会订出两条。
 
-export type Pending = { hash: string; key: string };
+export type Pending = { hash: string; key: string; /** 员工代订用：更早几次结果不明的键。 */ older?: string[] };
 
 const storageKey = (slug: string) => `booking-pending:${slug}`;
 // sessionStorage 可能用不了（隐私模式、被浏览器禁掉）：内存里也留一份，不刷新时照样认得出重试。

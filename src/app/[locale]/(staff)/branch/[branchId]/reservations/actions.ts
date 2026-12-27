@@ -31,6 +31,8 @@ import {
   type WaitInput,
   type WaitReason,
   type WaitResult,
+  findCodeByIdempotencyKey,
+  getReservationByPublicCode,
 } from "@/modules/reservation";
 
 // 预订管理的操作。server action 可被任何页面调用，所以每个都自己查权限：本店所有员工都能做（和开台、估清一样）。
@@ -103,6 +105,7 @@ const staffBookingInput = z.object({
   note: z.string().max(1000),
   locale: z.string().max(10),
   key: z.string().regex(/^[A-Za-z0-9_.-]{8,100}$/),
+  previousKeys: z.array(z.string().regex(/^[A-Za-z0-9_.-]{8,100}$/)).max(20).optional(),
   tableId: tableInput.optional(),
 });
 
@@ -117,7 +120,13 @@ export async function createReservationAction(branchId: number, date: string, in
   const rowsNow = async () => (day.success ? listReservationsOnDate(branchId, day.data) : []);
   const parsed = staffBookingInput.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid", field: null, rows: await rowsNow() };
-  const { key, startAt, ...rest } = parsed.data;
+  const { key, previousKeys = [], startAt, ...rest } = parsed.data;
+  // 上一次回信丢了、内容又改过：先按原键回查，订上过就不再订。
+  for (const previous of previousKeys) {
+    const code = await findCodeByIdempotencyKey(branchId, `staff:${previous}`);
+    const made = code ? await getReservationByPublicCode(code) : null;
+    if (made) return { ok: false, reason: "already_booked", guestName: made.guestName, startAt: made.startAt.getTime(), rows: await rowsNow() };
+  }
   try {
     const r = await createReservationByStaff({ ...rest, branchId, startAt: new Date(startAt), idempotencyKey: `staff:${key}` });
     if (r.ok) return { ok: true, rows: await rowsNow() };

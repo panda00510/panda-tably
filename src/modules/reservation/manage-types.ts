@@ -72,13 +72,14 @@ export type ReservationDetails = { partySize: number; guestName: string; phone: 
 export type ReservationEdit = ReservationDetails & { opened?: ReservationDetails };
 
 /** 员工代客订座的入参：详情 + 时间 + 通知语种 + 防连点的键（界面每次打开面板生成一个）。 */
-export type StaffBookingInput = ReservationDetails & { startAt: number; locale: string; key: string; /** 时间轴上点了某张桌的空档：就订这张。 */ tableId?: number };
+export type StaffBookingInput = ReservationDetails & { startAt: number; locale: string; key: string; /** 时间轴上点了某张桌的空档：就订这张。 */ tableId?: number; /** 回信丢了、之后内容又改过的那几次用的键：订上过任何一个就不再订。 */ previousKeys?: string[] };
 
 export type StaffBookingResult =
   | { ok: true; rows: ReservationView[] }
   | { ok: false; reason: "invalid"; field: "name" | "phone" | "note" | "party" | null; rows: ReservationView[] }
   | { ok: false; reason: "slot_taken"; alternatives: number[]; rows: ReservationView[] }
-  | { ok: false; reason: "slot_unavailable"; rows: ReservationView[] };
+  | { ok: false; reason: "slot_unavailable"; rows: ReservationView[] }
+  | { ok: false; reason: "already_booked"; guestName: string; startAt: number; rows: ReservationView[] };
 
 export type ReservationActions = {
   /** 员工代客订座（电话订座，D12）。 */

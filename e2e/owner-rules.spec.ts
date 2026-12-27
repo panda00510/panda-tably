@@ -4,7 +4,7 @@ import { authFile } from "./env";
 import { loseReplies } from "./helpers";
 import { msg } from "./i18n";
 
-// 待定规则的现状记录（见 TASKS.md）：这两条要不要改由负责人定。这里钉住「现在就是这样」，改了行为就改断言。
+// 负责人定下的几条规则（TASKS.md M17）。
 const branchId = () => Number(process.env.E2E_BRANCH_ID);
 const t = (key: string) => msg("en", key);
 test.use({ storageState: authFile("manager-en"), viewport: { width: 1180, height: 820 } });
@@ -16,15 +16,18 @@ test.describe("员工电话订座", () => {
     await query("delete from reservations where guest_name = $1", [name]);
   });
 
-  test("回应丢了、改了备注再提交：订出第二条", async ({ page }) => {
+  test("回应丢了、关掉面板重开、改了备注再提交：回查到已订上，不订第二条", async ({ page }) => {
     const net = await loseReplies(page, "**/reservations**");
     await page.goto(`/branch/${branchId()}/reservations`);
     await page.getByRole("button", { name: t("Reservations.nextDay"), exact: true }).click();
-    await page.getByRole("button", { name: t("Reservations.newBooking"), exact: true }).first().click();
     const sheet = page.getByRole("dialog");
-    await sheet.getByLabel(t("Reservations.form.name"), { exact: true }).fill(name);
-    await sheet.getByLabel(t("Reservations.form.phone"), { exact: true }).fill("91230000");
-    await sheet.getByRole("button", { name: /^\d{1,2}:\d{2}\s[AP]M$/ }).first().click();
+    const fill = async () => {
+      await page.getByRole("button", { name: t("Reservations.newBooking"), exact: true }).first().click();
+      await sheet.getByLabel(t("Reservations.form.name"), { exact: true }).fill(name);
+      await sheet.getByLabel(t("Reservations.form.phone"), { exact: true }).fill("91230000");
+      await sheet.getByRole("button", { name: /^\d{1,2}:\d{2}\s[AP]M$/ }).first().click();
+    };
+    await fill();
     const submit = sheet.getByRole("button", { name: /^Book \d/ });
     const booked = async () => (await query<{ n: number }>("select count(*)::int as n from reservations where guest_name = $1", [name]))[0]!.n;
 
@@ -33,10 +36,14 @@ test.describe("员工电话订座", () => {
     await expect(page.getByText(t("Reservations.errors.failed"))).toBeVisible();
     net.on = false;
     expect(await booked()).toBe(1); // 服务器其实办成了
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await fill();
     await sheet.getByLabel(t("Reservations.form.note")).fill("window seat");
     await submit.click();
+    await expect(page.getByText(/The earlier attempt did go through/)).toBeVisible();
     await expect(sheet).toHaveCount(0);
-    expect(await booked()).toBe(2);
+    expect(await booked()).toBe(1);
   });
 });
 
