@@ -335,35 +335,41 @@ export type SetTableActiveOptions = {
 export async function setTableActive(branchId: number, id: number, isActive: boolean, opts: SetTableActiveOptions = {}): Promise<boolean> {
   let code = "";
   try {
-    return await db.transaction(async (tx) => {
-      const [probe] = await tx
-        .select({ areaId: diningTables.areaId })
-        .from(diningTables)
-        .where(and(brandTables, eq(diningTables.branchId, branchId), eq(diningTables.id, id)));
-      if (!probe) return false;
-      await lockArea(tx, branchId, probe.areaId); // 加锁顺序：区域 → 桌台
-      const [row] = await tx
-        .select({ id: diningTables.id, code: diningTables.code, isActive: diningTables.isActive })
-        .from(diningTables)
-        .where(and(brandTables, eq(diningTables.branchId, branchId), eq(diningTables.id, id)))
-        .for("update");
-      if (!row) return false;
-      code = row.code;
-      if (row.isActive === isActive) return true; // 已经是目标状态：不动，也不改摆位
-      if (!isActive) {
-        await opts.beforeArchive?.(tx);
-        const [busy] = await tx
-          .select({ id: tableBlocks.id })
-          .from(tableBlocks)
-          .where(and(eq(tableBlocks.tableId, id), eq(tableBlocks.active, true), gt(sql`upper(${tableBlocks.during})`, sql`now()`)))
-          .limit(1);
-        if (busy) throw new TableHasUpcomingBlocksError(id);
-      }
-      // 归档时让出平面图上的位置；恢复时摆到第一个空位（图满了就先不摆）。
-      const spot = isActive ? findFreeSpot(await placedCells(tx, probe.areaId)) : null;
-      await tx.update(diningTables).set({ isActive, posX: spot?.x ?? null, posY: spot?.y ?? null }).where(eq(diningTables.id, id));
-      return true;
-    });
+    // 若在探测区域和锁住桌台行之间，桌台被并发换到了别的区域，重跑一次锁住新区域（保持「区域 → 桌台」加锁顺序，不拿错区域的空位）。
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const outcome = await db.transaction(async (tx): Promise<boolean | "retry"> => {
+        const [probe] = await tx
+          .select({ areaId: diningTables.areaId })
+          .from(diningTables)
+          .where(and(brandTables, eq(diningTables.branchId, branchId), eq(diningTables.id, id)));
+        if (!probe) return false;
+        await lockArea(tx, branchId, probe.areaId); // 加锁顺序：区域 → 桌台
+        const [row] = await tx
+          .select({ id: diningTables.id, areaId: diningTables.areaId, code: diningTables.code, isActive: diningTables.isActive })
+          .from(diningTables)
+          .where(and(brandTables, eq(diningTables.branchId, branchId), eq(diningTables.id, id)))
+          .for("update");
+        if (!row) return false;
+        if (row.areaId !== probe.areaId) return "retry";
+        code = row.code;
+        if (row.isActive === isActive) return true; // 已经是目标状态：不动，也不改摆位
+        if (!isActive) {
+          await opts.beforeArchive?.(tx);
+          const [busy] = await tx
+            .select({ id: tableBlocks.id })
+            .from(tableBlocks)
+            .where(and(eq(tableBlocks.tableId, id), eq(tableBlocks.active, true), gt(sql`upper(${tableBlocks.during})`, sql`now()`)))
+            .limit(1);
+          if (busy) throw new TableHasUpcomingBlocksError(id);
+        }
+        // 归档时让出平面图上的位置；恢复时摆到第一个空位（图满了就先不摆）。
+        const spot = isActive ? findFreeSpot(await placedCells(tx, row.areaId)) : null;
+        await tx.update(diningTables).set({ isActive, posX: spot?.x ?? null, posY: spot?.y ?? null }).where(eq(diningTables.id, id));
+        return true;
+      });
+      if (outcome !== "retry") return outcome;
+    }
+    return false;
   } catch (e) {
     if (isUniqueViolation(e)) throw new TableCodeTakenError(code);
     throw e;

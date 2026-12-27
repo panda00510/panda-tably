@@ -530,6 +530,36 @@ describe("floor plan positions", () => {
     expect(results.filter((r) => r.status === "rejected" && r.reason instanceof TableSpotInvalidError)).toHaveLength(5);
   });
 
+  test("restoring a table while its area changes concurrently places it on a free spot in the new area, never overlapping", async () => {
+    const { branchId, area, table } = await setup("A1");
+    const patio = await createArea(branchId, { name: { en: "Patio" } });
+    await createTable(branchId, { areaId: patio.id, code: "P1", capacityMax: 2 }); // 占住 patio 的 (0,0)
+    await setTableActive(branchId, table.id, false); // A1 归档时还在 Hall（Hall 里 0,0 现在是空的）
+
+    // 锁住 Hall，让 restore 探测到 Hall 后停在 lockArea(Hall)，期间把 A1 换到 Patio。
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    const holder = db.transaction(async (tx) => {
+      await tx.select({ id: diningAreas.id }).from(diningAreas).where(eq(diningAreas.id, area.id)).for("update");
+      locked();
+      await gate;
+    });
+    await holding;
+
+    const restoring = setTableActive(branchId, table.id, true);
+    await new Promise((r) => setTimeout(r, 150));
+    await updateTable(branchId, table.id, { areaId: patio.id, code: "A1", capacityMax: 2 });
+    release();
+    await holder;
+
+    expect(await restoring).toBe(true);
+    const restored = (await getTable(branchId, table.id))!;
+    expect(restored.areaId).toBe(patio.id);
+    expect(pos(restored)).toEqual({ x: 2, y: 0 }); // 不压住 P1 的 (0,0)
+  });
+
   test("the database refuses positions outside the plan or a half-set position, even around the service", async () => {
     const { table } = await setup("A1");
     const set = (sqlText: string) => pool.query(`UPDATE dining_tables SET ${sqlText} WHERE id = ${table.id}`);
