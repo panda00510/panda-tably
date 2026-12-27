@@ -5,7 +5,7 @@ import { CURRENT_BRAND_ID } from "@/lib/db/columns";
 import { getActiveStaffActor } from "@/modules/auth";
 import { anonymiseMember, getMember } from "@/modules/members";
 import { anonymiseNotificationsByRecipient } from "@/modules/notifications";
-import { anonymiseReservationsByPhone, anonymiseWaitlistByPhone } from "@/modules/reservation";
+import { anonymiseReservationsByPhone, anonymiseWaitlistByPhone, lockPhone } from "@/modules/reservation";
 import { auditLog } from "./schema";
 
 export type AnonymiseResult =
@@ -35,7 +35,7 @@ const memberIdSchema = dbId;
  *
  * 幂等：已经匿名化的会员再调用返回 `already: true`。并发：和同一号码的新订座共用手机号锁，
  * 不是「订座先到 → 被当成进行中的预订拒绝」，就是「匿名化先到 → 订座之后用真实号码建一个全新的会员」，不会复活旧会员；
- * 两个匿名化同时来，后到的等锁、醒来发现已完成，也是 `already`。
+ * 两个匿名化同时来，后到的等锁、拿到锁后重读会员发现已完成，直接返回 `already`，什么都不碰。
  */
 export async function anonymiseMemberData(actorId: number, memberId: unknown, opts: { now?: Date } = {}): Promise<AnonymiseResult> {
   const actor = await getActiveStaffActor(actorId);
@@ -44,8 +44,11 @@ export async function anonymiseMemberData(actorId: number, memberId: unknown, op
   if (!id.success) return { ok: false, error: "not_found" };
 
   return db.transaction(async (tx): Promise<AnonymiseResult> => {
-    const member = await getMember(id.data, tx);
-    if (!member) return { ok: false, error: "not_found" };
+    const found = await getMember(id.data, tx);
+    if (!found) return { ok: false, error: "not_found" };
+    // 先拿手机号锁再认会员：排队时另一次匿名化做完了，这里什么都不能再动（中间用同一个号新登记的候位是新数据）。
+    await lockPhone(tx, found.phone);
+    const member = (await getMember(id.data, tx))!;
     if (member.anonymisedAt) return { ok: true, already: true, reservations: 0, notifications: 0 };
 
     const tombstone = anonymisedPhone(member.id);
@@ -54,8 +57,7 @@ export async function anonymiseMemberData(actorId: number, memberId: unknown, op
     const notifications = await anonymiseNotificationsByRecipient(tx, member.phone, tombstone);
     const waitlist = await anonymiseWaitlistByPhone(tx, member.phone);
 
-    // 并发的另一次匿名化可能在我们等锁时已经做完：条件更新没命中 = 已经匿名化，不重复写审计。
-    if (!(await anonymiseMember(member.id, tx))) return { ok: true, already: true, reservations: 0, notifications: 0 };
+    await anonymiseMember(member.id, tx);
 
     await tx.insert(auditLog).values({
       brandId: CURRENT_BRAND_ID,

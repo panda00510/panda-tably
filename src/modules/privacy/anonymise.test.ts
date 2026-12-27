@@ -527,6 +527,36 @@ describe("anonymiseMemberData", () => {
     }
   });
 
+  test("a queued second anonymisation changes nothing, even for a walk-in that registered with the same number in between", async () => {
+    const { branchId, phone, member } = await stale();
+    const pause = () => new Promise((r) => setTimeout(r, 300));
+    const takeLock = "select pg_advisory_xact_lock(hashtextextended('reservation-phone:' || $1, 0))";
+    const holder = await pool.connect();
+    const between = await pool.connect();
+    try {
+      // 手机号锁按排队先后放行：第一次匿名化 → between → 第二次匿名化（第二次读到会员时第一次还没做完）
+      await holder.query("begin");
+      await holder.query(takeLock, [phone]);
+      const first = anon(member.id, later);
+      await pause();
+      await between.query("begin");
+      const myTurn = between.query(takeLock, [phone]);
+      await pause();
+      const second = anon(member.id, later);
+      await pause();
+      await holder.query("commit");
+      await myTurn;
+      expect(await addToWaitlist(branchId, { name: "Walk In", partySize: 2, phone, note: "", key: nextKey() }, { now: NOW })).toEqual({ ok: true });
+      await between.query("commit");
+      expect(await first).toMatchObject({ ok: true, already: false });
+      expect(await second).toMatchObject({ ok: true, already: true });
+      expect((await getWaitlist(branchId, NOW)).entries).toMatchObject([{ name: "Walk In", phone }]);
+    } finally {
+      holder.release();
+      between.release();
+    }
+  });
+
   test("the database refuses a real-looking phone on an anonymised member and a tombstone on a normal one", async () => {
     const branchId = await setup();
     const phone = nextPhone();

@@ -78,6 +78,7 @@ export {
 export { getBookingStatsByBranchDay, type DailyBookings } from "./stats";
 // 个人数据匿名化（M6.3）：清掉某个手机号名下预订上的姓名 / 电话 / 备注，有进行中的预订则拒绝。
 export { anonymiseReservationsByPhone, type ScrubResult } from "./anonymise";
+export { lockPhone } from "./phone-lock";
 // 现场候位（D33）、时间轴和营业日（M7.5）。
 export { addToWaitlist, anonymiseWaitlistByPhone, getWaitlist, leaveWaitlist, purgeWaitlists, seatFromWaitlist, waitInput } from "./waitlist";
 export {
