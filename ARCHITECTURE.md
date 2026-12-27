@@ -1247,7 +1247,7 @@ M5.3 是一轮全站打磨，没有改版。这一节记下以后新增页面要
 - 会话没有签名密钥：cookie 里是随机 token，库里只存 SHA-256（§11），所以不需要 `SESSION_SECRET` 之类的变量。
 
 **通知 worker**（`src/modules/notifications/worker.ts` + `scripts/worker.mts`，`pnpm worker`）
-- `runWorker`：循环 `processDueNotifications({ adapter, limit })`；满一批立刻再取，否则等 `intervalMs`；批处理抛错（库连不上）记日志、等待翻倍（封顶 1 分钟）、继续；`AbortSignal` 触发后当前批处理完就返回。脚本里 `SIGTERM` / `SIGINT` 触发中止，然后 `pool.end()`。重试、退避、dead 仍由 `processDueNotifications` 按行处理（§20），worker 不重复实现。可多开（`SKIP LOCKED`）。
+- `runWorker`：循环 `processDueNotifications({ adapter, limit })`；满一批立刻再取，否则等 `intervalMs`；批处理抛错（库连不上）记日志、等待翻倍（封顶 1 分钟）、继续；`AbortSignal` 触发后发完正在发的那一条就返回，不再领新的（M21 起；原来是发完整批，慢的时候会超过容器的停机时限被强杀）。重试的退避从这一条失败的时刻算起，不从这批开始算。脚本里 `SIGTERM` / `SIGINT` 触发中止，然后 `pool.end()`。重试、退避、dead 仍由 `processDueNotifications` 按行处理（§20），worker 不重复实现。可多开（`SKIP LOCKED`）。
 - 适配器：配了 `WHATSAPP_ACCESS_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` 用 `createCloudApiAdapter`（`whatsapp-cloud.ts`），否则 `logAdapter`。**M6.1 起发的是 Meta 审核过的模板消息，不再发纯文本**；哪类通知没配模板名，那类只记日志、不发。模板配置、参数顺序、错误分类见 §36。**从未对真实服务调用过**：要真正送达，还需要老板 / 运营先在 Meta 后台申请并通过模板（README「怎么申请 WhatsApp 模板」）。
 - 确认通知带 `<APP_URL>/book/r/<编号>`（D19，入队时由 `APP_URL` 决定）；**改期通知也带了**（`reservation_rescheduled.confirmUrl`），取消通知不带（页面只会显示「已取消」）。
 - 已知限制：Cloud API 没有幂等键，worker 恰好崩在「已发出、未提交」之间会重发一次；没有 dead 重发界面；没有定时清理过期会话 / 已发送行。

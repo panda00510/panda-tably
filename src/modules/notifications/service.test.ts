@@ -262,6 +262,37 @@ describe("processDueNotifications", () => {
     expect(await row(key)).toMatchObject({ status: "dead", recipient: "anon:1", lastError: "recipient anonymised before delivery" });
   });
 
+  // M21：一批里前面的发送一慢，退避时间不能被吃掉；停机信号来了不再领新的。
+  test("the backoff is counted from the failure, not from when the batch started", async () => {
+    const key = await enqueue();
+    let failedAt = 0;
+    const slowFail: WhatsAppAdapter = {
+      async send() {
+        await new Promise((r) => setTimeout(r, 400));
+        failedAt = Date.now();
+        throw new Error("provider down");
+      },
+    };
+    await processDueNotifications({ adapter: slowFail, dedupeKeyPrefix: prefix, limit: 1 });
+    expect((await row(key)).nextAttemptAt.getTime()).toBeGreaterThanOrEqual(failedAt + backoffMs(1));
+  });
+
+  test("after an abort signal the message being sent finishes and no new one is claimed", async () => {
+    const first = await enqueue({ recipient: "+6590000102" });
+    const second = await enqueue({ recipient: "+6590000103" });
+    const stop = new AbortController();
+    const sent: OutboundMessage[] = [];
+    const adapter: WhatsAppAdapter = {
+      async send(m) {
+        stop.abort();
+        return okAdapter(sent).send(m);
+      },
+    };
+    expect(await processDueNotifications({ adapter, dedupeKeyPrefix: prefix, signal: stop.signal })).toEqual({ sent: 1, retried: 0, dead: 0 });
+    expect((await row(first)).status).toBe("sent");
+    expect(await row(second)).toMatchObject({ status: "pending", attempts: 0 });
+  });
+
   test("the default log adapter is a no-op that does not print the phone number or the message body", async () => {
     const spy = vi.spyOn(console, "info").mockImplementation(() => {});
     try {

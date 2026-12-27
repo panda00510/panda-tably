@@ -116,16 +116,18 @@ function claimNext(dueAt: Date, leaseUntil: Date, dedupeKeyPrefix: string | unde
  * 失败：按 backoffMs 退避重试，满 MAX_ATTEMPTS 次或遇到 PermanentDeliveryError 进入 dead（保留 last_error，等人工处理）。
  * ponytail: 串行发送，一批最慢 limit × 发送超时；吞吐不够时并发处理几条，或多开几个 worker。
  * dedupeKeyPrefix 只处理该前缀的行（按业务分流，测试里用来隔离别的测试写进来的行）。
+ * signal 中止后不再领新的：停机时只等正在发的那一条，不会因为整批发不完被强杀、把发到一半的再发一遍。
  */
 export async function processDueNotifications(
-  opts: { adapter?: WhatsAppAdapter; now?: Date; limit?: number; dedupeKeyPrefix?: string; sendTimeoutMs?: number } = {},
+  opts: { adapter?: WhatsAppAdapter; now?: Date; limit?: number; dedupeKeyPrefix?: string; sendTimeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<ProcessResult> {
   const { adapter = logAdapter, now = new Date(), limit = 20, dedupeKeyPrefix, sendTimeoutMs = DEFAULT_SEND_TIMEOUT_MS } = opts;
   const result: ProcessResult = { sent: 0, retried: 0, dead: 0 };
+  // 一批可能跑很久：租约、退避、发出时间都按这一条自己的时刻算，不能用批次开始时间。
+  const clock = () => opts.now ?? new Date();
 
-  for (let i = 0; i < limit; i++) {
-    // 租约从领取这一刻算起（一批可能跑很久，不能用批次开始时间）。
-    const leaseUntil = new Date((opts.now ?? new Date()).getTime() + sendTimeoutMs + LEASE_MARGIN_MS);
+  for (let i = 0; i < limit && !opts.signal?.aborted; i++) {
+    const leaseUntil = new Date(clock().getTime() + sendTimeoutMs + LEASE_MARGIN_MS);
     const row = await claimNext(now, leaseUntil, dedupeKeyPrefix);
     if (!row) break;
     const mine = and(eq(notificationOutbox.id, row.id), eq(notificationOutbox.nextAttemptAt, leaseUntil));
@@ -144,7 +146,7 @@ export async function processDueNotifications(
       const lastError = (e instanceof Error ? e.message : String(e)).slice(0, 500);
       await db
         .update(notificationOutbox)
-        .set({ attempts, lastError, ...(dead ? { status: "dead" } : { nextAttemptAt: new Date(now.getTime() + backoffMs(attempts)) }) })
+        .set({ attempts, lastError, ...(dead ? { status: "dead" } : { nextAttemptAt: new Date(clock().getTime() + backoffMs(attempts)) }) })
         // 发送途中被匿名化的行已经是 dead：不复活，也不写可能带号码的错误信息。
         .where(and(mine, eq(notificationOutbox.status, "pending")));
       if (dead) result.dead++;
@@ -152,7 +154,7 @@ export async function processDueNotifications(
       continue;
     }
     // 发出去了就如实记录（哪怕途中被匿名化标成 dead）。这一步写失败会抛给 worker，租约到期后重发。
-    await db.update(notificationOutbox).set({ status: "sent", attempts, sentAt: now, providerMessageId, lastError: null }).where(mine);
+    await db.update(notificationOutbox).set({ status: "sent", attempts, sentAt: clock(), providerMessageId, lastError: null }).where(mine);
     result.sent++;
   }
   return result;

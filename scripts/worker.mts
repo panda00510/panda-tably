@@ -1,5 +1,5 @@
 // 通知 worker：常驻进程，不断把 notification_outbox 里到期的通知投递出去；每小时顺带清掉过了营业日的候位个人数据和过期的登录会话。启动：pnpm worker
-// 配了 WHATSAPP_ACCESS_TOKEN + WHATSAPP_PHONE_NUMBER_ID 且配了该类通知的模板名才真发（模板消息，不发纯文本），否则只打日志。收到 SIGTERM / SIGINT 后处理完当前一批再退出。
+// 配了 WHATSAPP_ACCESS_TOKEN + WHATSAPP_PHONE_NUMBER_ID 且配了该类通知的模板名才真发（模板消息，不发纯文本），否则只打日志。收到 SIGTERM / SIGINT 后发完正在发的那一条就退出。
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +23,7 @@ const stop = new AbortController();
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.once(sig, () => {
     // pnpm local 下 Ctrl-C 和父进程各发一次信号，提示只打一遍。
-    if (!stop.signal.aborted) console.info(`[worker] 收到 ${sig}，处理完当前一批后退出`);
+    if (!stop.signal.aborted) console.info(`[worker] 收到 ${sig}，发完正在发的那一条后退出`);
     stop.abort();
   });
 }

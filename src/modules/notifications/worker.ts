@@ -46,7 +46,7 @@ export const canSendWhatsApp = (template: TemplateName, env: AdapterEnv = getEnv
 
 export type WorkerOptions = {
   adapter: WhatsAppAdapter;
-  /** 中止后：当前这一批处理完就返回，不再取新的。 */
+  /** 中止后：正在发的那一条发完就返回，不再取新的。 */
   signal: AbortSignal;
   intervalMs?: number;
   batchSize?: number;
@@ -84,7 +84,7 @@ export async function runWorker(opts: WorkerOptions): Promise<void> {
   while (!signal.aborted) {
     let wait = intervalMs;
     try {
-      const r = await processBatch({ adapter, limit: batchSize });
+      const r = await processBatch({ adapter, limit: batchSize, signal });
       failures = 0;
       opts.onBatch?.();
       const handled = r.sent + r.retried + r.dead;
