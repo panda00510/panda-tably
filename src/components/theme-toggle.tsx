@@ -4,7 +4,7 @@ import { Moon, Sun } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
-import { applySavedTheme, THEME_STORAGE_KEY } from "./theme";
+import { applySavedTheme, THEME_STORAGE_KEY, THEME_INIT_SCRIPT } from "./theme";
 
 const THEME_EVENT = "panda-tably-theme-change";
 
@@ -47,6 +47,14 @@ function setTheme(next: ResolvedTheme) {
     // 隐私模式下忽略存储异常
   }
   window.dispatchEvent(new Event(THEME_EVENT));
+}
+
+/**
+ * 首屏主题脚本，放在根布局的 <head> 里。服务端出的是可执行脚本；浏览器端重新渲染（换语种）时它本来就不会执行，
+ * 标成 text/plain，React 才不会报 "Encountered a script tag"（写法见 Next 文档 preventing-flash-before-hydration）。
+ */
+export function ThemeScript() {
+  return <script type={typeof window === "undefined" ? undefined : "text/plain"} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />;
 }
 
 /**
